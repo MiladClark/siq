@@ -5,6 +5,7 @@ import { FolderPlus, X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { FormEvent, useEffect, useState } from "react";
 import { useSystemNotify } from "@siq/shared/components/ui/NotificationCenter";
+import { useDialogEscape } from "@siq/shared/lib/use-dialog-escape";
 import type { CategoryItem } from "@siq/shared/lib/types";
 
 const HEADER_TILE =
@@ -31,6 +32,7 @@ export function CategoryModal({
   const notify = useSystemNotify();
   const [name, setName] = useState("");
   const [saving, setSaving] = useState(false);
+  useDialogEscape(open, onClose);
 
   useEffect(() => {
     if (!open) return;

@@ -4,9 +4,11 @@ import { apiFetch, siteUrl } from "@/lib/client-api";
 import { Check, Clock, Copy, KeyRound, Link2, Plus, Trash2, Users, X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { type ReactNode, useCallback, useEffect, useState } from "react";
+import { useConfirm } from "@siq/shared/components/ui/ConfirmDialog";
 import { HeaderPanel } from "@siq/shared/components/ui/HeaderPanel";
 import { useSystemNotify } from "@siq/shared/components/ui/NotificationCenter";
 import { SelectDropdown } from "@siq/shared/components/ui/SelectDropdown";
+import { useDialogEscape } from "@siq/shared/lib/use-dialog-escape";
 import { playSound } from "@siq/shared/lib/sounds";
 
 interface InviteRow {
@@ -60,6 +62,9 @@ export function ServerInvites({
   const compact = presentation === "panel";
   const title = serverName ? `Invite friends to ${serverName}` : "Invite friends";
   const notify = useSystemNotify();
+  const confirm = useConfirm();
+  // The panel presentation is dismissed by its host header; only the modal owns Escape.
+  useDialogEscape(open && !compact, onClose);
   const [invites, setInvites] = useState<InviteRow[]>([]);
   const [loading, setLoading] = useState(false);
   const [creating, setCreating] = useState(false);
@@ -141,13 +146,28 @@ export function ServerInvites({
     }
   }
 
-  async function handleRevoke(id: string) {
+  async function handleRevoke(id: string, code: string) {
+    const ok = await confirm({
+      title: "Revoke this invite?",
+      message: `${code} will stop working right away. People who already joined stay in the server.`,
+      confirmLabel: "Revoke invite",
+      danger: true,
+    });
+    if (!ok) return;
     try {
       const res = await apiFetch(`/api/invites/${id}`, { method: "DELETE" });
       if (res.ok) {
         setInvites((prev) =>
           prev.map((inv) => (inv.id === id ? { ...inv, revoked: true } : inv))
         );
+      } else {
+        const data = await res.json().catch(() => ({}));
+        notify({
+          kind: "error",
+          title: "Invites Error",
+          message: data.error ?? "Could not revoke invite.",
+          source: serverName ?? "Invites",
+        });
       }
     } catch {
       notify({
@@ -373,8 +393,9 @@ export function ServerInvites({
                       {!inv.revoked && (
                         <button
                           type="button"
-                          onClick={() => void handleRevoke(inv.id)}
+                          onClick={() => void handleRevoke(inv.id, inv.code)}
                           title="Revoke invite"
+                          aria-label={`Revoke invite ${inv.code}`}
                           className={`${ROW_ACTION} hover:!border-rose-500/40 hover:!bg-rose-500/10 hover:!text-rose-300`}
                         >
                           <Trash2 className="h-3.5 w-3.5" />

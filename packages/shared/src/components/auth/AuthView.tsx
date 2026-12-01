@@ -164,14 +164,17 @@ export function AuthView({
               <div role="status" className="mb-5 rounded-xl border border-amber-500/25 bg-amber-500/[0.06] p-3 text-sm text-amber-200">
                 <p className="flex items-center gap-2 font-medium">
                   <Database aria-hidden="true" className="size-4" />
-                  {dbConfigured ? "Database setup required" : "Connect Postgres to begin"}
+                  SIQ isn&apos;t ready yet
                 </p>
                 <p className="mt-1">
-                  {dbConfigured
-                    ? "Run pnpm db:push to initialize the workspace."
-                    : "Set DATABASE_URL and AUTH_SECRET, then run pnpm db:push."}
+                  The server isn&apos;t fully set up yet. Please try again later or contact the admin.
                 </p>
-                {dbError && <p className="mt-2 break-words text-xs">{dbError}</p>}
+                {dbError && (
+                  <details className="mt-2 text-xs text-amber-200/80">
+                    <summary className="cursor-pointer select-none hover:text-amber-100">Details for the admin</summary>
+                    <p className="mt-1 break-words">{dbError}</p>
+                  </details>
+                )}
               </div>
             )}
             {isBootstrap && <p className="mb-5 text-sm text-zinc-400">The first account manages this workspace.</p>}
@@ -245,7 +248,7 @@ export function AuthView({
               <button type="submit" disabled={submitting || !dbConfigured || !schemaReady}
                 className="siq-cta group relative flex min-h-12 w-full items-center justify-center !rounded-xl px-11 text-sm focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-emerald-300 disabled:opacity-50">
                 {submitting ? isLogin ? "Signing in…" : "Creating account…" : action}
-                <ArrowRight aria-hidden="true" className="absolute right-4 size-4 transition-transform duration-300 group-hover:translate-x-1" />
+                <ArrowRight aria-hidden="true" className="absolute right-4 size-4" />
               </button>
             </form>
             {!isBootstrap && (

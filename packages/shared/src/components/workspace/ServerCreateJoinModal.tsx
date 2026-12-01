@@ -5,6 +5,7 @@ import { Compass, Plus, Server, Sparkles, X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { FormEvent, useEffect, useState } from "react";
 import { useSystemNotify } from "@siq/shared/components/ui/NotificationCenter";
+import { useDialogEscape } from "@siq/shared/lib/use-dialog-escape";
 import { AVATAR_PALETTE, type ServerDetail } from "@siq/shared/lib/types";
 
 const HEADER_TILE =
@@ -47,6 +48,7 @@ export function ServerCreateJoinModal({
   const [accentColor, setAccentColor] = useState<string>(AVATAR_PALETTE[0]);
   const [inviteCode, setInviteCode] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  useDialogEscape(open, onClose);
 
   useEffect(() => {
     if (!open) return;
@@ -212,6 +214,7 @@ export function ServerCreateJoinModal({
                 <button
                   type="button"
                   onClick={() => setMode("create")}
+                  aria-pressed={mode === "create"}
                   className={`relative isolate flex items-center justify-center gap-1.5 rounded-xl py-2 text-xs font-semibold transition-colors duration-200 ${
                     mode === "create"
                       ? "text-emerald-200"
@@ -231,6 +234,7 @@ export function ServerCreateJoinModal({
                 <button
                   type="button"
                   onClick={() => setMode("join")}
+                  aria-pressed={mode === "join"}
                   className={`relative isolate flex items-center justify-center gap-1.5 rounded-xl py-2 text-xs font-semibold transition-colors duration-200 ${
                     mode === "join"
                       ? "text-emerald-200"
@@ -349,11 +353,12 @@ export function ServerCreateJoinModal({
                         }}
                         onClick={() => setAccentColor(hex)}
                         aria-label={`Select color ${hex}`}
+                        aria-pressed={accentColor === hex}
                         style={{ backgroundColor: hex }}
                         className={`h-7 w-7 rounded-full shadow-[inset_0_1px_0_rgb(255_255_255/0.3)] outline-offset-2 transition-[scale,opacity,outline-color] duration-200 ${
                           accentColor === hex
                             ? "scale-115 outline-2 outline-white"
-                            : "opacity-70 outline-2 outline-transparent hover:scale-110 hover:opacity-100"
+                            : "opacity-70 outline-2 outline-transparent hover:opacity-100 hover:outline-white/40"
                         }`}
                       />
                     ))}
@@ -406,7 +411,7 @@ export function ServerCreateJoinModal({
                     required
                     value={inviteCode}
                     onChange={(e) => setInviteCode(e.target.value)}
-                    placeholder="SIQ-XXXX-XXXX or https://siq.devtune.app/join/..."
+                    placeholder="SIQ-XXXX-XXXX or https://involved.ir/join/..."
                     className={`${FIELD} py-2.5 font-mono text-sm placeholder:font-sans`}
                   />
                 </div>

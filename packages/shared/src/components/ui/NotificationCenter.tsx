@@ -162,14 +162,11 @@ export function NotificationBell({
   const bellHover = useAnimatedIconHover();
 
   const unreadCount = notifications.filter((n) => !n.read).length;
-  const visibleItems = notifications.slice(0, 3);
-  const overflowCount = Math.max(0, notifications.length - 3);
 
   return (
     <div className="siq-header-slot">
       <motion.button
         type="button"
-        whileTap={{ scale: 0.94 }}
         onClick={onToggle}
         {...bellHover.hoverProps}
         aria-label="Notifications"
@@ -237,18 +234,12 @@ export function NotificationBell({
             </div>
 
             <NotificationPanelList
-              items={visibleItems}
+              items={notifications}
               onClose={onClose}
               onSelectChannel={onSelectChannel}
               onSelectNotification={onSelectNotification}
               onMarkItemRead={onMarkItemRead}
             />
-
-            {overflowCount > 0 && (
-              <div className="border-t border-white/[0.06] bg-black/20 px-3.5 py-2 text-center text-[11px] font-medium tabular-nums text-zinc-500">
-                … and {overflowCount} more {overflowCount === 1 ? "notification" : "notifications"}
-              </div>
-            )}
           </HeaderPanel>
         )}
       </AnimatePresence>
@@ -256,7 +247,7 @@ export function NotificationBell({
   );
 }
 
-// Lives inside the panel so its hover highlight resets every time the panel opens
+// Every notification, in a scrollable list (the panel keeps a fixed max height)
 function NotificationPanelList({
   items,
   onClose,
@@ -270,10 +261,8 @@ function NotificationPanelList({
   onSelectNotification?: (item: NotificationItem) => void;
   onMarkItemRead?: (id: string) => void;
 }) {
-  const [hoveredId, setHoveredId] = useState<string | null>(null);
-
   return (
-    <div className="space-y-0.5 p-1.5" onMouseLeave={() => setHoveredId(null)}>
+    <div className="max-h-[min(440px,calc(100dvh-170px))] min-h-0 space-y-0.5 overflow-y-auto overscroll-contain p-1.5 [scrollbar-width:thin]">
       {items.length === 0 ? (
         <motion.div
           initial={{ opacity: 0, y: 6 }}
@@ -293,8 +282,6 @@ function NotificationPanelList({
             <motion.button
               key={item.id}
               type="button"
-              onMouseEnter={() => setHoveredId(item.id)}
-              onFocus={() => setHoveredId(item.id)}
               onClick={() => {
                 if (sysKind) {
                   onMarkItemRead?.(item.id);
@@ -311,20 +298,17 @@ function NotificationPanelList({
                 type: "spring",
                 stiffness: 460,
                 damping: 32,
-                delay: 0.06 + index * 0.045,
+                // Only the first rows cascade; a long list must not take seconds to appear
+                delay: 0.06 + Math.min(index, 6) * 0.045,
               }}
-              className={`relative isolate flex w-full items-start gap-3 rounded-xl px-2.5 py-2.5 text-left outline-none transition-colors duration-150 focus-visible:ring-1 focus-visible:ring-emerald-400/50 ${
+              className={`group relative isolate flex w-full items-start gap-3 rounded-xl px-2.5 py-2.5 text-left outline-none transition-colors duration-150 focus-visible:ring-1 focus-visible:ring-emerald-400/50 ${
                 !item.read ? getUnreadTintClass(item.kind) : ""
               }`}
             >
-              {hoveredId === item.id && (
-                <motion.span
-                  layoutId="siq-notification-row-hl"
-                  aria-hidden="true"
-                  transition={{ type: "spring", stiffness: 620, damping: 44, mass: 0.6 }}
-                  className="absolute inset-0 -z-10 rounded-[inherit] bg-white/[0.05] ring-1 ring-inset ring-white/[0.07]"
-                />
-              )}
+              <span
+                aria-hidden="true"
+                className="absolute inset-0 -z-10 rounded-[inherit] bg-white/[0.05] opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-focus-visible:opacity-100"
+              />
               {!item.read && (
                 <span
                   aria-hidden="true"

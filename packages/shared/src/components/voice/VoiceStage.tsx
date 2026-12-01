@@ -46,6 +46,17 @@ import {
 import { Avatar } from "@siq/shared/components/ui/Avatar";
 import { BarVisualizer } from "@siq/shared/components/ui/BarVisualizer";
 import { type ContextMenuEntry, useContextMenu } from "@siq/shared/components/ui/ContextMenu";
+import { useConfirm } from "@siq/shared/components/ui/ConfirmDialog";
+import {
+  STREAM_BTN,
+  STREAM_BTN_ACTIVE,
+  STREAM_BTN_DANGER,
+  STREAM_BTN_IDLE,
+  STREAM_BTN_OVERLAY,
+  STREAM_GROUP,
+  STREAM_GROUP_BTN,
+  STREAM_ICON_BTN,
+} from "@siq/shared/lib/stream-controls";
 import {
   DockItem,
   FloatingDock,
@@ -118,23 +129,6 @@ function clampZoom(val: number): number {
   return Math.min(3, Math.max(1, Number(val.toFixed(2))));
 }
 
-// One look for every control around the screen-share theater: same height, radius and glass.
-const STREAM_BTN =
-  "inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-xl border px-2.5 text-[11.5px] font-medium backdrop-blur-md transition-colors duration-150 disabled:pointer-events-none disabled:opacity-35";
-const STREAM_BTN_IDLE =
-  "border-white/[0.1] bg-white/[0.06] text-zinc-200 hover:border-white/[0.2] hover:bg-white/[0.1] hover:text-white";
-const STREAM_BTN_OVERLAY =
-  "border-white/[0.14] bg-black/55 text-zinc-100 hover:border-white/[0.24] hover:bg-black/70 hover:text-white";
-const STREAM_BTN_ACTIVE =
-  "border-emerald-400/45 bg-emerald-500/[0.18] text-emerald-200 hover:bg-emerald-500/25";
-const STREAM_BTN_DANGER =
-  "border-rose-500/35 bg-rose-500/15 text-rose-200 hover:border-rose-400/60 hover:bg-rose-500/80 hover:text-white";
-const STREAM_ICON_BTN = "w-8 !px-0";
-const STREAM_GROUP =
-  "inline-flex h-8 shrink-0 items-center gap-0.5 rounded-xl border border-white/[0.1] bg-white/[0.06] p-0.5 backdrop-blur-md";
-const STREAM_GROUP_BTN =
-  "flex h-[26px] min-w-[26px] items-center justify-center rounded-[9px] px-1.5 text-zinc-300 transition-colors duration-150 hover:bg-white/[0.1] hover:text-white disabled:pointer-events-none disabled:opacity-35";
-
 export function VoiceStage({
   channel,
   currentUser,
@@ -150,6 +144,7 @@ export function VoiceStage({
   onLeaveVoiceChannel,
 }: VoiceStageProps) {
   const { openMenu } = useContextMenu();
+  const confirm = useConfirm();
   const {
     activeChannel,
     connectionState,
@@ -624,17 +619,27 @@ export function VoiceStage({
         {
           type: "item",
           id: "server-mute",
-          label: "Server Mute",
+          label: "Mute their mic",
           icon: <MicOff className="h-3.5 w-3.5" />,
           onSelect: () => void serverMuteParticipant(p.identity, channel.slug),
         },
         {
           type: "item",
           id: "kick",
-          label: "Kick from Voice",
+          label: "Disconnect from voice",
           icon: <UserX className="h-3.5 w-3.5" />,
           danger: true,
-          onSelect: () => void kickParticipant(p.identity, channel.slug),
+          onSelect: () => {
+            void (async () => {
+              const ok = await confirm({
+                title: `Disconnect ${fresh.name} from voice?`,
+                message: "They can rejoin the channel afterwards.",
+                confirmLabel: "Disconnect",
+                danger: true,
+              });
+              if (ok) await kickParticipant(p.identity, channel.slug);
+            })();
+          },
         }
       );
     }
@@ -680,10 +685,11 @@ export function VoiceStage({
                   <SpotlightCard
                     key={occ.identity}
                     spotlightColor={`${fresh.avatarColor}28`}
-                    className="siq-bezel-sm rounded-2xl border border-white/[0.09] bg-white/[0.03]/90 transition-transform duration-150 hover:-translate-y-0.5"
+                    className="siq-bezel-sm rounded-2xl border border-white/[0.09] bg-white/[0.03]/90 transition-transform duration-150"
                   >
                     <button
                       type="button"
+                      data-popover-trigger="user-profile"
                       onClick={(e) =>
                         occ.isScreenSharing
                           ? onJoinVoiceChannel(channel, occ.identity)
@@ -732,7 +738,7 @@ export function VoiceStage({
               <span aria-hidden className="pointer-events-none absolute -inset-6 -z-10 rounded-[40px] bg-[radial-gradient(closest-side,rgb(var(--siq-accent-rgb)/0.28),transparent)] blur-xl" />
               <BarVisualizer state="listening" barCount={13} size="md" />
               <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-zinc-500">
-                READY · OPUS
+                Ready to join
               </span>
             </div>
           )}
@@ -761,12 +767,10 @@ export function VoiceStage({
 
           {!livekitReady && (
             <div className="mt-5 max-w-md rounded-xl border border-amber-500/25 bg-amber-500/[0.06] p-3.5 text-left text-xs leading-relaxed text-amber-200">
-              <p className="font-medium text-amber-300">LiveKit keys required</p>
+              <p className="font-medium text-amber-300">Voice isn&apos;t available right now</p>
               <p className="mt-1 text-amber-200/80">
-                Add <code className="font-mono">NEXT_PUBLIC_LIVEKIT_URL</code>,{" "}
-                <code className="font-mono">LIVEKIT_API_KEY</code>, and{" "}
-                <code className="font-mono">LIVEKIT_API_SECRET</code> in Vercel to activate
-                voice &amp; screen share.
+                The voice server isn&apos;t set up on this workspace yet. Please try again later
+                or ask the admin.
               </p>
             </div>
           )}
@@ -795,7 +799,7 @@ export function VoiceStage({
               >
                 <Play className="h-4 w-4 fill-current" />
                 <span>
-                  Watch {resolveMemberVisuals(liveLobbyStreamer.identity, liveLobbyStreamer).name}
+                  Join &amp; watch {resolveMemberVisuals(liveLobbyStreamer.identity, liveLobbyStreamer).name}
                 </span>
               </motion.button>
             )}
@@ -910,7 +914,7 @@ export function VoiceStage({
                       className="inline-flex items-center gap-1.5 rounded-xl border border-white/[0.1] bg-white/[0.055] px-3 py-1.5 text-xs font-medium text-zinc-200 transition-colors hover:border-white/[0.18] hover:text-white"
                     >
                       <SlidersHorizontal className="h-3.5 w-3.5 text-zinc-400" />
-                      <span>Stream Options</span>
+                      <span>Stream options</span>
                     </button>
                     <button
                       type="button"
@@ -1007,18 +1011,6 @@ export function VoiceStage({
                   }`}
                 >
                   <div className="pointer-events-auto flex min-w-0 items-center gap-2.5">
-                    {isStageMaximized && !isBrowserFullscreen && (
-                      <button
-                        type="button"
-                        onClick={onToggleMaximize}
-                        title="Restore sidebar layout (Esc)"
-                        className={`${STREAM_BTN} ${STREAM_BTN_OVERLAY}`}
-                      >
-                        <Minimize2 className="h-3.5 w-3.5" />
-                        <span className="hidden sm:inline">Exit Full Width</span>
-                      </button>
-                    )}
-
                     <span className="inline-flex shrink-0 items-center gap-1.5 rounded-md bg-rose-500/20 px-2 py-0.5 text-[10px] font-bold tracking-wider text-rose-300 ring-1 ring-rose-500/40">
                       <span className="h-1.5 w-1.5 rounded-full bg-rose-400" />
                       LIVE
@@ -1115,7 +1107,7 @@ export function VoiceStage({
                         className={`${STREAM_BTN} ${STREAM_BTN_IDLE}`}
                       >
                         <SlidersHorizontal className="h-3.5 w-3.5 text-zinc-400" />
-                        <span>Change Window / Quality</span>
+                        <span>Stream options</span>
                       </button>
                       <button
                         type="button"
@@ -1232,9 +1224,9 @@ export function VoiceStage({
                         ? "Hide participant cards"
                         : "Show participant cards"
                     }
-                    aria-pressed={!showParticipantsStrip}
+                    aria-pressed={showParticipantsStrip}
                     className={`${STREAM_BTN} ${STREAM_ICON_BTN} !hidden sm:!inline-flex ${
-                      !showParticipantsStrip ? STREAM_BTN_ACTIVE : STREAM_BTN_IDLE
+                      showParticipantsStrip ? STREAM_BTN_ACTIVE : STREAM_BTN_IDLE
                     }`}
                   >
                     <Users className="h-3.5 w-3.5" />
@@ -1276,7 +1268,7 @@ export function VoiceStage({
                         <Maximize2 className="h-3.5 w-3.5" />
                       )}
                       <span className="hidden md:inline">
-                        {isStageMaximized ? "Exit Wide" : "Full Width"}
+                        {isStageMaximized ? "Exit full width" : "Full width"}
                       </span>
                     </button>
                   )}
@@ -1359,6 +1351,7 @@ export function VoiceStage({
                   >
                     <button
                       type="button"
+                      data-popover-trigger="user-profile"
                       onClick={(e) =>
                         p.isScreenSharing && !isBeingWatched
                           ? setWatchTargetIdentity(p.identity)
@@ -1461,6 +1454,7 @@ export function VoiceStage({
                   <div className="relative z-10 flex items-center justify-between gap-2 rounded-b-[23px] border-t border-white/[0.05] bg-black/35 px-3 py-2">
                     <button
                       type="button"
+                      data-popover-trigger="user-profile"
                       onClick={(e) => openParticipantProfile(e, p)}
                       className="flex min-w-0 items-center gap-1.5 text-left hover:underline"
                     >
@@ -1562,7 +1556,7 @@ export function VoiceStage({
           )}
 
           <DockItem
-            label={isScreenSharing ? "Stream options & stop" : "Share screen"}
+            label={isScreenSharing ? "Stream options" : "Share screen"}
             onClick={onOpenScreenShareModal}
             active={isScreenSharing}
             badge={isScreenSharing ? "LIVE" : undefined}

@@ -19,6 +19,7 @@ import {
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useState } from "react";
 import { useVoice } from "@siq/shared/components/voice/VoiceProvider";
+import { useDialogEscape } from "@siq/shared/lib/use-dialog-escape";
 import type {
   ScreenCodecOption,
   ScreenFpsOption,
@@ -121,14 +122,17 @@ export function ScreenShareModal({ open, onClose }: ScreenShareModalProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
-  useEffect(() => {
-    if (!open) return;
-    function onKey(e: KeyboardEvent) {
-      if (e.key === "Escape") onClose();
-    }
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [open, onClose]);
+  useDialogEscape(open, onClose);
+
+  // The voice engine can't re-encode a live share in place: any quality change
+  // republishes the stream, which means picking the window again. Say so up front.
+  const qualityChanged =
+    draft.resolution !== screenShareConfig.resolution ||
+    draft.fps !== screenShareConfig.fps ||
+    draft.mode !== screenShareConfig.mode ||
+    draft.codec !== screenShareConfig.codec ||
+    draft.bitrateMbps !== screenShareConfig.bitrateMbps ||
+    draft.shareAudio !== screenShareConfig.shareAudio;
 
   async function handleStartOrSwitch() {
     setBusy(true);
@@ -229,7 +233,7 @@ export function ScreenShareModal({ open, onClose }: ScreenShareModalProps) {
                       ? `${screenShareConfig.resolution} · ${screenShareConfig.fps}fps · ${screenShareConfig.codec.toUpperCase()} · ${screenShareConfig.bitrateMbps} Mbps`
                       : supportsScreenShare
                         ? "Choose a quality preset and pick what to share"
-                        : "Screen capture isn't exposed in this mobile browser"}
+                        : "This browser doesn't support screen sharing"}
                   </p>
                 </div>
               </div>
@@ -250,12 +254,11 @@ export function ScreenShareModal({ open, onClose }: ScreenShareModalProps) {
                 <div className="space-y-4">
                   <div className="rounded-2xl border border-amber-500/25 bg-gradient-to-br from-amber-500/[0.09] to-amber-500/[0.02] p-4 shadow-[inset_0_1px_0_rgb(255_255_255/0.04)]">
                     <p className="text-xs font-bold text-amber-200">
-                      Browser screen capture unavailable
+                      Screen sharing isn&apos;t available here
                     </p>
                     <p className="mt-1.5 text-xs leading-relaxed text-zinc-300">
-                      Mobile Safari and some in-app browsers restrict web screen recording
-                      (<code className="font-mono text-[11px] text-amber-200">getDisplayMedia</code>).
-                      You can stream your rear or front camera directly instead, or use Chrome on Android / Desktop.
+                      Safari on iPhone and some in-app browsers don&apos;t allow screen sharing.
+                      You can stream your rear or front camera instead, or use Chrome on Android or a computer.
                     </p>
                   </div>
 
@@ -264,7 +267,7 @@ export function ScreenShareModal({ open, onClose }: ScreenShareModalProps) {
                       type="button"
                       disabled={busy}
                       onClick={() => void handleFallbackCamera("environment")}
-                      className="flex items-center gap-3 rounded-2xl border border-emerald-500/40 bg-emerald-500/10 p-3.5 text-left ring-4 ring-emerald-500/[0.07] shadow-[0_14px_30px_-16px_rgb(var(--siq-accent-rgb)/0.9)] transition-all duration-200 hover:-translate-y-0.5 hover:bg-emerald-500/15 active:scale-[0.98] disabled:pointer-events-none disabled:opacity-50"
+                      className="flex items-center gap-3 rounded-2xl border border-emerald-500/40 bg-emerald-500/10 p-3.5 text-left ring-4 ring-emerald-500/[0.07] shadow-[0_14px_30px_-16px_rgb(var(--siq-accent-rgb)/0.9)] transition-[border-color,background-color,scale] duration-200 hover:border-emerald-400/60 hover:bg-emerald-500/15 active:scale-[0.98] disabled:pointer-events-none disabled:opacity-50"
                     >
                       <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-500/20 text-emerald-300 shadow-[inset_0_0_0_1px_rgb(var(--siq-accent-rgb)/0.35)]">
                         <SwitchCamera className="h-5 w-5" />
@@ -281,7 +284,7 @@ export function ScreenShareModal({ open, onClose }: ScreenShareModalProps) {
                       type="button"
                       disabled={busy}
                       onClick={() => void handleFallbackCamera("user")}
-                      className="flex items-center gap-3 rounded-2xl border border-white/[0.08] bg-white/[0.03] p-3.5 text-left transition-all duration-200 hover:-translate-y-0.5 hover:border-white/[0.15] hover:bg-white/[0.05] active:scale-[0.98] disabled:pointer-events-none disabled:opacity-50"
+                      className="flex items-center gap-3 rounded-2xl border border-white/[0.08] bg-white/[0.03] p-3.5 text-left transition-[border-color,background-color,scale] duration-200 hover:border-white/[0.15] hover:bg-white/[0.05] active:scale-[0.98] disabled:pointer-events-none disabled:opacity-50"
                     >
                       <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white/[0.06] text-zinc-200">
                         <Camera className="h-5 w-5" />
@@ -332,7 +335,8 @@ export function ScreenShareModal({ open, onClose }: ScreenShareModalProps) {
                               damping: 30,
                             }}
                             onClick={() => setDraft((prev) => ({ ...prev, ...p.config }))}
-                            className={`flex flex-col justify-between gap-2.5 rounded-2xl border p-3 text-left transition-[translate,scale,border-color,background-color,box-shadow,color] duration-200 hover:-translate-y-0.5 active:scale-[0.97] ${
+                            aria-pressed={active}
+                            className={`flex flex-col justify-between gap-2.5 rounded-2xl border p-3 text-left transition-[scale,border-color,background-color,box-shadow,color] duration-200 active:scale-[0.97] ${
                               active
                                 ? "border-emerald-500/55 bg-emerald-500/[0.12] text-emerald-100 ring-4 ring-emerald-500/10 shadow-[0_14px_30px_-16px_rgb(var(--siq-accent-rgb)/0.95)]"
                                 : "border-white/[0.08] bg-white/[0.03] text-zinc-300 hover:border-white/[0.15] hover:bg-white/[0.05]"
@@ -395,6 +399,7 @@ export function ScreenShareModal({ open, onClose }: ScreenShareModalProps) {
                       type="button"
                       role="switch"
                       aria-checked={draft.shareAudio}
+                      aria-label="Share audio"
                       onClick={() =>
                         setDraft((d) => ({ ...d, shareAudio: !d.shareAudio }))
                       }
@@ -610,6 +615,16 @@ export function ScreenShareModal({ open, onClose }: ScreenShareModalProps) {
                       )}
                     </AnimatePresence>
                   </div>
+
+                  {isScreenSharing && qualityChanged && (
+                    <p
+                      role="status"
+                      className="rounded-xl border border-amber-500/25 bg-amber-500/[0.07] px-3.5 py-2.5 text-[11.5px] leading-relaxed text-amber-200"
+                    >
+                      New quality settings restart your stream, so you&apos;ll pick the window or
+                      screen to share again. Viewers see a short pause.
+                    </p>
+                  )}
                 </>
               )}
             </div>
@@ -646,7 +661,9 @@ export function ScreenShareModal({ open, onClose }: ScreenShareModalProps) {
                   {isScreenSharing ? (
                     <>
                       <RefreshCw className="h-4 w-4" />
-                      <span>{busy ? "Switching..." : "Apply & Change Source"}</span>
+                      <span>
+                        {busy ? "Switching..." : qualityChanged ? "Apply & Pick Source" : "Change Source"}
+                      </span>
                     </>
                   ) : (
                     <>

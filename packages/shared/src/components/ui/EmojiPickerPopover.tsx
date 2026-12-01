@@ -106,6 +106,13 @@ const EMOJI_GROUPS: Array<{ id: string; label: string; items: EmojiEntry[] }> = 
 
 export const QUICK_REACTION_EMOJIS = ["👍", "😂", "🔥", "✅"] as const;
 
+/**
+ * Put `data-popover-trigger="emoji-picker"` on every button that opens this picker: a
+ * pointerdown on a trigger is not treated as an outside click, so the trigger's own click
+ * can toggle the picker instead of it closing and instantly re-opening.
+ */
+export const EMOJI_PICKER_TRIGGER = "emoji-picker";
+
 interface EmojiPickerPopoverProps {
   anchorRect: {
     top: number;
@@ -132,23 +139,41 @@ export function EmojiPickerPopover({
     left: anchorRect.left,
   });
 
+  // Latest onClose without re-binding listeners (or re-focusing search) on every parent render
+  const onCloseRef = useRef(onClose);
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  });
+
   useEffect(() => {
     inputRef.current?.focus();
-    function handleOutside(e: MouseEvent) {
-      if (ref.current && !ref.current.contains(e.target as Node)) {
-        onClose();
+  }, []);
+
+  useEffect(() => {
+    function handleOutside(e: PointerEvent) {
+      const node = e.target as Node | null;
+      if (!ref.current || (node && ref.current.contains(node))) return;
+      if (
+        e.target instanceof Element &&
+        e.target.closest(`[data-popover-trigger="${EMOJI_PICKER_TRIGGER}"]`)
+      ) {
+        return;
       }
+      onCloseRef.current();
     }
     function handleKey(e: KeyboardEvent) {
-      if (e.key === "Escape") onClose();
+      if (e.key !== "Escape" || e.defaultPrevented) return;
+      e.preventDefault();
+      e.stopPropagation(); // close only the picker, never what sits underneath it
+      onCloseRef.current();
     }
-    document.addEventListener("mousedown", handleOutside);
+    document.addEventListener("pointerdown", handleOutside);
     document.addEventListener("keydown", handleKey);
     return () => {
-      document.removeEventListener("mousedown", handleOutside);
+      document.removeEventListener("pointerdown", handleOutside);
       document.removeEventListener("keydown", handleKey);
     };
-  }, [onClose]);
+  }, []);
 
   useLayoutEffect(() => {
     const el = ref.current;
@@ -205,7 +230,7 @@ export function EmojiPickerPopover({
       }}
       role="dialog"
       aria-label="Emoji picker"
-      className="siq-glass fixed z-[95] flex w-[292px] flex-col overflow-hidden rounded-2xl"
+      className="siq-glass-liquid fixed z-[95] flex w-[292px] flex-col overflow-hidden rounded-2xl"
     >
       <div className="border-b border-white/[0.06] p-2.5">
         <div className="group relative">
@@ -259,11 +284,9 @@ export function EmojiPickerPopover({
                       onSelect(item.emoji);
                       onClose();
                     }}
-                    className="group flex h-9 w-full items-center justify-center rounded-[10px] text-lg outline-none transition-[background-color,box-shadow] duration-150 hover:bg-white/[0.07] hover:shadow-[inset_0_0_0_1px_rgb(var(--siq-accent-rgb)/0.22),0_6px_16px_-8px_rgb(var(--siq-accent-rgb)/0.6)] focus-visible:bg-white/[0.07] focus-visible:shadow-[inset_0_0_0_1px_rgb(var(--siq-accent-rgb)/0.45)]"
+                    className="flex h-9 w-full items-center justify-center rounded-[10px] text-lg outline-none transition-colors duration-150 hover:bg-white/[0.08] focus-visible:bg-white/[0.08] focus-visible:shadow-[inset_0_0_0_1px_rgb(var(--siq-accent-rgb)/0.45)]"
                   >
-                    <span className="inline-block transition-transform duration-200 [transition-timing-function:var(--siq-ease-spring)] motion-safe:group-hover:-rotate-6 motion-safe:group-hover:scale-125 motion-safe:group-active:scale-90">
-                      {item.emoji}
-                    </span>
+                    {item.emoji}
                   </button>
                 ))}
               </div>

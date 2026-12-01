@@ -126,7 +126,7 @@ export function StreamPreviewPopover({
       }}
       onMouseEnter={onMouseEnter}
       onMouseLeave={onMouseLeave}
-      className="siq-glass fixed z-[88] w-[292px] overflow-hidden rounded-2xl p-3"
+      className="siq-glass-liquid fixed z-[88] w-[292px] overflow-hidden rounded-2xl p-3"
     >
       {/* Rose stage light spilling from the live badge */}
       <span

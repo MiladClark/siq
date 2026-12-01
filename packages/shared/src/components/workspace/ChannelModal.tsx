@@ -6,6 +6,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { FormEvent, useEffect, useState } from "react";
 import { useSystemNotify } from "@siq/shared/components/ui/NotificationCenter";
 import { SelectDropdown } from "@siq/shared/components/ui/SelectDropdown";
+import { useDialogEscape } from "@siq/shared/lib/use-dialog-escape";
 import type { CategoryItem, ChannelItem, RoleItem } from "@siq/shared/lib/types";
 
 const HEADER_TILE =
@@ -17,7 +18,7 @@ const FIELD =
 const LABEL = "block text-xs font-semibold text-zinc-300";
 
 const OPTION_CARD =
-  "group flex items-center gap-3 rounded-2xl border px-3 py-3 text-left text-xs font-semibold transition-all duration-200 hover:-translate-y-0.5 active:scale-[0.98]";
+  "group flex items-center gap-3 rounded-2xl border px-3 py-3 text-left text-xs font-semibold transition-[border-color,background-color,color,box-shadow] duration-200 active:scale-[0.98]";
 const OPTION_ON =
   "border-emerald-500/50 bg-emerald-500/[0.1] text-emerald-200 ring-4 ring-emerald-500/10 shadow-[0_14px_30px_-16px_rgb(var(--siq-accent-rgb)/0.9)]";
 const OPTION_OFF =
@@ -62,6 +63,7 @@ export function ChannelModal({
   const [isPrivate, setIsPrivate] = useState(false);
   const [allowedRoleIds, setAllowedRoleIds] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
+  useDialogEscape(open, onClose);
 
   const assignableRoles = roles
     .filter((r) => !r.isDefault)
@@ -219,6 +221,7 @@ export function ChannelModal({
                     <button
                       type="button"
                       onClick={() => setType("text")}
+                      aria-pressed={type === "text"}
                       className={`${OPTION_CARD} ${type === "text" ? OPTION_ON : OPTION_OFF}`}
                     >
                       <span className={optionIconClass(type === "text")}>
@@ -234,6 +237,7 @@ export function ChannelModal({
                     <button
                       type="button"
                       onClick={() => setType("voice")}
+                      aria-pressed={type === "voice"}
                       className={`${OPTION_CARD} ${type === "voice" ? OPTION_ON : OPTION_OFF}`}
                     >
                       <span className={optionIconClass(type === "voice")}>
@@ -338,6 +342,7 @@ export function ChannelModal({
                     type="button"
                     role="switch"
                     aria-checked={isPrivate}
+                    aria-label="Private channel"
                     onClick={() => setIsPrivate((v) => !v)}
                     className={`relative h-6 w-11 shrink-0 rounded-full transition-[background-color,box-shadow] duration-300 ${
                       isPrivate

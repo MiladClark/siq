@@ -30,11 +30,25 @@ function dbToPercent(db: number): number {
   return ((clamped + 70) / 70) * 100;
 }
 
+// Same user-facing names as Settings > Voice and the connection panel.
+const NOISE_MODE_LABEL: Record<NoiseCancellationMode, string> = {
+  siq: "SIQ AI",
+  krisp: "Krisp",
+  gtcrn: "Light AI",
+  rnnoise: "Classic AI",
+  standard: "Basic",
+  off: "Off",
+};
+
+const SIQ_ENGINE_LABEL: Record<SiqAiEngine, string> = {
+  ultra: "Ultra",
+  fast: "Fast",
+  pure: "Low latency",
+};
+
 function formatSiqBadge(mode: NoiseCancellationMode, engine: SiqAiEngine): string {
-  if (mode !== "siq") return mode.toUpperCase();
-  if (engine === "ultra") return "SIQ ULTRA AI";
-  if (engine === "fast") return "SIQ FAST AI";
-  return "SIQ SPECTRAL";
+  if (mode !== "siq") return NOISE_MODE_LABEL[mode];
+  return `SIQ AI · ${SIQ_ENGINE_LABEL[engine]}`;
 }
 
 export function LiveMicWaveform(options: MicOptions) {
@@ -330,9 +344,9 @@ function MicPreview({
             ? "Raw microphone (no noise filter)"
             : result.effectiveMode === "siq"
               ? noiseMode === "krisp"
-                ? "Previewing with SIQ — Krisp activates live in LiveKit Cloud voice rooms"
+                ? "Previewing with SIQ AI. Krisp only runs inside calls on servers that support it"
                 : ""
-              : `Active filter: ${result.effectiveMode.toUpperCase()} (${srKhz} kHz)`;
+              : `Active filter: ${NOISE_MODE_LABEL[result.effectiveMode]} (${srKhz} kHz)`;
         setStatus(label);
 
         let meterTick = 0;
@@ -510,14 +524,14 @@ function describeEngine(
   const latency =
     telemetry?.latencyMs !== undefined ? ` · ${Math.round(telemetry.latencyMs)} ms` : "";
   if (status.active === "ultra") {
-    if (status.neuralState === "loading") return "SIQ Ultra AI · loading DeepFilterNet3 (Spectral covers meanwhile)";
-    if (status.neuralState === "priming") return "SIQ Ultra AI · warming up";
+    if (status.neuralState === "loading") return "SIQ AI · Ultra · loading the AI model (Low latency filter in the meantime)";
+    if (status.neuralState === "priming") return "SIQ AI · Ultra · warming up";
     const load =
       telemetry?.neuralLoadPct !== undefined && telemetry.neuralLoadPct > 0
         ? ` · AI load ${telemetry.neuralLoadPct}%`
         : "";
-    return `SIQ Ultra AI · DeepFilterNet3 48 kHz${latency}${load}`;
+    return `SIQ AI · Ultra${latency}${load}`;
   }
-  if (status.active === "fast") return `SIQ Fast AI · GTCRN${latency}`;
-  return `SIQ Spectral · MCRA + Wiener${latency}`;
+  if (status.active === "fast") return `SIQ AI · Fast${latency}`;
+  return `SIQ AI · Low latency${latency}`;
 }

@@ -71,6 +71,7 @@ import {
   ContextMenuProvider,
   useContextMenu,
 } from "@siq/shared/components/ui/ContextMenu";
+import { ConfirmProvider, useConfirm } from "@siq/shared/components/ui/ConfirmDialog";
 import { SlidingNumber } from "@siq/shared/components/ui/MotionPrimitives";
 import {
   NotificationBell,
@@ -227,6 +228,7 @@ function WorkspaceInner({
   const router = useRouter();
   const voice = useVoice();
   const { openMenu } = useContextMenu();
+  const confirm = useConfirm();
 
   const [user, setUser] = useState<PrivateUser>(initialUser);
   const [servers, setServers] = useState<ServerDetail[]>(initialServers);
@@ -771,7 +773,10 @@ function WorkspaceInner({
       read: false,
     };
 
-    setNotifications((prev) => [item, ...prev].slice(0, 30));
+    // Only problems land in the inbox; routine confirmations ("Saved", "Copied") stay toasts
+    if (payload.kind === "error" || payload.kind === "warning") {
+      setNotifications((prev) => [item, ...prev].slice(0, 30));
+    }
     setToasts((prev) => [...prev, item].slice(-4));
     if (payload.kind === "error" || payload.kind === "warning") {
       playSound("notification");
@@ -1121,6 +1126,11 @@ function WorkspaceInner({
     selectDmConversation(conv.id);
 
     const dmRoomSlug = `dm-${conv.id}`;
+    // Already in this call: the video button turns the camera on instead of doing nothing
+    if (voice.activeChannel?.slug === dmRoomSlug && isVoiceConnected) {
+      if (withVideo && !voice.isCameraOn) await voice.toggleCamera();
+      return;
+    }
     const syntheticVoice: ChannelItem = {
       id: conv.id,
       name: conv.peer.displayName,
@@ -1315,11 +1325,25 @@ function WorkspaceInner({
   }
 
   async function handleDeleteChannel(ch: ChannelItem) {
-    const confirmed = window.confirm(`Delete "${ch.name}"?`);
+    const confirmed = await confirm({
+      title: `Delete #${ch.name}?`,
+      message: "The channel and its messages are removed for everyone. This can't be undone.",
+      confirmLabel: "Delete channel",
+      danger: true,
+    });
     if (!confirmed) return;
 
-    const res = await apiFetch(`/api/channels/${ch.id}`, { method: "DELETE" });
-    if (res.ok) {
+    const res = await apiFetch(`/api/channels/${ch.id}`, { method: "DELETE" }).catch(() => null);
+    if (!res || !res.ok) {
+      pushSystemNotification({
+        kind: "error",
+        title: "Couldn't delete channel",
+        message: res ? `The server refused (${res.status}).` : "Check your connection and try again.",
+        source: "Channels",
+      });
+      return;
+    }
+    {
       if (voice.activeChannel?.id === ch.id) {
         await voice.leaveVoiceChannel();
       }
@@ -1350,16 +1374,28 @@ function WorkspaceInner({
 
   async function handleDeleteCategory(cat: CategoryItem) {
     if (!activeServer) return;
-    const confirmed = window.confirm(
-      `Delete category "${cat.name}"? Channels inside will remain top-level.`
-    );
+    const confirmed = await confirm({
+      title: `Delete category "${cat.name}"?`,
+      message: "Channels inside it stay, they just move out of the category.",
+      confirmLabel: "Delete category",
+      danger: true,
+    });
     if (!confirmed) return;
 
     const res = await apiFetch(
       `/api/servers/${activeServer.id}/categories/${cat.id}`,
       { method: "DELETE" }
-    );
-    if (res.ok) {
+    ).catch(() => null);
+    if (!res || !res.ok) {
+      pushSystemNotification({
+        kind: "error",
+        title: "Couldn't delete category",
+        message: res ? `The server refused (${res.status}).` : "Check your connection and try again.",
+        source: "Channels",
+      });
+      return;
+    }
+    {
       setServers((prev) =>
         prev.map((srv) =>
           srv.id !== activeServer.id
@@ -1377,9 +1413,23 @@ function WorkspaceInner({
   }
 
   async function handleLeaveServer(srv: ServerDetail) {
-    const confirmed = window.confirm(`Leave "${srv.name}"?`);
+    const confirmed = await confirm({
+      title: `Leave ${srv.name}?`,
+      message: "You'll need a new invite to come back.",
+      confirmLabel: "Leave server",
+      danger: true,
+    });
     if (!confirmed) return;
-    const res = await apiFetch(`/api/servers/${srv.id}/leave`, { method: "POST" });
+    const res = await apiFetch(`/api/servers/${srv.id}/leave`, { method: "POST" }).catch(() => null);
+    if (!res) {
+      pushSystemNotification({
+        kind: "error",
+        title: "Couldn't leave server",
+        message: "Check your connection and try again.",
+        source: "Servers",
+      });
+      return;
+    }
     if (res.ok) {
       const remaining = servers.filter((s) => s.id !== srv.id);
       setServers(remaining);
@@ -1554,7 +1604,7 @@ function WorkspaceInner({
     return { server: null, channel: null, isScreenSharing: false };
   }
 
-  function handleWatchUserStream(
+  async function handleWatchUserStream(
     targetUserId: string,
     explicitChannelId?: string | null,
     explicitServerId?: string | null
@@ -1568,12 +1618,22 @@ function WorkspaceInner({
 
     if (!targetChannel) return;
 
-    selectChannel(targetChannel.id, targetServerId);
     if (voice.activeChannel?.id === targetChannel.id && isVoiceConnected) {
+      selectChannel(targetChannel.id, targetServerId);
       voice.setWatchTargetIdentity(targetUserId);
-    } else {
-      handleJoinVoiceChannel(targetChannel, targetUserId);
+      return;
     }
+    // Watching means joining that voice channel: never silently pull someone out of a call
+    if (isVoiceConnected && voice.activeChannel) {
+      const ok = await confirm({
+        title: `Leave ${voice.activeChannel.name} to watch?`,
+        message: `Watching joins ${targetChannel.name}, so you'll leave your current voice channel.`,
+        confirmLabel: "Join & watch",
+      });
+      if (!ok) return;
+    }
+    selectChannel(targetChannel.id, targetServerId);
+    handleJoinVoiceChannel(targetChannel, targetUserId);
   }
 
   function openEnrichedProfilePopover(rawTarget: ProfilePopoverTarget) {
@@ -1635,6 +1695,11 @@ function WorkspaceInner({
       (myServerPermissions.administrator || myServerPermissions.manageRoles);
 
     setStreamPreview(null);
+    // Clicking the same person again closes their card (toggle, like Discord)
+    if (profilePopover?.id === rawTarget.id) {
+      setProfilePopover(null);
+      return;
+    }
     setProfilePopover({
       ...rawTarget,
       displayName: matchedMember?.displayName ?? rawTarget.displayName,
@@ -1745,7 +1810,7 @@ function WorkspaceInner({
       entries.push({
         type: "item",
         id: "u-watch-live",
-        label: "Watch Live Stream",
+        label: "Watch stream",
         icon: <Play className="h-3.5 w-3.5 text-emerald-400" />,
         onSelect: () =>
           handleWatchUserStream(person.id, voiceInfo.channel?.id, voiceInfo.server?.id),
@@ -1792,11 +1857,16 @@ function WorkspaceInner({
       entries.push({
         type: "item",
         id: "u-copy",
-        label: "Copy Username",
+        label: "Copy username",
         icon: <Copy className="h-3.5 w-3.5" />,
         onSelect: () => {
-          void navigator.clipboard.writeText(`@${uname}`);
-          playSound("copy");
+          void navigator.clipboard.writeText(`@${uname}`).then(
+            () => {
+              playSound("copy");
+              pushSystemNotification({ kind: "success", title: "Copied", message: `@${uname}`, source: "Clipboard" });
+            },
+            () => pushSystemNotification({ kind: "error", title: "Couldn't copy", message: "Clipboard access was blocked.", source: "Clipboard" })
+          );
         },
       });
     }
@@ -1831,7 +1901,7 @@ function WorkspaceInner({
         entries.push({
           type: "item",
           id: "u-server-mute",
-          label: "Server Mute",
+          label: "Mute their mic",
           icon: <MicOff className="h-3.5 w-3.5" />,
           onSelect: () => void voice.serverMuteParticipant(person.id, roomSlug),
         });
@@ -1840,10 +1910,20 @@ function WorkspaceInner({
         entries.push({
           type: "item",
           id: "u-kick",
-          label: "Kick from Voice",
+          label: "Disconnect from voice",
           icon: <UserX className="h-3.5 w-3.5" />,
           danger: true,
-          onSelect: () => void voice.kickParticipant(person.id, roomSlug),
+          onSelect: () => {
+            void (async () => {
+              const ok = await confirm({
+                title: `Disconnect ${person.displayName} from voice?`,
+                message: "They can rejoin the channel afterwards.",
+                confirmLabel: "Disconnect",
+                danger: true,
+              });
+              if (ok) await voice.kickParticipant(person.id, roomSlug);
+            })();
+          },
         });
       }
     }
@@ -1887,11 +1967,16 @@ function WorkspaceInner({
       {
         type: "item",
         id: "ch-copy",
-        label: "Copy Channel Name",
+        label: "Copy channel name",
         icon: <Copy className="h-3.5 w-3.5" />,
         onSelect: () => {
-          void navigator.clipboard.writeText(channel.name);
-          playSound("copy");
+          void navigator.clipboard.writeText(channel.name).then(
+            () => {
+              playSound("copy");
+              pushSystemNotification({ kind: "success", title: "Copied", message: `#${channel.name}`, source: "Clipboard" });
+            },
+            () => pushSystemNotification({ kind: "error", title: "Couldn't copy", message: "Clipboard access was blocked.", source: "Clipboard" })
+          );
         },
       },
     ];
@@ -1981,7 +2066,7 @@ function WorkspaceInner({
       entries.push({
         type: "item",
         id: "srv-inv",
-        label: "Invite People",
+        label: "Invite people",
         icon: <KeyRound className="h-3.5 w-3.5 text-emerald-400" />,
         onSelect: () => openServerInvites(srv),
       });
@@ -2141,7 +2226,7 @@ function WorkspaceInner({
           </button>
 
           {canManageThis && (
-            <div className="hidden shrink-0 items-center gap-0.5 group-hover:flex">
+            <div className="hidden shrink-0 items-center gap-0.5 group-hover:flex group-focus-within:flex">
               <button
                 type="button"
                 onClick={() => openEditChannel(channel)}
@@ -2263,7 +2348,7 @@ function WorkspaceInner({
           </button>
 
           {canManageThis && (
-            <div className="hidden shrink-0 items-center gap-0.5 group-hover:flex">
+            <div className="hidden shrink-0 items-center gap-0.5 group-hover:flex group-focus-within:flex">
               <button
                 type="button"
                 onClick={() => openEditChannel(channel)}
@@ -2296,6 +2381,7 @@ function WorkspaceInner({
               >
                 <button
                   type="button"
+                  data-popover-trigger="user-profile"
                   onClick={(e) =>
                     openUserCard(e, {
                       id: occ.identity,
@@ -2371,14 +2457,25 @@ function WorkspaceInner({
                   )}
                   {occ.isScreenSharing && (
                     <span
+                      role="button"
+                      tabIndex={0}
+                      aria-label={`Watch ${occ.name}'s stream`}
                       onClick={(e) => {
                         e.stopPropagation();
                         setStreamPreview(null);
                         voice.setPreviewTargetIdentity(null);
-                        handleWatchUserStream(occ.identity, channel.id);
+                        void handleWatchUserStream(occ.identity, channel.id);
                       }}
-                      title="Watch live stream"
-                      className="inline-flex items-center gap-1 rounded-md bg-gradient-to-r from-rose-500 to-rose-600 px-1.5 py-0.5 text-[9px] font-extrabold tracking-wider text-white shadow-[0_0_12px_rgba(244,63,94,0.55)] transition-transform hover:scale-110"
+                      onKeyDown={(e) => {
+                        if (e.key !== "Enter" && e.key !== " ") return;
+                        e.preventDefault();
+                        e.stopPropagation();
+                        setStreamPreview(null);
+                        voice.setPreviewTargetIdentity(null);
+                        void handleWatchUserStream(occ.identity, channel.id);
+                      }}
+                      title="Watch stream"
+                      className="inline-flex items-center gap-1 rounded-md bg-gradient-to-r from-rose-500 to-rose-600 px-1.5 py-0.5 text-[9px] font-extrabold tracking-wider text-white shadow-[0_0_12px_rgba(244,63,94,0.55)] outline-none focus-visible:ring-2 focus-visible:ring-white/70"
                     >
                       <span className="h-1 w-1 animate-pulse rounded-full bg-white" />
                       LIVE
@@ -2409,6 +2506,9 @@ function WorkspaceInner({
   const activeDmPeer = activeDm
     ? (members.find((m) => m.id === activeDm.peer.id) ?? activeDm.peer)
     : null;
+  // True while we're connected to this DM's own call room
+  const inThisDmCall =
+    Boolean(activeDm) && isVoiceConnected && voice.activeChannel?.slug === `dm-${activeDm?.id}`;
 
   // Contextual message search endpoint for the active text channel or DM
   const activeChannelIdForSearch =
@@ -2625,7 +2725,7 @@ function WorkspaceInner({
           },
           {
             id: "settings-notifications",
-            label: "Notifications, Sounds & Toast Test",
+            label: "Notifications & sounds",
             description: "Configure desktop alerts, sound effects & test toast stacking",
             keywords: [
               "notifications",
@@ -2719,7 +2819,7 @@ function WorkspaceInner({
                   ? ([
                       {
                         id: "server-invite",
-                        label: `Invite People to ${activeServer.name}`,
+                        label: `Invite people to ${activeServer.name}`,
                         description: "Generate or copy a server invite link",
                         keywords: ["invite", "link", "code", "دعوت", "لینک دعوت"],
                         hint: activeServer.name,
@@ -2898,10 +2998,10 @@ function WorkspaceInner({
                   className="siq-press group flex flex-1 items-center justify-between gap-2 rounded-xl border border-white/[0.08] bg-gradient-to-b from-white/[0.05] to-white/[0.015] px-3 py-2 text-left text-xs text-zinc-400 shadow-[inset_0_1px_0_rgba(255,255,255,0.05)] hover:border-emerald-500/35 hover:text-zinc-100"
                 >
                   <span className="flex min-w-0 items-center gap-2">
-                    <Search className="h-3.5 w-3.5 shrink-0 text-emerald-400 transition-transform duration-300 group-hover:scale-110" />
+                    <Search className="h-3.5 w-3.5 shrink-0 text-emerald-400 transition-transform duration-300" />
                     <span className="truncate">Find or start a conversation</span>
                   </span>
-                  <kbd className="hidden rounded-md border border-white/[0.08] bg-black/30 px-1.5 py-0.5 font-mono text-[9px] text-zinc-500 md:inline">⌘K</kbd>
+                  <kbd className="hidden rounded-md border border-white/[0.08] bg-black/30 px-1.5 py-0.5 font-mono text-[9px] text-zinc-500 md:inline">Ctrl + K</kbd>
                 </button>
                 <button
                   type="button"
@@ -2961,7 +3061,7 @@ function WorkspaceInner({
                       onClick={() => openSmartSearch("people")}
                       className="group flex w-full flex-col items-center gap-2 rounded-xl border border-dashed border-white/[0.09] px-3 py-6 text-center transition-colors hover:border-emerald-500/40 hover:bg-emerald-500/[0.04]"
                     >
-                      <span className="grid h-9 w-9 place-items-center rounded-xl bg-white/[0.05] text-zinc-400 transition-all duration-300 group-hover:scale-110 group-hover:bg-emerald-500/15 group-hover:text-emerald-300">
+                      <span className="grid h-9 w-9 place-items-center rounded-xl bg-white/[0.05] text-zinc-400 transition-all duration-300 group-hover:bg-emerald-500/15 group-hover:text-emerald-300">
                         <Plus className="h-4 w-4" />
                       </span>
                       <span className="text-[11px] leading-relaxed text-zinc-500 group-hover:text-zinc-300">
@@ -3129,7 +3229,7 @@ function WorkspaceInner({
                     <img
                       src={mediaUrl(activeServer.bannerUrl)}
                       alt=""
-                      className="pointer-events-none absolute inset-0 h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+                      className="pointer-events-none absolute inset-0 h-full w-full object-cover transition-transform duration-300"
                     />
                     <div className="pointer-events-none absolute inset-x-0 top-0 h-16 bg-gradient-to-b from-black/80 via-black/40 to-transparent" />
                     <div className="pointer-events-none absolute inset-x-0 bottom-0 h-6 bg-gradient-to-t from-black/50 to-transparent" />
@@ -3234,7 +3334,7 @@ function WorkspaceInner({
                       exit={{ opacity: 0, y: -6, scale: 0.98 }}
                       transition={{ type: "spring", stiffness: 520, damping: 34 }}
                       style={{ transformOrigin: "top center" }}
-                      className="siq-glass absolute inset-x-2 top-[52px] z-50 rounded-2xl p-1.5"
+                      className="siq-glass-liquid absolute inset-x-2 top-[52px] z-50 rounded-2xl p-1.5"
                     >
                       {canCreateInvites && (
                         <button
@@ -3245,7 +3345,7 @@ function WorkspaceInner({
                           }}
                           className="flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-xs font-medium text-emerald-300 transition-colors hover:bg-emerald-500/15"
                         >
-                          <span>Invite People</span>
+                          <span>Invite people</span>
                           <UserPlus className="h-3.5 w-3.5" />
                         </button>
                       )}
@@ -3259,22 +3359,29 @@ function WorkspaceInner({
                         }}
                         className="flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-xs font-medium text-zinc-200 transition-colors hover:bg-white/[0.06]"
                       >
-                        <span>Server Settings</span>
+                        {/* Members without management rights only get a read-only view */}
+                        <span>
+                          {myServerPermissions.administrator || myServerPermissions.manageServer
+                            ? "Server settings"
+                            : "Server info"}
+                        </span>
                         <Settings className="h-3.5 w-3.5 text-zinc-400" />
                       </button>
 
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setServerDropdownOpen(false);
-                          setServerSettingsTab("roles");
-                          setServerSettingsOpen(true);
-                        }}
-                        className="flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-xs font-medium text-zinc-200 transition-colors hover:bg-white/[0.06]"
-                      >
-                        <span>Roles &amp; Permissions</span>
-                        <Shield className="h-3.5 w-3.5 text-zinc-400" />
-                      </button>
+                      {(myServerPermissions.administrator || myServerPermissions.manageRoles) && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setServerDropdownOpen(false);
+                            setServerSettingsTab("roles");
+                            setServerSettingsOpen(true);
+                          }}
+                          className="flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-xs font-medium text-zinc-200 transition-colors hover:bg-white/[0.06]"
+                        >
+                          <span>Roles &amp; permissions</span>
+                          <Shield className="h-3.5 w-3.5 text-zinc-400" />
+                        </button>
+                      )}
 
                       {canManageChannels && (
                         <>
@@ -3526,6 +3633,7 @@ function WorkspaceInner({
             <div className="siq-profile-card flex items-center justify-between gap-1 p-1">
               <button
                 type="button"
+                data-popover-trigger="status-picker"
                 onClick={() => setStatusPickerOpen((v) => !v)}
                 title="Set status & custom activity"
                 className="siq-press flex min-w-0 flex-1 items-center gap-2.5 rounded-[10px] px-2 py-1.5 text-left hover:bg-white/[0.05]"
@@ -3562,7 +3670,7 @@ function WorkspaceInner({
                 iconSize={16}
                 onClick={() => openSettings("account")}
                 title="User & App Settings"
-                className="siq-press inline-flex h-9 w-9 items-center justify-center rounded-[10px] text-zinc-400 hover:bg-white/[0.07] hover:text-zinc-100 [&:hover_svg]:rotate-90 [&_svg]:transition-transform [&_svg]:duration-500"
+                className="siq-press inline-flex h-9 w-9 items-center justify-center rounded-[10px] text-zinc-400 hover:bg-white/[0.07] hover:text-zinc-100"
               />
             </div>
           </div>
@@ -3705,20 +3813,49 @@ function WorkspaceInner({
               </div>
 
               <div className="flex shrink-0 items-center gap-1 md:gap-1.5">
-                <AnimatedIconButton
-                  icon={PhoneIcon}
-                  iconSize={16}
-                  onClick={() => void handleStartDmCall(activeDmPeer.id, false)}
-                  title="Start Voice Call"
-                  aria-label="Start Voice Call"
-                  className="siq-icon-btn hover:!border-emerald-500/40 hover:!text-emerald-300"
-                />
+                {inThisDmCall ? (
+                  <span
+                    title="You're in this call"
+                    className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-emerald-500/35 bg-emerald-500/15 px-2.5 text-[11px] font-semibold text-emerald-300"
+                  >
+                    <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+                    <span className="hidden sm:inline">In call</span>
+                  </span>
+                ) : (
+                  <AnimatedIconButton
+                    icon={PhoneIcon}
+                    iconSize={16}
+                    onClick={() => void handleStartDmCall(activeDmPeer.id, false)}
+                    title="Start voice call"
+                    aria-label="Start voice call"
+                    className="siq-icon-btn hover:!border-emerald-500/40 hover:!text-emerald-300"
+                  />
+                )}
                 <button
                   type="button"
-                  onClick={() => void handleStartDmCall(activeDmPeer.id, true)}
-                  title="Start Video Call"
-                  aria-label="Start Video Call"
-                  className="siq-icon-btn hover:!border-emerald-500/40 hover:!text-emerald-300"
+                  onClick={() =>
+                    inThisDmCall
+                      ? void voice.toggleCamera()
+                      : void handleStartDmCall(activeDmPeer.id, true)
+                  }
+                  title={
+                    inThisDmCall
+                      ? voice.isCameraOn
+                        ? "Turn camera off"
+                        : "Turn camera on"
+                      : "Start video call"
+                  }
+                  aria-label={
+                    inThisDmCall
+                      ? voice.isCameraOn
+                        ? "Turn camera off"
+                        : "Turn camera on"
+                      : "Start video call"
+                  }
+                  aria-pressed={inThisDmCall ? voice.isCameraOn : undefined}
+                  className={`siq-icon-btn hover:!border-emerald-500/40 hover:!text-emerald-300 ${
+                    inThisDmCall && voice.isCameraOn ? "!border-emerald-500/45 !text-emerald-300" : ""
+                  }`}
                 >
                   <Video className="h-4 w-4" />
                 </button>
@@ -4009,6 +4146,7 @@ function WorkspaceInner({
                         >
                           <button
                             type="button"
+                            data-popover-trigger="user-profile"
                             onClick={(e) =>
                               openUserCard(e, {
                                 id: member.id,
@@ -4086,6 +4224,7 @@ function WorkspaceInner({
                           <li key={member.id}>
                             <button
                               type="button"
+                              data-popover-trigger="user-profile"
                               onClick={(e) =>
                                 openUserCard(e, {
                                   id: member.id,
@@ -4313,6 +4452,7 @@ export function WorkspaceShell(props: WorkspaceShellProps) {
   return (
     <MotionConfig reducedMotion="user">
       <SystemNotifyProvider value={notify}>
+        <ConfirmProvider>
         <ContextMenuProvider>
           <VoiceProvider onOccupancyChanged={handleOccupancyChanged}>
             <WorkspaceInner
@@ -4322,6 +4462,7 @@ export function WorkspaceShell(props: WorkspaceShellProps) {
             />
           </VoiceProvider>
         </ContextMenuProvider>
+        </ConfirmProvider>
       </SystemNotifyProvider>
     </MotionConfig>
   );

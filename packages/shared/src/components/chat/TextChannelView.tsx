@@ -48,14 +48,19 @@ import { MentionSuggestions } from "@siq/shared/components/chat/MentionSuggestio
 import { AnimatedIconButton } from "@siq/shared/components/ui/AnimatedIcon";
 import { AttachFileIcon, CheckIcon, CopyIcon, DownloadIcon, SendIcon } from "@siq/shared/components/ui/animated-icons";
 import { Avatar } from "@siq/shared/components/ui/Avatar";
+import { useConfirm } from "@siq/shared/components/ui/ConfirmDialog";
 import { type ContextMenuEntry, useContextMenu } from "@siq/shared/components/ui/ContextMenu";
 import {
+  EMOJI_PICKER_TRIGGER,
   EmojiPickerPopover,
   QUICK_REACTION_EMOJIS,
 } from "@siq/shared/components/ui/EmojiPickerPopover";
 import { SlidingNumber } from "@siq/shared/components/ui/MotionPrimitives";
 import { useSystemNotify } from "@siq/shared/components/ui/NotificationCenter";
-import type { ProfilePopoverTarget } from "@siq/shared/components/ui/UserProfilePopover";
+import {
+  type ProfilePopoverTarget,
+  USER_PROFILE_TRIGGER,
+} from "@siq/shared/components/ui/UserProfilePopover";
 import { convertImageFileToWebP } from "@siq/shared/lib/image-webp";
 import { getMentionDraft, splitMessageText } from "@siq/shared/lib/mentions";
 import type { MessageDensity, TextScale } from "@siq/shared/lib/preferences";
@@ -96,6 +101,8 @@ interface ChannelCacheEntry {
 }
 
 const EMPTY_MEMBER_PROFILES = new Map<string, never>();
+
+const UPLOADS_DISABLED_MESSAGE = "File uploads aren't enabled on this server";
 
 const MAX_CACHED_CHANNELS = 30;
 const MAX_CACHED_MESSAGES = 400;
@@ -441,7 +448,8 @@ export interface MessageRowActions {
   startEdit: (msg: MessageItem) => void;
   togglePin: (msg: MessageItem) => void;
   copyText: (msg: MessageItem) => void;
-  deleteMessage: (messageId: string) => void;
+  /** skipConfirm: Shift+click deletes immediately (Discord convention) */
+  deleteMessage: (messageId: string, skipConfirm?: boolean) => void;
   openAuthorProfile: (e: React.MouseEvent<HTMLElement>, author: MessageItem["author"]) => void;
   setEditDraft: (value: string) => void;
   saveEdit: (messageId: string) => void;
@@ -568,7 +576,8 @@ const MessageRow = memo(function MessageRow({
               type="button"
               onClick={() => actions.toggleReaction(msg.id, emoji)}
               title={`React ${emoji}`}
-              className="flex h-7 w-7 items-center justify-center rounded-md text-sm transition-transform hover:scale-110 hover:bg-white/[0.07]"
+              aria-label={`React ${emoji}`}
+              className="flex h-7 w-7 items-center justify-center rounded-md text-sm transition-colors hover:bg-white/[0.09]"
             >
               {emoji}
             </button>
@@ -578,6 +587,8 @@ const MessageRow = memo(function MessageRow({
             type="button"
             onClick={(e) => actions.openReactionPicker(e, msg.id)}
             title="Add reaction"
+            aria-label="Add reaction"
+            data-popover-trigger={EMOJI_PICKER_TRIGGER}
             className="rounded-md p-1.5 text-zinc-400 transition-colors hover:bg-white/[0.06] hover:text-emerald-300"
           >
             <SmilePlus className="h-3.5 w-3.5" />
@@ -627,8 +638,9 @@ const MessageRow = memo(function MessageRow({
           {canDelete && (
             <button
               type="button"
-              onClick={() => actions.deleteMessage(msg.id)}
-              title="Delete message"
+              onClick={(e) => actions.deleteMessage(msg.id, e.shiftKey)}
+              title="Delete message (hold Shift to skip confirmation)"
+              aria-label="Delete message"
               className="rounded-md p-1.5 text-zinc-400 transition-colors hover:bg-rose-500/15 hover:text-rose-400"
             >
               <Trash2 className="h-3.5 w-3.5" />
@@ -642,7 +654,9 @@ const MessageRow = memo(function MessageRow({
             <button
               type="button"
               onClick={(e) => actions.openAuthorProfile(e, author)}
-              className="inline-flex rounded-full transition-transform hover:scale-105 focus:outline-none"
+              aria-label={`Open ${author.displayName}'s profile`}
+              data-popover-trigger={USER_PROFILE_TRIGGER}
+              className="inline-flex rounded-full transition-[filter,box-shadow] hover:brightness-110 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400/60"
             >
               <Avatar
                 name={author.displayName}
@@ -675,6 +689,7 @@ const MessageRow = memo(function MessageRow({
                 type="button"
                 onClick={(e) => actions.openAuthorProfile(e, author)}
                 dir="auto"
+                data-popover-trigger={USER_PROFILE_TRIGGER}
                 className="text-sm font-semibold text-zinc-100 hover:underline"
               >
                 {author.displayName}
@@ -772,7 +787,7 @@ const MessageRow = memo(function MessageRow({
                           src={mediaUrl(att.url)}
                           alt={att.name}
                           loading="lazy"
-                          className="max-h-72 max-w-xs object-contain transition-transform duration-200 group-hover/img:scale-[1.01] sm:max-w-sm"
+                          className="max-h-72 max-w-xs object-contain sm:max-w-sm"
                         />
                       </button>
 
@@ -832,7 +847,7 @@ const MessageRow = memo(function MessageRow({
                       icon={DownloadIcon}
                       onClick={() => actions.download(att)}
                       title={`Download ${att.name}`}
-                      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-white/[0.08] bg-white/[0.05] text-zinc-300 transition-all hover:border-emerald-500/40 hover:text-emerald-300 active:scale-95"
+                      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-white/[0.08] bg-white/[0.05] text-zinc-300 transition-colors hover:border-emerald-500/40 hover:text-emerald-300"
                     />
                   </div>
                 );
@@ -873,6 +888,8 @@ const MessageRow = memo(function MessageRow({
                 type="button"
                 onClick={(e) => actions.openReactionPicker(e, msg.id)}
                 title="Add reaction"
+                aria-label="Add reaction"
+                data-popover-trigger={EMOJI_PICKER_TRIGGER}
                 className="inline-flex h-[26px] w-[26px] items-center justify-center rounded-lg border border-white/[0.07] bg-white/[0.05] text-zinc-400 transition-colors hover:border-white/[0.16] hover:text-zinc-100"
               >
                 <SmilePlus className="h-3.5 w-3.5" />
@@ -904,6 +921,7 @@ export function TextChannelView({
 }: TextChannelViewProps) {
   const { openMenu } = useContextMenu();
   const notify = useSystemNotify();
+  const confirm = useConfirm();
   const channelMessageCache = getMessageCache(currentUser.id);
 
   function triggerDirectDownload(att: MessageAttachment) {
@@ -1495,6 +1513,11 @@ export function TextChannelView({
   const uploadFiles = useCallback(async (files: FileList | File[]) => {
     const fileArray = Array.from(files);
     if (fileArray.length === 0) return;
+    // Paste / drag-and-drop reach here without the (disabled) attach button
+    if (!blobReady) {
+      setError(`${UPLOADS_DISABLED_MESSAGE}.`);
+      return;
+    }
     const uploadChannelId = activeChannelIdRef.current;
 
     setError(null);
@@ -1544,7 +1567,7 @@ export function TextChannelView({
         setUploadingCount((c) => Math.max(0, c - 1));
       }
     }
-  }, [currentUser.id, setError]);
+  }, [blobReady, currentUser.id, setError]);
 
   async function handleSend(event?: FormEvent) {
     event?.preventDefault();
@@ -1612,30 +1635,57 @@ export function TextChannelView({
     }
   }
 
-  async function handleDeleteMessage(messageId: string) {
+  async function handleDeleteMessage(messageId: string, skipConfirm = false) {
     const targetChannelId = channel.id;
+    if (!skipConfirm) {
+      const ok = await confirm({
+        title: "Delete message?",
+        message: (
+          <>
+            This message will be removed for everyone and can&apos;t be restored.
+            <span className="mt-1.5 block text-[11.5px] text-zinc-500">
+              Hold Shift to skip: Shift+click a message&apos;s trash icon to delete it without this prompt.
+            </span>
+          </>
+        ),
+        confirmLabel: "Delete",
+        danger: true,
+      });
+      if (!ok) return;
+    }
     try {
       const res = await mutateFetch(targetChannelId, `${getMessagesBaseUrl(targetChannelId)}/${messageId}`, {
         method: "DELETE",
       });
-      if (res.ok) {
-        const entry = channelMessageCache.get(targetChannelId);
-        if (entry) {
-          const next = entry.messages.filter((m) => m.id !== messageId);
-          channelMessageCache.set(targetChannelId, {
-            ...entry,
-            messages: next,
-          });
-          if (targetChannelId === activeChannelIdRef.current) {
-            setMessages(next);
-          }
-        } else if (targetChannelId === activeChannelIdRef.current) {
-          setMessages((prev) => prev.filter((m) => m.id !== messageId));
+      // 404: already gone (deleted elsewhere), so drop it locally like a successful delete
+      if (!res.ok && res.status !== 404) {
+        const data = (await res.json().catch(() => ({}))) as { error?: string };
+        if (targetChannelId === activeChannelIdRef.current) {
+          setError(
+            data.error ??
+              (res.status === 403
+                ? "You don't have permission to delete this message."
+                : "The message was not deleted. Please try again.")
+          );
         }
+        return;
+      }
+      const entry = channelMessageCache.get(targetChannelId);
+      if (entry) {
+        const next = entry.messages.filter((m) => m.id !== messageId);
+        channelMessageCache.set(targetChannelId, {
+          ...entry,
+          messages: next,
+        });
+        if (targetChannelId === activeChannelIdRef.current) {
+          setMessages(next);
+        }
+      } else if (targetChannelId === activeChannelIdRef.current) {
+        setMessages((prev) => prev.filter((m) => m.id !== messageId));
       }
     } catch {
       if (targetChannelId === activeChannelIdRef.current) {
-        setError("Could not delete message.");
+        setError("Network error: the message was not deleted.");
       }
     }
   }
@@ -1894,35 +1944,44 @@ export function TextChannelView({
     }
   }
 
+  // Clicking the trigger of the picker that is already open closes it (toggle)
   function openReactionPicker(e: React.MouseEvent<HTMLElement>, messageId: string) {
     const rect = e.currentTarget.getBoundingClientRect();
-    setEmojiPicker({
-      mode: "reaction",
-      messageId,
-      anchorRect: {
-        top: rect.top,
-        left: rect.left,
-        right: rect.right,
-        bottom: rect.bottom,
-        width: rect.width,
-        height: rect.height,
-      },
-    });
+    setEmojiPicker((prev) =>
+      prev?.mode === "reaction" && prev.messageId === messageId
+        ? null
+        : {
+            mode: "reaction",
+            messageId,
+            anchorRect: {
+              top: rect.top,
+              left: rect.left,
+              right: rect.right,
+              bottom: rect.bottom,
+              width: rect.width,
+              height: rect.height,
+            },
+          }
+    );
   }
 
   function openComposerEmojiPicker(e: React.MouseEvent<HTMLElement>) {
     const rect = e.currentTarget.getBoundingClientRect();
-    setEmojiPicker({
-      mode: "composer",
-      anchorRect: {
-        top: rect.top,
-        left: rect.left,
-        right: rect.right,
-        bottom: rect.bottom,
-        width: rect.width,
-        height: rect.height,
-      },
-    });
+    setEmojiPicker((prev) =>
+      prev?.mode === "composer"
+        ? null
+        : {
+            mode: "composer",
+            anchorRect: {
+              top: rect.top,
+              left: rect.left,
+              right: rect.right,
+              bottom: rect.bottom,
+              width: rect.width,
+              height: rect.height,
+            },
+          }
+    );
   }
 
   function handleMessageContextMenu(
@@ -2099,7 +2158,7 @@ export function TextChannelView({
         })
         .catch(() => setError("Clipboard access denied."));
     },
-    deleteMessage: (messageId) => void handleDeleteMessage(messageId),
+    deleteMessage: (messageId, skipConfirm) => void handleDeleteMessage(messageId, skipConfirm),
     openAuthorProfile,
     setEditDraft,
     saveEdit: (messageId) => void handleSaveEdit(messageId),
@@ -2147,6 +2206,14 @@ export function TextChannelView({
       ? liveBaselineRef.current.latestMs
       : Number.POSITIVE_INFINITY;
 
+  const attachTitle = !blobReady
+    ? UPLOADS_DISABLED_MESSAGE
+    : !canSendMessages
+      ? `You do not have permission to send messages in ${channelLabel}`
+      : uploadingCount > 0
+        ? "Uploading attachment..."
+        : "Attach image or file";
+
   return (
     <div
       className="relative flex min-h-0 min-w-0 flex-1 flex-col bg-transparent"
@@ -2166,10 +2233,12 @@ export function TextChannelView({
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             transition={{ duration: 0.14 }}
-            className="pointer-events-none absolute inset-3 z-20 flex items-center justify-center rounded-xl border-2 border-dashed border-emerald-500/70 bg-emerald-500/10 backdrop-blur-[2px]"
+            className={`pointer-events-none absolute inset-3 z-20 flex items-center justify-center rounded-xl border-2 border-dashed backdrop-blur-[2px] ${
+              blobReady ? "border-emerald-500/70 bg-emerald-500/10" : "border-white/20 bg-black/40"
+            }`}
           >
-            <p className="text-sm font-medium text-emerald-300">
-              Drop files or screenshots to attach
+            <p className={`text-sm font-medium ${blobReady ? "text-emerald-300" : "text-zinc-300"}`}>
+              {blobReady ? "Drop files or screenshots to attach" : UPLOADS_DISABLED_MESSAGE}
             </p>
           </motion.div>
         )}
@@ -2328,6 +2397,8 @@ export function TextChannelView({
               <button
                 type="button"
                 onClick={() => setReplyingTo(null)}
+                aria-label="Cancel reply"
+                title="Cancel reply"
                 className="shrink-0 rounded-md p-1 text-zinc-400 hover:bg-white/[0.06] hover:text-zinc-100"
               >
                 <X className="h-3.5 w-3.5" />
@@ -2365,7 +2436,9 @@ export function TextChannelView({
                     onClick={() =>
                       setPendingAttachments((prev) => prev.filter((_, i) => i !== idx))
                     }
-                    className="text-zinc-400 hover:text-rose-400"
+                    aria-label={`Remove attachment ${att.name}`}
+                    title="Remove attachment"
+                    className="rounded-md p-0.5 text-zinc-400 transition-colors hover:bg-rose-500/10 hover:text-rose-400"
                   >
                     <X className="h-3.5 w-3.5" />
                   </button>
@@ -2402,23 +2475,20 @@ export function TextChannelView({
             }}
           />
 
-          <AnimatedIconButton
-            type="button"
-            icon={AttachFileIcon}
-            iconSize={18}
-            disabled={uploadingCount > 0}
-            onClick={() => {
-              if (!blobReady) {
-                setError(
-                  "Enable Vercel Blob in Vercel Storage (BLOB_READ_WRITE_TOKEN) to upload files."
-                );
-                return;
-              }
-              fileInputRef.current?.click();
-            }}
-            title={blobReady ? "Attach image or file" : "Blob storage not configured"}
-            className="siq-press flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-zinc-400 hover:bg-white/[0.07] hover:text-zinc-100 disabled:opacity-40"
-          />
+          {/* Disabled (not a click-then-error) when this server has no file storage. The
+              wrapper carries the tooltip because disabled buttons get no pointer events. */}
+          <span className="inline-flex shrink-0" title={attachTitle}>
+            <AnimatedIconButton
+              type="button"
+              icon={AttachFileIcon}
+              iconSize={18}
+              disabled={!blobReady || !canSendMessages || uploadingCount > 0}
+              onClick={() => fileInputRef.current?.click()}
+              title={attachTitle}
+              aria-label={attachTitle}
+              className="siq-press flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-zinc-400 enabled:hover:bg-white/[0.07] enabled:hover:text-zinc-100 disabled:cursor-not-allowed disabled:opacity-40"
+            />
+          </span>
 
           <textarea
             ref={textareaRef}
@@ -2452,9 +2522,13 @@ export function TextChannelView({
             onClick={openComposerEmojiPicker}
             title="Insert emoji"
             aria-label="Insert emoji"
-            className="siq-press group/emoji flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-zinc-400 hover:bg-white/[0.07] hover:text-emerald-300"
+            aria-expanded={emojiPicker?.mode === "composer"}
+            data-popover-trigger={EMOJI_PICKER_TRIGGER}
+            className={`siq-press flex h-9 w-9 shrink-0 items-center justify-center rounded-xl hover:bg-white/[0.07] hover:text-emerald-300 ${
+              emojiPicker?.mode === "composer" ? "bg-white/[0.07] text-emerald-300" : "text-zinc-400"
+            }`}
           >
-            <Smile className="h-[18px] w-[18px] transition-transform duration-300 group-hover/emoji:rotate-12 group-hover/emoji:scale-110" />
+            <Smile className="h-[18px] w-[18px]" />
           </button>
 
           <AnimatedIconButton
@@ -2476,6 +2550,7 @@ export function TextChannelView({
       <AnimatePresence>
         {emojiPicker && (
           <EmojiPickerPopover
+            key={emojiPicker.messageId ?? emojiPicker.mode}
             anchorRect={emojiPicker.anchorRect}
             onClose={() => setEmojiPicker(null)}
             onSelect={(emoji) => {
@@ -2556,7 +2631,7 @@ export function TextChannelView({
                     icon={DownloadIcon}
                     iconSize={14}
                     onClick={() => triggerDirectDownload(lightboxImage)}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-3 py-1.5 text-xs font-semibold text-zinc-950 transition-all hover:bg-emerald-400 active:scale-95"
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-3 py-1.5 text-xs font-semibold text-zinc-950 transition-colors hover:bg-emerald-400"
                   >
                     <span>Download</span>
                   </AnimatedIconButton>

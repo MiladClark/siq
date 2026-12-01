@@ -26,6 +26,15 @@ import { ConnectionState, type Track } from "livekit-client";
 import { useEffect, useRef, useState } from "react";
 import { TextChannelView } from "@siq/shared/components/chat/TextChannelView";
 import { Avatar, resolveDisplayStatus } from "@siq/shared/components/ui/Avatar";
+import {
+  STREAM_BTN,
+  STREAM_BTN_ACTIVE,
+  STREAM_BTN_DANGER,
+  STREAM_BTN_IDLE,
+  STREAM_GROUP,
+  STREAM_GROUP_BTN,
+  STREAM_ICON_BTN,
+} from "@siq/shared/lib/stream-controls";
 import type { ProfilePopoverTarget } from "@siq/shared/components/ui/UserProfilePopover";
 import { useVoice } from "@siq/shared/components/voice/VoiceProvider";
 import type { MessageDensity, TextScale } from "@siq/shared/lib/preferences";
@@ -275,15 +284,17 @@ export function DmConversationView({
                         <button
                           type="button"
                           onClick={() => void voice.stopScreenShare()}
-                          className="inline-flex h-7 items-center gap-1.5 rounded-lg bg-rose-500/15 px-2.5 text-[11px] font-semibold text-rose-300 transition-colors hover:bg-rose-500 hover:text-white"
+                          className={`${STREAM_BTN} ${STREAM_BTN_DANGER} font-semibold`}
                         >
                           <MonitorOff className="h-3.5 w-3.5" />
-                          <span>Stop Sharing</span>
+                          <span>Stop sharing</span>
                         </button>
                       ) : activeDmScreenSharer.screenAudioTrack ? (
-                        <div className="flex items-center gap-2">
+                        <div className={`${STREAM_GROUP} gap-2 pr-2.5`}>
                           <button
                             type="button"
+                            title={dmStreamVol === 0 ? "Unmute stream audio" : "Mute stream audio"}
+                            aria-label={dmStreamVol === 0 ? "Unmute stream audio" : "Mute stream audio"}
                             onClick={() => {
                               if (dmStreamVol > 0) {
                                 prevDmStreamVolRef.current = dmStreamVol;
@@ -295,7 +306,7 @@ export function DmConversationView({
                                 );
                               }
                             }}
-                            className="rounded-md p-1 text-zinc-300 hover:bg-white/[0.08] hover:text-white"
+                            className={STREAM_GROUP_BTN}
                           >
                             {dmStreamVol === 0 ? (
                               <VolumeX className="h-3.5 w-3.5 text-rose-400" />
@@ -332,7 +343,8 @@ export function DmConversationView({
                           setDmStreamFit((f) => (f === "contain" ? "cover" : "contain"))
                         }
                         title={dmStreamFit === "contain" ? "Fill frame" : "Fit frame"}
-                        className="flex h-7 w-7 items-center justify-center rounded-lg border border-white/[0.1] bg-white/[0.05] text-zinc-300 hover:text-white"
+                        aria-label={dmStreamFit === "contain" ? "Fill frame" : "Fit frame"}
+                        className={`${STREAM_BTN} ${STREAM_ICON_BTN} ${STREAM_BTN_IDLE}`}
                       >
                         {dmStreamFit === "contain" ? (
                           <Expand className="h-3.5 w-3.5" />
@@ -345,12 +357,8 @@ export function DmConversationView({
                         <button
                           type="button"
                           onClick={onToggleMaximize}
-                          title={isStageMaximized ? "Exit Full Width" : "Full App Width"}
-                          className={`inline-flex h-7 items-center gap-1 rounded-lg border px-2 text-[11px] font-medium transition-colors ${
-                            isStageMaximized
-                              ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-300"
-                              : "border-white/[0.1] bg-white/[0.05] text-zinc-200 hover:text-white"
-                          }`}
+                          title={isStageMaximized ? "Exit full width" : "Full width"}
+                          className={`${STREAM_BTN} ${isStageMaximized ? STREAM_BTN_ACTIVE : STREAM_BTN_IDLE}`}
                         >
                           {isStageMaximized ? (
                             <Minimize2 className="h-3.5 w-3.5" />
@@ -358,7 +366,7 @@ export function DmConversationView({
                             <Maximize2 className="h-3.5 w-3.5" />
                           )}
                           <span className="hidden sm:inline">
-                            {isStageMaximized ? "Exit Wide" : "Full Width"}
+                            {isStageMaximized ? "Exit full width" : "Full width"}
                           </span>
                         </button>
                       )}
@@ -374,8 +382,8 @@ export function DmConversationView({
                             void el.requestFullscreen?.().catch(() => {});
                           }
                         }}
-                        title="Fullscreen"
-                        className="inline-flex h-7 items-center gap-1 rounded-lg border border-white/[0.1] bg-white/[0.05] px-2 text-[11px] font-medium text-zinc-200 hover:border-emerald-500/40 hover:text-emerald-300"
+                        title={isDmFullscreen ? "Exit fullscreen" : "Fullscreen"}
+                        className={`${STREAM_BTN} ${isDmFullscreen ? STREAM_BTN_ACTIVE : STREAM_BTN_IDLE}`}
                       >
                         {isDmFullscreen ? (
                           <Minimize className="h-3.5 w-3.5" />

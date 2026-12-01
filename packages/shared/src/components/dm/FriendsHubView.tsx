@@ -20,6 +20,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { Avatar, resolveDisplayStatus } from "@siq/shared/components/ui/Avatar";
 import { useSystemNotify } from "@siq/shared/components/ui/NotificationCenter";
+import { useConfirm } from "@siq/shared/components/ui/ConfirmDialog";
 import type { ProfilePopoverTarget } from "@siq/shared/components/ui/UserProfilePopover";
 import type { FriendItem, PublicUser } from "@siq/shared/lib/types";
 
@@ -55,6 +56,7 @@ export function FriendsHubView({
   onOpenUserProfile,
 }: FriendsHubViewProps) {
   const notify = useSystemNotify();
+  const confirm = useConfirm();
   const [filter, setFilter] = useState("");
   const [addUsername, setAddUsername] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -232,7 +234,7 @@ export function FriendsHubView({
                   return (
                     <div
                       key={person.id}
-                      className="flex items-center justify-between gap-3 rounded-2xl border border-white/[0.06] bg-white/[0.025] px-4 py-3 transition-all duration-200 hover:-translate-y-px hover:border-white/[0.12]"
+                      className="flex items-center justify-between gap-3 rounded-2xl border border-white/[0.06] bg-white/[0.025] px-4 py-3 transition-all duration-200 hover:border-white/[0.12]"
                     >
                       <div className="flex min-w-0 items-center gap-3">
                         <Avatar
@@ -312,7 +314,7 @@ export function FriendsHubView({
                   return (
                     <div
                       key={item.friendshipId}
-                      className="flex items-center justify-between gap-3 rounded-2xl border border-white/[0.05] bg-white/[0.02] px-3 py-3 transition-all duration-200 hover:-translate-y-px hover:border-white/[0.1] hover:bg-white/[0.045]"
+                      className="flex items-center justify-between gap-3 rounded-2xl border border-white/[0.05] bg-white/[0.02] px-3 py-3 transition-all duration-200 hover:border-white/[0.1] hover:bg-white/[0.045]"
                     >
                       <div className="flex min-w-0 items-center gap-3">
                         <Avatar
@@ -398,11 +400,12 @@ export function FriendsHubView({
                     <div
                       key={item.friendshipId}
                       onClick={() => onStartDm(item.user.id)}
-                      className="group relative flex cursor-pointer items-center justify-between gap-3 rounded-2xl border border-transparent px-3 py-3 transition-all duration-200 hover:-translate-y-px hover:border-white/[0.08] hover:bg-white/[0.045] hover:shadow-[0_12px_28px_-18px_rgba(0,0,0,0.9)]"
+                      className="group relative flex cursor-pointer items-center justify-between gap-3 rounded-2xl border border-transparent px-3 py-3 transition-all duration-200 hover:border-white/[0.08] hover:bg-white/[0.045] hover:shadow-[0_12px_28px_-18px_rgba(0,0,0,0.9)]"
                     >
                       <div className="flex min-w-0 items-center gap-3">
                         <button
                           type="button"
+                          data-popover-trigger="user-profile"
                           onClick={(e) => {
                             e.stopPropagation();
                             const rect = e.currentTarget.getBoundingClientRect();
@@ -526,19 +529,8 @@ export function FriendsHubView({
                                 animate={{ opacity: 1, y: 0, scale: 1 }}
                                 exit={{ opacity: 0, y: -4, scale: 0.96 }}
                                 transition={{ duration: 0.13 }}
-                                className="siq-glass absolute right-0 top-11 z-40 w-52 rounded-2xl p-1.5"
+                                className="siq-glass-liquid absolute right-0 top-11 z-40 w-52 rounded-2xl p-1.5"
                               >
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setOpenMenuId(null);
-                                    onStartDmCall(item.user.id, true);
-                                  }}
-                                  className="flex w-full items-center gap-2 rounded-[10px] px-2.5 py-2 text-left text-xs font-medium text-zinc-200 transition-colors hover:bg-white/[0.08]"
-                                >
-                                  <Video className="h-3.5 w-3.5 text-zinc-400" />
-                                  <span>Start Video Call</span>
-                                </button>
                                 <button
                                   type="button"
                                   onClick={() => {
@@ -548,18 +540,38 @@ export function FriendsHubView({
                                   className="flex w-full items-center gap-2 rounded-[10px] px-2.5 py-2 text-left text-xs font-medium text-zinc-200 transition-colors hover:bg-white/[0.08]"
                                 >
                                   <Phone className="h-3.5 w-3.5 text-zinc-400" />
-                                  <span>Start Voice Call</span>
+                                  <span>Start voice call</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setOpenMenuId(null);
+                                    onStartDmCall(item.user.id, true);
+                                  }}
+                                  className="flex w-full items-center gap-2 rounded-[10px] px-2.5 py-2 text-left text-xs font-medium text-zinc-200 transition-colors hover:bg-white/[0.08]"
+                                >
+                                  <Video className="h-3.5 w-3.5 text-zinc-400" />
+                                  <span>Start video call</span>
                                 </button>
                                 <div className="my-1 h-px bg-white/[0.07]" />
                                 <button
                                   type="button"
-                                  onClick={() =>
-                                    void handleFriendAction(item.friendshipId, "remove")
-                                  }
-                                  className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-rose-400 transition-colors hover:bg-rose-500/15 hover:text-rose-300"
+                                  onClick={() => {
+                                    setOpenMenuId(null);
+                                    void (async () => {
+                                      const ok = await confirm({
+                                        title: `Remove ${item.user.displayName} from friends?`,
+                                        message: "You can send a new friend request later.",
+                                        confirmLabel: "Remove friend",
+                                        danger: true,
+                                      });
+                                      if (ok) await handleFriendAction(item.friendshipId, "remove");
+                                    })();
+                                  }}
+                                  className="flex w-full items-center gap-2 rounded-[10px] px-2.5 py-2 text-left text-xs font-medium text-rose-400 transition-colors hover:bg-rose-500/15 hover:text-rose-300"
                                 >
                                   <UserMinus className="h-3.5 w-3.5" />
-                                  <span>Remove Friend</span>
+                                  <span>Remove friend</span>
                                 </button>
                               </motion.div>
                             )}

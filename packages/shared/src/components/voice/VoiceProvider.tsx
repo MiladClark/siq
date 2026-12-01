@@ -2015,12 +2015,21 @@ export function VoiceProvider({
   }, [onOccupancyChanged, syncParticipants]);
 
   const setAudioInput = useCallback(async (deviceId: string) => {
-    setSelectedAudioInput(deviceId);
+    let previous = "";
+    setSelectedAudioInput((p) => {
+      previous = p;
+      return deviceId;
+    });
     const room = roomRef.current;
     if (room) {
-      await room.switchActiveDevice("audioinput", deviceId).catch(() => {});
+      const ok = await room.switchActiveDevice("audioinput", deviceId).then(() => true, () => false);
+      if (!ok) {
+        // Keep the picker honest: show the mic that's actually in use
+        setSelectedAudioInput(previous);
+        setError("Couldn't switch to that microphone. It may be unplugged or in use by another app.");
+      }
     }
-  }, []);
+  }, [setError]);
 
   const setAudioOutput = useCallback((deviceId: string) => {
     setSelectedAudioOutput(deviceId);
@@ -2033,12 +2042,20 @@ export function VoiceProvider({
   }, [selectedAudioOutput]);
 
   const setVideoInput = useCallback(async (deviceId: string) => {
-    setSelectedVideoInput(deviceId);
+    let previous = "";
+    setSelectedVideoInput((p) => {
+      previous = p;
+      return deviceId;
+    });
     const room = roomRef.current;
     if (room) {
-      await room.switchActiveDevice("videoinput", deviceId).catch(() => {});
+      const ok = await room.switchActiveDevice("videoinput", deviceId).then(() => true, () => false);
+      if (!ok) {
+        setSelectedVideoInput(previous);
+        setError("Couldn't switch to that camera. It may be unplugged or in use by another app.");
+      }
     }
-  }, []);
+  }, [setError]);
 
   useEffect(() => {
     const inVoice =

@@ -8,6 +8,13 @@ import { Avatar } from "@siq/shared/components/ui/Avatar";
 import { useSystemNotify } from "@siq/shared/components/ui/NotificationCenter";
 import type { PresenceStatus, PrivateUser } from "@siq/shared/lib/types";
 
+/**
+ * Put `data-popover-trigger="status-picker"` on the button that toggles this popover: a
+ * pointerdown on it is not treated as an outside click, so its own click closes the popover
+ * instead of the popover closing and instantly re-opening.
+ */
+export const STATUS_PICKER_TRIGGER = "status-picker";
+
 interface StatusPickerPopoverProps {
   user: PrivateUser;
   onClose: () => void;
@@ -117,21 +124,29 @@ export function StatusPickerPopover({
   const ref = useRef<HTMLDivElement | null>(null);
   const [activityDraft, setActivityDraft] = useState(user.customActivity ?? "");
   const [saving, setSaving] = useState(false);
-  const [hoveredStatus, setHoveredStatus] = useState<PresenceStatus | null>(null);
 
   useEffect(() => {
-    function handleOutside(e: MouseEvent) {
-      if (ref.current && !ref.current.contains(e.target as Node)) {
-        onClose();
+    function handleOutside(e: PointerEvent) {
+      const node = e.target as Node | null;
+      if (!ref.current || (node && ref.current.contains(node))) return;
+      if (
+        e.target instanceof Element &&
+        e.target.closest(`[data-popover-trigger="${STATUS_PICKER_TRIGGER}"]`)
+      ) {
+        return;
       }
+      onClose();
     }
     function handleKey(e: KeyboardEvent) {
-      if (e.key === "Escape") onClose();
+      if (e.key !== "Escape" || e.defaultPrevented) return;
+      e.preventDefault();
+      e.stopPropagation(); // close only this popover, never what sits underneath it
+      onClose();
     }
-    document.addEventListener("mousedown", handleOutside);
+    document.addEventListener("pointerdown", handleOutside);
     document.addEventListener("keydown", handleKey);
     return () => {
-      document.removeEventListener("mousedown", handleOutside);
+      document.removeEventListener("pointerdown", handleOutside);
       document.removeEventListener("keydown", handleKey);
     };
   }, [onClose]);
@@ -187,7 +202,7 @@ export function StatusPickerPopover({
       exit="exit"
       role="dialog"
       aria-label="Status & activity"
-      className="siq-glass fixed bottom-[72px] left-3 z-[85] w-[280px] max-w-[calc(100vw-24px)] origin-bottom-left overflow-hidden rounded-[20px]"
+      className="siq-glass-liquid fixed bottom-[72px] left-3 z-[85] w-[280px] max-w-[calc(100vw-24px)] origin-bottom-left overflow-hidden rounded-[20px]"
     >
       {/* Mini Banner + Header */}
       <div
@@ -296,20 +311,17 @@ export function StatusPickerPopover({
         {/* Presence Status Options */}
         <motion.div
           variants={LIST_VARIANTS}
-          onMouseLeave={() => setHoveredStatus(null)}
           className="space-y-0.5 border-t border-white/[0.06] pt-2.5"
         >
           {STATUS_OPTIONS.map((opt) => {
             const active = user.presenceStatus === opt.id;
-            const hovered = hoveredStatus === opt.id && !active;
             return (
               <motion.button
                 key={opt.id}
                 variants={ROW_VARIANTS}
                 type="button"
                 disabled={saving}
-                onMouseEnter={() => setHoveredStatus(opt.id)}
-                onFocus={() => setHoveredStatus(opt.id)}
+                aria-pressed={active}
                 onClick={() => {
                   void savePatch({ presenceStatus: opt.id });
                   onClose();
@@ -318,17 +330,16 @@ export function StatusPickerPopover({
                   active ? "text-white" : "text-zinc-300 hover:text-zinc-100"
                 }`}
               >
-                {active && <span aria-hidden="true" className="siq-nav-highlight" />}
-                {hovered && (
-                  <motion.span
-                    layoutId="siq-status-picker-hover"
+                {active ? (
+                  <span aria-hidden="true" className="siq-nav-highlight" />
+                ) : (
+                  <span
                     aria-hidden="true"
-                    transition={{ type: "spring", stiffness: 620, damping: 44, mass: 0.6 }}
-                    className="absolute inset-0 -z-10 rounded-[inherit] bg-white/[0.05] ring-1 ring-inset ring-white/[0.05]"
+                    className="absolute inset-0 -z-10 rounded-[inherit] bg-white/[0.06] opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-focus-visible:opacity-100"
                   />
                 )}
                 <div className="flex items-center gap-2.5">
-                  <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-white/[0.04] ring-1 ring-inset ring-white/[0.06] transition-transform duration-200 [transition-timing-function:var(--siq-ease-spring)] motion-safe:group-hover:scale-110">
+                  <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-white/[0.04] ring-1 ring-inset ring-white/[0.06]">
                     <span className={`h-2.5 w-2.5 rounded-full ${opt.dotClass} ${opt.glowClass}`} />
                   </span>
                   <div>

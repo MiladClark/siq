@@ -53,18 +53,19 @@ function describeNoiseEngine(
   if (mode === "siq") {
     if (siq === "ultra") {
       return neural === "loading" || neural === "priming"
-        ? { label: "SIQ Ultra AI · loading model", tone: "text-amber-300" }
-        : { label: "SIQ Ultra AI · DeepFilterNet3", tone: "text-emerald-300" };
+        ? { label: "SIQ AI · Ultra · loading", tone: "text-amber-300" }
+        : { label: "SIQ AI · Ultra", tone: "text-emerald-300" };
     }
-    if (siq === "fast") return { label: "SIQ Fast AI · GTCRN", tone: "text-emerald-300" };
-    return { label: "SIQ Spectral", tone: "text-emerald-300" };
+    if (siq === "fast") return { label: "SIQ AI · Fast", tone: "text-emerald-300" };
+    return { label: "SIQ AI · Low latency", tone: "text-emerald-300" };
   }
+  // Same user-facing names as Settings > Voice and the mic test.
   const labels: Record<NoiseCancellationMode, string> = {
-    siq: "SIQ",
-    krisp: "Krisp AI",
-    gtcrn: "GTCRN",
-    rnnoise: "RNNoise",
-    standard: "Browser (WebRTC)",
+    siq: "SIQ AI",
+    krisp: "Krisp",
+    gtcrn: "Light AI",
+    rnnoise: "Classic AI",
+    standard: "Basic",
     off: "Off",
   };
   return { label: labels[mode], tone: mode === "off" ? "text-zinc-400" : "text-zinc-100" };
@@ -130,7 +131,7 @@ export function ConnectionStatusButton({ stats, open, onToggle }: ConnectionStat
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 2, scale: 0.94 }}
             transition={{ duration: 0.12 }}
-            className="siq-glass pointer-events-none absolute -top-10 left-1/2 z-50 -translate-x-1/2 whitespace-nowrap rounded-full px-3 py-1 text-[11px] font-bold tabular-nums text-zinc-100"
+            className="siq-glass-liquid pointer-events-none absolute -top-10 left-1/2 z-50 -translate-x-1/2 whitespace-nowrap rounded-full px-3 py-1 text-[11px] font-bold tabular-nums text-zinc-100"
           >
             {stats.lastPingMs !== null ? `${stats.lastPingMs} ms` : "Measuring…"}
           </motion.div>
@@ -259,7 +260,7 @@ export function ConnectionStatusButton({ stats, open, onToggle }: ConnectionStat
                   {/* Server & Live Metrics */}
                   <div className="space-y-1.5">
                     <p className="truncate text-xs font-semibold text-zinc-100">
-                      {stats.serverHost || "LiveKit"}
+                      {stats.serverHost || "Voice server"}
                     </p>
                     <div className="space-y-0.5 text-xs text-zinc-400">
                       <p>
@@ -289,8 +290,14 @@ export function ConnectionStatusButton({ stats, open, onToggle }: ConnectionStat
                         <span className={`font-semibold ${engine.tone}`}>{engine.label}</span>
                       </p>
                       {stats.joinTiming && (
-                        <p className="tabular-nums">
-                          Token {stats.joinTiming.tokenMs} ms · Voice setup {stats.joinTiming.connectMs} ms
+                        <p
+                          className="tabular-nums"
+                          title={`Access check ${stats.joinTiming.tokenMs} ms · voice setup ${stats.joinTiming.connectMs} ms`}
+                        >
+                          Join time{" "}
+                          <span className="font-semibold text-zinc-100">
+                            {stats.joinTiming.tokenMs + stats.joinTiming.connectMs} ms
+                          </span>
                         </p>
                       )}
                     </div>
@@ -304,22 +311,22 @@ export function ConnectionStatusButton({ stats, open, onToggle }: ConnectionStat
                   {/* Encryption Badge */}
                   <div className="flex items-center gap-2 rounded-lg border border-emerald-500/20 bg-emerald-500/[0.08] px-3 py-2 text-xs font-medium text-emerald-300">
                     <Lock className="h-3.5 w-3.5 shrink-0" />
-                    <span>DTLS-SRTP Encrypted</span>
+                    <span title="WebRTC DTLS-SRTP">Encrypted in transit</span>
                   </div>
                 </div>
               ) : (
                 <div className="min-h-0 space-y-3 overflow-y-auto p-4 text-xs leading-relaxed text-zinc-400">
                   <div className="flex items-center gap-2 text-emerald-300">
                     <ShieldCheck className="h-4 w-4 shrink-0" />
-                    <span className="font-semibold">Transport Security Active</span>
+                    <span className="font-semibold">Calls are encrypted</span>
                   </div>
                   <p>
-                    All voice, webcam, and screen share media streams are encrypted in
-                    transit with WebRTC DTLS-SRTP between your browser and LiveKit.
+                    Calls are encrypted in transit between your app and the voice server.
+                    That covers voice, camera and screen share.
                   </p>
                   <p>
-                    Room access tokens are short-lived, signed server-side, and scoped only
-                    to invited members of this private instance.
+                    Joining a voice room uses a short-lived pass that only members of
+                    this server can get.
                   </p>
                 </div>
               )}

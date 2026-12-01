@@ -68,6 +68,28 @@ export function ImageCropModal({
   }>({ active: false, startX: 0, startY: 0, origX: 0, origY: 0 });
 
   const imgElRef = useRef<HTMLImageElement | null>(null);
+  // Backdrop closes only for a click that also started on it (not a drag released outside the frame)
+  const backdropPressRef = useRef(false);
+
+  const isOpen = Boolean(file && imgSrc);
+  const onCancelRef = useRef(onCancel);
+  useEffect(() => {
+    onCancelRef.current = onCancel;
+  });
+
+  // Escape closes only the cropper. Capture phase + stopPropagation so the Settings modal
+  // underneath never also sees the key and closes (losing unsaved profile edits).
+  useEffect(() => {
+    if (!isOpen) return;
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key !== "Escape" || e.isComposing) return;
+      e.preventDefault();
+      e.stopPropagation();
+      onCancelRef.current();
+    }
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
+  }, [isOpen]);
 
   useEffect(() => {
     if (!file) {
@@ -206,7 +228,14 @@ export function ImageCropModal({
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           transition={{ duration: 0.2 }}
-          onClick={onCancel}
+          onPointerDown={(e) => {
+            backdropPressRef.current = e.target === e.currentTarget;
+          }}
+          onClick={(e) => {
+            const startedOnBackdrop = backdropPressRef.current;
+            backdropPressRef.current = false;
+            if (startedOnBackdrop && e.target === e.currentTarget) onCancel();
+          }}
           className="siq-backdrop fixed inset-0 z-[95] flex items-center justify-center p-4"
           role="dialog"
           aria-modal="true"
@@ -333,9 +362,10 @@ export function ImageCropModal({
                     setOffset({ x: 0, y: 0 });
                   }}
                   title="Reset crop"
-                  className="siq-icon-btn group"
+                  aria-label="Reset crop"
+                  className="siq-icon-btn"
                 >
-                  <RotateCcw className="h-3.5 w-3.5 transition-transform duration-500 ease-[cubic-bezier(0.34,1.56,0.64,1)] group-hover:-rotate-180" />
+                  <RotateCcw className="h-3.5 w-3.5" />
                 </button>
               </div>
             </div>

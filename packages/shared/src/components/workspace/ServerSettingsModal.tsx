@@ -24,9 +24,11 @@ import { AnimatePresence, motion } from "motion/react";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { Avatar } from "@siq/shared/components/ui/Avatar";
 import { ColorPicker } from "@siq/shared/components/ui/ColorPicker";
+import { useConfirm } from "@siq/shared/components/ui/ConfirmDialog";
 import { type CropMode, ImageCropModal } from "@siq/shared/components/ui/ImageCropModal";
 import { useSystemNotify } from "@siq/shared/components/ui/NotificationCenter";
 import { SelectDropdown } from "@siq/shared/components/ui/SelectDropdown";
+import { useDialogEscape } from "@siq/shared/lib/use-dialog-escape";
 import {
   type EffectivePermissions,
   PERMISSION_DEFINITIONS,
@@ -149,6 +151,7 @@ export function ServerSettingsModal({
   onServerDeleted,
 }: ServerSettingsModalProps) {
   const notify = useSystemNotify();
+  const confirm = useConfirm();
   const [tab, setTab] = useState<ServerSettingsTab>(initialTab);
 
   // Overview state
@@ -183,6 +186,15 @@ export function ServerSettingsModal({
   const [maxUses, setMaxUses] = useState(10);
   const [expiresInDays, setExpiresInDays] = useState<number | null>(7);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [invitesLoadError, setInvitesLoadError] = useState<string | null>(null);
+  const [inviteActionError, setInviteActionError] = useState<string | null>(null);
+
+  // Escape closes the innermost layer first: crop dialog, then role picker, then the modal.
+  useDialogEscape(open, () => {
+    if (cropJob) setCropJob(null);
+    else if (roleMenuMemberId) setRoleMenuMemberId(null);
+    else onClose();
+  });
 
   const canManageServer = permissions.administrator || permissions.manageServer;
   const canManageRoles = permissions.administrator || permissions.manageRoles;
@@ -235,17 +247,21 @@ export function ServerSettingsModal({
   const loadInvites = useCallback(async () => {
     if (!server) return;
     setLoadingInvites(true);
+    setInvitesLoadError(null);
+    setInviteActionError(null);
     try {
       const res = await apiFetch(
         `/api/invites?serverId=${encodeURIComponent(server.id)}`,
         { cache: "no-store" }
       );
+      const data = await res.json().catch(() => ({}));
       if (res.ok) {
-        const data = await res.json();
         setInvites(data.invites ?? []);
+      } else {
+        setInvitesLoadError(data.error ?? "Couldn't load invites for this server.");
       }
     } catch {
-      // ignore
+      setInvitesLoadError("Couldn't load invites. Check your connection and try again.");
     } finally {
       setLoadingInvites(false);
     }
@@ -366,22 +382,37 @@ export function ServerSettingsModal({
 
   async function handleDeleteServer() {
     if (!server || !isOwner) return;
-    const confirmed = window.confirm(
-      `Permanently delete "${server.name}" and all its channels and messages? This cannot be undone.`
-    );
+    const target = server;
+    const confirmed = await confirm({
+      title: `Delete ${target.name}?`,
+      message:
+        "This permanently deletes the server, all of its channels and every message in them, for everyone. This can't be undone.",
+      confirmLabel: "Delete server",
+      danger: true,
+      requireText: target.name,
+    });
     if (!confirmed) return;
 
-    const res = await apiFetch(`/api/servers/${server.id}`, { method: "DELETE" });
-    if (res.ok) {
-      onServerDeleted(server.id);
-      onClose();
-    } else {
-      const data = await res.json().catch(() => ({}));
+    try {
+      const res = await apiFetch(`/api/servers/${target.id}`, { method: "DELETE" });
+      if (res.ok) {
+        onServerDeleted(target.id);
+        onClose();
+      } else {
+        const data = await res.json().catch(() => ({}));
+        notify({
+          kind: "error",
+          title: "Delete Server",
+          message: data.error ?? "Could not delete server.",
+          source: target.name,
+        });
+      }
+    } catch {
       notify({
         kind: "error",
         title: "Delete Server",
-        message: data.error ?? "Could not delete server.",
-        source: server.name,
+        message: "Network error. The server was not deleted.",
+        source: target.name,
       });
     }
   }
@@ -473,7 +504,12 @@ export function ServerSettingsModal({
 
   async function handleDeleteRole(role: RoleItem) {
     if (!server || role.isDefault || !canManageRoles) return;
-    const confirmed = window.confirm(`Delete role "${role.name}"?`);
+    const confirmed = await confirm({
+      title: `Delete the ${role.name} role?`,
+      message: "Everyone who has this role loses its permissions. This can't be undone.",
+      confirmLabel: "Delete role",
+      danger: true,
+    });
     if (!confirmed) return;
 
     const res = await apiFetch(`/api/servers/${server.id}/roles/${role.id}`, {
@@ -524,7 +560,12 @@ export function ServerSettingsModal({
 
   async function handleKickMember(member: PublicUser) {
     if (!server || !canKickMembers) return;
-    const confirmed = window.confirm(`Kick ${member.displayName} from ${server.name}?`);
+    const confirmed = await confirm({
+      title: `Kick ${member.displayName}?`,
+      message: `They'll be removed from ${server.name} right away and can only come back with an invite.`,
+      confirmLabel: "Kick member",
+      danger: true,
+    });
     if (!confirmed) return;
 
     const res = await apiFetch(`/api/servers/${server.id}/members/${member.id}/roles`, {
@@ -562,7 +603,7 @@ export function ServerSettingsModal({
           expiresInDays,
         }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (res.ok && data.invite) {
         setInvites((prev) => [data.invite, ...prev]);
       } else {
@@ -573,22 +614,59 @@ export function ServerSettingsModal({
           source: server.name,
         });
       }
+    } catch {
+      notify({
+        kind: "error",
+        title: "Invites",
+        message: "Network error while creating the invite.",
+        source: server.name,
+      });
     } finally {
       setCreatingInvite(false);
     }
   }
 
-  async function handleRevokeInvite(id: string) {
-    const res = await apiFetch(`/api/invites/${id}`, { method: "DELETE" });
-    if (res.ok) {
-      setInvites((prev) =>
-        prev.map((inv) => (inv.id === id ? { ...inv, revoked: true } : inv))
+  async function handleRevokeInvite(invite: InviteRow) {
+    const confirmed = await confirm({
+      title: "Revoke this invite?",
+      message: `${invite.code} will stop working right away. People who already joined stay in the server.`,
+      confirmLabel: "Revoke invite",
+      danger: true,
+    });
+    if (!confirmed) return;
+
+    setInviteActionError(null);
+    try {
+      const res = await apiFetch(`/api/invites/${invite.id}`, { method: "DELETE" });
+      if (res.ok) {
+        setInvites((prev) =>
+          prev.map((inv) => (inv.id === invite.id ? { ...inv, revoked: true } : inv))
+        );
+      } else {
+        const data = await res.json().catch(() => ({}));
+        setInviteActionError(
+          `Couldn't revoke ${invite.code}: ${data.error ?? "the server refused the request."} It still works.`
+        );
+      }
+    } catch {
+      setInviteActionError(
+        `Couldn't revoke ${invite.code} because of a network error. It still works. Try again.`
       );
     }
   }
 
   async function copyText(text: string, key: string) {
-    await navigator.clipboard.writeText(text);
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      notify({
+        kind: "warning",
+        title: "Clipboard Blocked",
+        message: "Couldn't copy to the clipboard.",
+        source: server?.name ?? "Invites",
+      });
+      return;
+    }
     playSound("copy");
     setCopiedId(key);
     setTimeout(() => setCopiedId((curr) => (curr === key ? null : curr)), 1600);
@@ -662,8 +740,8 @@ export function ServerSettingsModal({
                       </p>
                     </div>
                   </div>
+                  {/* Narrow layout: only Close up here; Delete Server lives in the Overview danger zone */}
                   <div className="flex items-center gap-1.5 md:hidden">
-                    {isOwner && <button type="button" onClick={() => void handleDeleteServer()} aria-label="Delete server" className="siq-icon-btn !text-rose-400 hover:!border-rose-500/40 hover:!bg-rose-500/10"><Trash2 className="size-4" /></button>}
                     <button type="button" onClick={onClose} aria-label="Close server settings" className="siq-icon-btn"><X className="size-4" /></button>
                   </div>
                 </div>
@@ -737,7 +815,7 @@ export function ServerSettingsModal({
                       onClick={() => void handleDeleteServer()}
                       className="siq-press group flex w-full items-center gap-2.5 rounded-[10px] px-2.5 py-2 text-left text-[13px] font-medium text-rose-400 hover:bg-rose-500/10 hover:text-rose-300"
                     >
-                      <Trash2 className="h-3.5 w-3.5 transition-transform duration-300 ease-[cubic-bezier(0.34,1.56,0.64,1)] group-hover:-rotate-12 group-hover:scale-110" />
+                      <Trash2 className="h-3.5 w-3.5" />
                       <span>Delete Server</span>
                     </button>
                   </div>
@@ -988,6 +1066,24 @@ export function ServerSettingsModal({
                         </button>
                       </div>
                     )}
+
+                    {/* Narrow layout danger zone (the wide layout keeps it at the bottom of the nav rail) */}
+                    {isOwner && (
+                      <div className="rounded-2xl border border-rose-500/20 bg-rose-500/[0.04] p-4 md:hidden">
+                        <p className="text-xs font-bold text-rose-200">Delete this server</p>
+                        <p className="mt-1 text-[11px] leading-relaxed text-zinc-400">
+                          Removes the server, its channels and all messages for everyone. This can&apos;t be undone.
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => void handleDeleteServer()}
+                          className="siq-press mt-3 inline-flex items-center gap-2 rounded-xl border border-rose-500/35 bg-rose-500/10 px-3.5 py-2 text-xs font-semibold text-rose-300 hover:border-rose-500/55 hover:bg-rose-500/20 hover:text-rose-200"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                          <span>Delete Server</span>
+                        </button>
+                      </div>
+                    )}
                   </motion.div>
                 )}
 
@@ -1117,6 +1213,7 @@ export function ServerSettingsModal({
                                       type="button"
                                       role="switch"
                                       aria-checked={enabled}
+                                      aria-label={def.label}
                                       disabled={!canManageRoles}
                                       onClick={() =>
                                         setRolePerms((prev) => ({
@@ -1289,7 +1386,7 @@ export function ServerSettingsModal({
                                       animate={{ opacity: 1, scale: 1, y: 0 }}
                                       exit={{ opacity: 0, scale: 0.95, y: -4 }}
                                       transition={{ type: "spring", stiffness: 520, damping: 34 }}
-                                      className="siq-glass absolute right-0 top-8 z-30 w-44 origin-top-right rounded-xl p-1.5"
+                                      className="siq-glass-liquid absolute right-0 top-8 z-30 w-44 origin-top-right rounded-xl p-1.5"
                                     >
                                       {unassignedRoles.map((r) => (
                                         <button
@@ -1400,9 +1497,40 @@ export function ServerSettingsModal({
                       </button>
                     </div>
 
+                    {inviteActionError && (
+                      <div
+                        role="alert"
+                        className="flex items-start justify-between gap-3 rounded-xl border border-rose-500/30 bg-rose-500/[0.08] px-3.5 py-2.5 text-[11.5px] leading-relaxed text-rose-200"
+                      >
+                        <span>{inviteActionError}</span>
+                        <button
+                          type="button"
+                          onClick={() => setInviteActionError(null)}
+                          aria-label="Dismiss error"
+                          className="siq-icon-btn !h-6 !w-6 shrink-0 !rounded-lg"
+                        >
+                          <X className="h-3 w-3" />
+                        </button>
+                      </div>
+                    )}
+
                     <div className="space-y-2">
                       {loadingInvites ? (
                         <div className="siq-skeleton h-16 rounded-xl" />
+                      ) : invitesLoadError ? (
+                        <div
+                          role="alert"
+                          className="flex flex-col items-center gap-3 rounded-2xl border border-rose-500/25 bg-rose-500/[0.05] px-4 py-8 text-center"
+                        >
+                          <p className="text-xs text-rose-200">{invitesLoadError}</p>
+                          <button
+                            type="button"
+                            onClick={() => void loadInvites()}
+                            className="siq-press rounded-xl border border-white/[0.12] bg-white/[0.05] px-3.5 py-1.5 text-[11.5px] font-semibold text-zinc-200 hover:border-white/[0.2] hover:bg-white/[0.09]"
+                          >
+                            Try again
+                          </button>
+                        </div>
                       ) : invites.length === 0 ? (
                         <p className="rounded-2xl border border-dashed border-white/[0.1] bg-white/[0.02] py-10 text-center text-xs text-zinc-500">
                           No invite links created for {server.name} yet.
@@ -1473,8 +1601,9 @@ export function ServerSettingsModal({
                                 {!inv.revoked && (
                                   <button
                                     type="button"
-                                    onClick={() => void handleRevokeInvite(inv.id)}
-                                    title="Revoke"
+                                    onClick={() => void handleRevokeInvite(inv)}
+                                    title="Revoke invite"
+                                    aria-label={`Revoke invite ${inv.code}`}
                                     className={`${ROW_ACTION} ${ROW_ACTION_DANGER}`}
                                   >
                                     <Trash2 className="h-3.5 w-3.5" />

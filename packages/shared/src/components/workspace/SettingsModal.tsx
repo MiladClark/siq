@@ -33,9 +33,11 @@ import { AnimatePresence, motion } from "motion/react";
 import { FormEvent, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { Avatar } from "@siq/shared/components/ui/Avatar";
 import { ColorPicker } from "@siq/shared/components/ui/ColorPicker";
+import { useConfirm } from "@siq/shared/components/ui/ConfirmDialog";
 import { type CropMode, ImageCropModal } from "@siq/shared/components/ui/ImageCropModal";
 import { useSystemNotify } from "@siq/shared/components/ui/NotificationCenter";
 import { SelectDropdown } from "@siq/shared/components/ui/SelectDropdown";
+import { useDialogEscape } from "@siq/shared/lib/use-dialog-escape";
 import { useVoice } from "@siq/shared/components/voice/VoiceProvider";
 import { LiveMicWaveform } from "@siq/shared/components/workspace/LiveMicWaveform";
 import type { NoiseCancellationMode } from "@siq/shared/lib/noise-processor";
@@ -64,7 +66,9 @@ export type SettingsTab =
   | "voice"
   | "notifications"
   | "privacy"
-  | "appearance";
+  | "appearance"
+  /** Only shown when the host passes `desktopSettings` (the Windows app) */
+  | "desktop";
 
 interface SettingsModalProps {
   open: boolean;
@@ -80,47 +84,56 @@ interface SettingsModalProps {
   onSignOut: () => void;
 }
 
+// User-facing names. Keep in sync with ConnectionStatusPopover and LiveMicWaveform.
+// Technical details live in `spec` and only surface as a tooltip on the badge.
 const NOISE_MODES: Array<{
   id: NoiseCancellationMode;
   title: string;
   badge: string;
+  spec: string;
   desc: string;
 }> = [
   {
     id: "siq",
     title: "SIQ AI",
-    badge: "Flagship · Engine v3",
-    desc: "SIQ Voice Engine v3: DeepFilterNet3 48 kHz neural AI on its own thread (never stutters your audio), instant spectral fallback, look-ahead voice gate, tone EQ, de-esser and limiter. 100% local.",
+    badge: "Recommended",
+    spec: "DeepFilterNet3 48 kHz on its own thread, spectral fallback, look-ahead gate, tone EQ, de-esser and limiter",
+    desc: "Our best noise removal, running entirely on your device. Adds a smart voice gate, tone shaping and leveling so you sound clean and even.",
   },
   {
     id: "krisp",
-    title: "Krisp AI",
-    badge: "LiveKit Cloud",
-    desc: "Cloud-licensed neural voice isolation. Only available when the voice server is LiveKit Cloud.",
+    title: "Krisp",
+    badge: "Server feature",
+    spec: "Krisp neural voice isolation, licensed through LiveKit Cloud",
+    desc: "Krisp's AI voice isolation. Only works on servers whose voice service includes it.",
   },
   {
     id: "gtcrn",
-    title: "GTCRN Raw",
-    badge: "Neural · Standalone",
-    desc: "Standalone lightweight GTCRN WASM denoiser without the SIQ studio mastering chain.",
+    title: "Light AI",
+    badge: "Lighter",
+    spec: "GTCRN neural denoiser (WASM), without the SIQ voice polish",
+    desc: "A lighter AI noise filter on its own, without SIQ's voice polish. A good middle ground for older PCs.",
   },
   {
     id: "rnnoise",
-    title: "RNNoise Raw",
-    badge: "Light · Neural",
-    desc: "Featherweight WASM neural filter (~1% CPU) for fan hum and older laptops.",
+    title: "Classic AI",
+    badge: "Lowest CPU",
+    spec: "RNNoise neural filter (WASM), about 1% CPU",
+    desc: "A tiny, efficient AI filter for steady noise like fans and hum. Ideal for older laptops.",
   },
   {
     id: "standard",
-    title: "Standard",
-    badge: "WebRTC",
-    desc: "Built-in WebRTC noise suppression.",
+    title: "Basic",
+    badge: "Built-in",
+    spec: "WebRTC noise suppression",
+    desc: "Simple built-in noise suppression. Light touch, works everywhere.",
   },
   {
     id: "off",
     title: "Off",
-    badge: "Raw",
-    desc: "Unprocessed microphone audio (for studio mics or music).",
+    badge: "No processing",
+    spec: "Raw microphone signal",
+    desc: "Your microphone exactly as it is. For studio mics or music.",
   },
 ];
 
@@ -128,27 +141,46 @@ const SIQ_AI_ENGINE_OPTIONS: Array<{
   id: SiqAiEngine;
   label: string;
   spec: string;
+  tech: string;
   desc: string;
 }> = [
   {
     id: "ultra",
-    label: "Ultra AI",
-    spec: "DF3 · ~70ms",
-    desc: "Best isolation · full-band 48 kHz",
+    label: "Ultra",
+    spec: "~70 ms",
+    tech: "DeepFilterNet3 · full-band 48 kHz",
+    desc: "Cleanest voice · uses more CPU",
   },
   {
     id: "fast",
-    label: "Fast AI",
-    spec: "GTCRN · ~35ms",
-    desc: "Light neural · voice band",
+    label: "Fast",
+    spec: "~35 ms",
+    tech: "GTCRN · 16 kHz voice band",
+    desc: "Lighter on CPU",
   },
   {
     id: "pure",
-    label: "Spectral",
-    spec: "~27ms · DSP",
-    desc: "Lowest delay · MCRA + Wiener",
+    label: "Low latency",
+    spec: "~27 ms",
+    tech: "Spectral DSP (MCRA + Wiener), no AI model",
+    desc: "Shortest delay · no AI model",
   },
 ];
+
+const NOISE_MODE_LABEL: Record<NoiseCancellationMode, string> = {
+  siq: "SIQ AI",
+  krisp: "Krisp",
+  gtcrn: "Light AI",
+  rnnoise: "Classic AI",
+  standard: "Basic",
+  off: "Off",
+};
+
+const SIQ_ENGINE_LABEL: Record<SiqAiEngine, string> = {
+  ultra: "Ultra",
+  fast: "Fast",
+  pure: "Low latency",
+};
 
 const VOICE_QUALITY_PROFILES: Array<{
   id: VoiceQualityProfile;
@@ -223,7 +255,7 @@ const FIELD =
   "w-full rounded-xl border border-white/[0.09] bg-black/25 px-3.5 py-2.5 text-sm text-zinc-100 placeholder:text-zinc-600 shadow-[inset_0_1px_2px_rgb(0_0_0/0.35)] transition-[border-color,box-shadow,background-color] duration-200 hover:border-white/[0.14] focus:border-emerald-500/50 focus:bg-black/35 focus:outline-none focus:ring-4 focus:ring-emerald-500/10";
 const LABEL = "block text-xs font-semibold text-zinc-300";
 const OPTION =
-  "rounded-2xl border text-left transition-[translate,scale,border-color,background-color,box-shadow,color] duration-200 hover:-translate-y-0.5 active:scale-[0.985]";
+  "rounded-2xl border text-left transition-[scale,border-color,background-color,box-shadow,color] duration-200 active:scale-[0.985]";
 const OPTION_ON =
   "border-emerald-500/50 bg-emerald-500/[0.09] ring-4 ring-emerald-500/10 shadow-[0_14px_32px_-18px_rgb(var(--siq-accent-rgb)/0.95)]";
 const OPTION_OFF =
@@ -294,6 +326,7 @@ export function SettingsModal({
 }: SettingsModalProps) {
   const voice = useVoice();
   const notify = useSystemNotify();
+  const confirm = useConfirm();
   const themePreset = APP_THEME_PRESETS.find((preset) => preset.id === appPrefs.theme)
     ?? APP_THEME_PRESETS.find((preset) => preset.id === DEFAULT_APP_THEME);
 
@@ -408,15 +441,52 @@ export function SettingsModal({
     void voice.refreshDevices();
   }, [open, initialTab, user, voice.refreshDevices]);
 
-  // Close on Escape
-  useEffect(() => {
-    if (!open) return;
-    function onKey(e: KeyboardEvent) {
-      if (e.key === "Escape") onClose();
-    }
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [open, onClose]);
+  // Escape closes only the topmost layer: the image cropper first, then the modal.
+  // Nested dialogs that register themselves (confirm, dropdowns) consume Escape first.
+  useDialogEscape(open, () => {
+    if (cropRequest) setCropRequest(null);
+    else onClose();
+  });
+
+  async function handleLogOut() {
+    const ok = await confirm({
+      title: "Log out of SIQ?",
+      message: "You'll leave any voice channel you're in and need to sign in again on this device.",
+      confirmLabel: "Log Out",
+      danger: true,
+    });
+    if (!ok) return;
+    onClose();
+    onSignOut();
+  }
+
+  async function handleResetLocalPrefs() {
+    const ok = await confirm({
+      title: "Reset local preferences?",
+      message:
+        "This clears per-user volumes, sound settings and appearance choices saved on this device. Your account and messages aren't affected.",
+      confirmLabel: "Reset",
+      danger: true,
+    });
+    if (!ok) return;
+    clearLocalWorkspaceData();
+    onResetPrefs();
+    notify({
+      kind: "info",
+      title: "Preferences Reset",
+      message: "Local preferences and user volumes were restored to defaults.",
+      source: "Settings",
+    });
+  }
+
+  // Why the photo / banner upload buttons are disabled, so they never look broken.
+  const uploadBlockedReason = !blobReady
+    ? "Photo and banner uploads aren't available on this server yet."
+    : uploadingMedia !== null
+      ? "Wait for the current upload to finish."
+      : savingAccount
+        ? "Wait for your profile to finish saving."
+        : null;
 
   function handlePickImage(file: File, mode: CropMode) {
     if (!file.type.startsWith("image/")) {
@@ -582,9 +652,15 @@ export function SettingsModal({
           icon: <Bell className="h-4 w-4" />,
         },
         { id: "appearance", label: "Appearance", icon: <Palette className="h-4 w-4" /> },
+        ...(desktopSettings
+          ? [{ id: "desktop" as const, label: "Desktop App", icon: <Monitor className="h-4 w-4" /> }]
+          : []),
       ],
     },
   ];
+  // "desktop" only exists when the host provides desktop settings.
+  const shownTab: SettingsTab = tab === "desktop" && !desktopSettings ? "appearance" : tab;
+  const shownTabItem = navGroups.flatMap((group) => group.items).find((item) => item.id === shownTab);
 
   return (
     <AnimatePresence>
@@ -611,16 +687,12 @@ export function SettingsModal({
             {/* Left Settings Sidebar */}
             <aside className="flex shrink-0 flex-col justify-between border-b border-white/[0.06] bg-black/20 p-3 md:w-[236px] md:border-b-0 md:border-r md:px-4 md:py-5">
               <div>
+                {/* Narrow layout: only Close up here; Log Out sits at the end of the content */}
                 <div className="mb-2 flex items-center justify-between pl-2 md:hidden">
                   <span className="text-sm font-bold tracking-tight text-zinc-50">Settings</span>
-                  <div className="flex items-center gap-2">
-                    <button type="button" onClick={() => { onClose(); onSignOut(); }} className="siq-press rounded-xl border border-rose-500/25 bg-rose-500/10 px-3 py-1.5 text-xs font-semibold text-rose-300 hover:bg-rose-500/20">
-                      Log Out
-                    </button>
-                    <button type="button" onClick={onClose} aria-label="Close settings" className="siq-icon-btn">
-                      <X className="size-4" />
-                    </button>
-                  </div>
+                  <button type="button" onClick={onClose} aria-label="Close settings" className="siq-icon-btn">
+                    <X className="size-4" />
+                  </button>
                 </div>
 
                 <div className="flex gap-1 overflow-x-auto [scrollbar-width:thin] md:block md:space-y-6 md:overflow-visible">
@@ -631,7 +703,7 @@ export function SettingsModal({
                     </p>
                     <div className="flex gap-1 md:flex-col md:gap-0.5">
                       {group.items.map((item) => {
-                        const active = tab === item.id;
+                        const active = shownTab === item.id;
                         return (
                           <button
                             key={item.id}
@@ -664,13 +736,10 @@ export function SettingsModal({
               <div className="mt-3 hidden border-t border-white/[0.06] pt-3 md:block">
                 <button
                   type="button"
-                  onClick={() => {
-                    onClose();
-                    onSignOut();
-                  }}
-                  className="siq-press group flex w-full items-center gap-2.5 rounded-[10px] px-2.5 py-2 text-[13px] font-medium text-rose-400 hover:bg-rose-500/10 hover:text-rose-300"
+                  onClick={() => void handleLogOut()}
+                  className="siq-press flex w-full items-center gap-2.5 rounded-[10px] px-2.5 py-2 text-[13px] font-medium text-rose-400 hover:bg-rose-500/10 hover:text-rose-300"
                 >
-                  <LogOut className="h-4 w-4 transition-transform duration-300 ease-[cubic-bezier(0.34,1.56,0.64,1)] group-hover:translate-x-0.5" />
+                  <LogOut className="h-4 w-4" />
                   <span>Log Out</span>
                 </button>
               </div>
@@ -683,35 +752,27 @@ export function SettingsModal({
                 <div className="flex min-w-0 items-center gap-3">
                   <AnimatePresence mode="wait" initial={false}>
                     <motion.span
-                      key={tab}
+                      key={shownTab}
                       initial={{ opacity: 0, scale: 0.6, rotate: -20 }}
                       animate={{ opacity: 1, scale: 1, rotate: 0 }}
                       exit={{ opacity: 0, scale: 0.6, rotate: 20 }}
                       transition={{ type: "spring", stiffness: 520, damping: 30 }}
                       className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-emerald-400/25 to-emerald-500/[0.04] text-emerald-300 ring-1 ring-inset ring-emerald-400/30 shadow-[0_10px_24px_-10px_rgb(var(--siq-accent-rgb)/0.8),inset_0_1px_0_rgb(255_255_255/0.12)]"
                     >
-                      {navGroups.flatMap((group) => group.items).find((item) => item.id === tab)?.icon}
+                      {shownTabItem?.icon}
                     </motion.span>
                   </AnimatePresence>
                   <h2 className="truncate text-lg font-bold tracking-tight text-zinc-50">
                     <AnimatePresence mode="wait" initial={false}>
                       <motion.span
-                        key={tab}
+                        key={shownTab}
                         initial={{ opacity: 0, y: 6 }}
                         animate={{ opacity: 1, y: 0 }}
                         exit={{ opacity: 0, y: -6 }}
                         transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
                         className="inline-block"
                       >
-                        {tab === "account"
-                          ? "My Account"
-                          : tab === "voice"
-                            ? "Voice & Video"
-                            : tab === "notifications"
-                              ? "Notifications & Audio"
-                              : tab === "privacy"
-                                ? "Data & Privacy"
-                                : "Appearance"}
+                        {shownTabItem?.label ?? "Settings"}
                       </motion.span>
                     </AnimatePresence>
                   </h2>
@@ -731,7 +792,7 @@ export function SettingsModal({
               <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 md:px-7 md:py-6">
                 <AnimatePresence mode="wait">
                   <motion.div
-                    key={tab}
+                    key={shownTab}
                     initial={{ opacity: 0, y: 12 }}
                     animate={{ opacity: 1, y: 0 }}
                     exit={{ opacity: 0, y: -6 }}
@@ -739,7 +800,7 @@ export function SettingsModal({
                     className="mx-auto max-w-xl space-y-7"
                   >
                     {/* ACCOUNT TAB */}
-                    {tab === "account" && (
+                    {shownTab === "account" && (
                       <>
                         <form onSubmit={handleSaveAccount} className="space-y-5">
                           {/* Profile Card Preview with Banner + Avatar Croppers */}
@@ -759,7 +820,7 @@ export function SettingsModal({
                                 <img
                                   src={mediaUrl(bannerUrl)}
                                   alt="Profile banner"
-                                  className="h-full w-full object-cover transition-transform duration-700 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover/banner:scale-[1.03]"
+                                  className="h-full w-full object-cover"
                                 />
                               )}
                               <span
@@ -782,8 +843,10 @@ export function SettingsModal({
                               <div className="absolute right-2.5 top-2.5 flex items-center gap-1.5">
                                 <button
                                   type="button"
-                                  disabled={uploadingMedia !== null || savingAccount || !blobReady}
+                                  disabled={uploadBlockedReason !== null}
                                   onClick={() => bannerInputRef.current?.click()}
+                                  title={uploadBlockedReason ?? undefined}
+                                  aria-describedby={!blobReady ? "settings-upload-note" : undefined}
                                   className="siq-press inline-flex items-center gap-1.5 rounded-xl border border-white/[0.15] bg-black/55 px-2.5 py-1.5 text-[11px] font-semibold text-zinc-100 backdrop-blur-md hover:border-emerald-500/50 hover:bg-black/75 hover:text-emerald-300 disabled:opacity-40"
                                 >
                                   <ImagePlus className="h-3.5 w-3.5" />
@@ -853,8 +916,10 @@ export function SettingsModal({
                                 />
                                 <button
                                   type="button"
-                                  disabled={uploadingMedia !== null || savingAccount || !blobReady}
+                                  disabled={uploadBlockedReason !== null}
                                   onClick={() => avatarInputRef.current?.click()}
+                                  title={uploadBlockedReason ?? undefined}
+                                  aria-describedby={!blobReady ? "settings-upload-note" : undefined}
                                   className={`${GHOST_BUTTON} px-3 py-1.5 text-xs hover:!border-emerald-500/40 hover:!text-emerald-300 disabled:!opacity-40`}
                                 >
                                   <Camera className="h-3.5 w-3.5" />
@@ -877,6 +942,15 @@ export function SettingsModal({
                                 )}
                               </div>
                             </div>
+                            {!blobReady && (
+                              <p
+                                id="settings-upload-note"
+                                className="border-t border-white/[0.06] px-4 py-2.5 text-[11px] leading-relaxed text-zinc-400"
+                              >
+                                Photo and banner uploads aren&apos;t available on this server yet. You can still
+                                pick an accent color below.
+                              </p>
+                            )}
                           </div>
 
                           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -980,9 +1054,11 @@ export function SettingsModal({
                                     className={`flex h-7 w-7 items-center justify-center rounded-full shadow-[inset_0_1px_0_rgb(255_255_255/0.3)] outline-2 outline-offset-2 transition-[scale,outline-color] duration-200 active:scale-95 ${
                                       selected
                                         ? "scale-110 outline-white"
-                                        : "outline-transparent hover:scale-110"
+                                        : "outline-transparent hover:outline-white/40"
                                     }`}
                                     style={{ backgroundColor: hex }}
+                                    aria-label={`Avatar color ${hex}`}
+                                    aria-pressed={selected}
                                   >
                                     <AnimatePresence initial={false}>
                                       {selected && (
@@ -1080,7 +1156,7 @@ export function SettingsModal({
                     )}
 
                     {/* VOICE & VIDEO TAB */}
-                    {tab === "voice" && (
+                    {shownTab === "voice" && (
                       <>
                         {/* Devices & Master Volumes */}
                         <div className="space-y-4">
@@ -1263,14 +1339,13 @@ export function SettingsModal({
                               <span aria-hidden="true" className="siq-live-dot !h-1.5 !w-1.5" />
                               Active:{" "}
                               {voice.activeNoiseEngine === "siq"
-                                ? voice.activeSiqEngine === "ultra"
-                                  ? voice.siqNeuralState === "loading" || voice.siqNeuralState === "priming"
-                                    ? "SIQ ULTRA AI · LOADING MODEL"
-                                    : "SIQ ULTRA AI · DF3 48kHz"
-                                  : voice.activeSiqEngine === "fast"
-                                    ? "SIQ FAST AI · GTCRN"
-                                    : "SIQ SPECTRAL · ~27ms"
-                                : voice.activeNoiseEngine.toUpperCase()}
+                                ? `SIQ AI · ${SIQ_ENGINE_LABEL[voice.activeSiqEngine]}${
+                                    voice.activeSiqEngine === "ultra" &&
+                                    (voice.siqNeuralState === "loading" || voice.siqNeuralState === "priming")
+                                      ? " · loading"
+                                      : ""
+                                  }`
+                                : NOISE_MODE_LABEL[voice.activeNoiseEngine]}
                             </span>
                           </div>
 
@@ -1287,9 +1362,10 @@ export function SettingsModal({
                                   {...staggerIn(index)}
                                   disabled={unavailable}
                                   aria-disabled={unavailable}
+                                  aria-pressed={selected}
                                   title={
                                     unavailable
-                                      ? "Krisp needs LiveKit Cloud. This server runs its own LiveKit, so use SIQ AI (Ultra) instead."
+                                      ? "Krisp isn't available on this server. Use SIQ AI (Ultra) instead."
                                       : undefined
                                   }
                                   onClick={() => {
@@ -1309,6 +1385,7 @@ export function SettingsModal({
                                         {m.title}
                                       </span>
                                       <span
+                                        title={unavailable ? undefined : m.spec}
                                         className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ring-1 ring-inset ${
                                           m.id === "siq"
                                             ? "bg-emerald-500/20 text-emerald-300 ring-emerald-500/30"
@@ -1320,7 +1397,7 @@ export function SettingsModal({
                                     </div>
                                     <p className="mt-1 text-[11px] leading-relaxed text-zinc-400">
                                       {unavailable
-                                        ? "Krisp is licensed through LiveKit Cloud only. This server runs its own LiveKit, so SIQ AI (Ultra) gives you the same kind of neural noise removal, fully local."
+                                        ? "Krisp only works on servers whose voice service includes it, and this one doesn't. SIQ AI (Ultra) gives you the same kind of AI noise removal, running on your device."
                                         : m.desc}
                                     </p>
                                   </div>
@@ -1370,19 +1447,25 @@ export function SettingsModal({
                                     SIQ AI Studio Console
                                   </span>
                                 </div>
-                                <span className="text-[10px] font-medium tabular-nums text-emerald-300/80">
-                                  {voice.voiceAudio.siqDsp.aiEngine === "ultra"
-                                    ? "DeepFilterNet3 · 48kHz · Worker thread"
-                                    : voice.voiceAudio.siqDsp.aiEngine === "fast"
-                                      ? "GTCRN neural · 16kHz voice band"
-                                      : "SIQ Spectral · MCRA + Wiener · ~27ms"}
-                                </span>
+                                {(() => {
+                                  const engine =
+                                    SIQ_AI_ENGINE_OPTIONS.find((e) => e.id === voice.voiceAudio.siqDsp.aiEngine) ??
+                                    SIQ_AI_ENGINE_OPTIONS[0];
+                                  return (
+                                    <span
+                                      title={engine.tech}
+                                      className="text-[10px] font-medium tabular-nums text-emerald-300/80"
+                                    >
+                                      {engine.label} · {engine.desc}
+                                    </span>
+                                  );
+                                })()}
                               </div>
 
                               {/* 3-Tier Neural Core Selector */}
                               <div className="space-y-1.5">
                                 <p className="text-[11px] font-semibold text-zinc-300">
-                                  Neural Core Mode
+                                  Engine
                                 </p>
                                 <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-3">
                                   {SIQ_AI_ENGINE_OPTIONS.map((eng) => {
@@ -1392,6 +1475,8 @@ export function SettingsModal({
                                         key={eng.id}
                                         type="button"
                                         onClick={() => voice.updateSiqDsp({ aiEngine: eng.id })}
+                                        aria-pressed={active}
+                                        title={`${eng.label}: ${eng.tech}`}
                                         className={`${CHIP} px-3 py-2.5 text-left ${
                                           active
                                             ? CHIP_ON
@@ -1967,7 +2052,7 @@ export function SettingsModal({
                     )}
 
                     {/* NOTIFICATIONS & AUDIO TAB */}
-                    {tab === "notifications" && (
+                    {shownTab === "notifications" && (
                       <div className="space-y-4">
                         <div className={`${CARD} flex items-center justify-between gap-3 px-4 py-3.5`}>
                           <div>
@@ -1979,48 +2064,17 @@ export function SettingsModal({
                               corner. Hover to pause &amp; fan out.
                             </p>
                           </div>
-                          <div className="flex items-center gap-2">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                notify({
-                                  kind: "info",
-                                  title: "Toast 1 · Hover to Pause",
-                                  message: "Move cursor over the stack to pause the progress bar.",
-                                  source: "Test",
-                                });
-                                setTimeout(() => {
-                                  notify({
-                                    kind: "success",
-                                    title: "Toast 2 · Stacked Deck",
-                                    message: "Multiple notifications stack cleanly and fan out on hover.",
-                                    source: "Test",
-                                  });
-                                }, 350);
-                                setTimeout(() => {
-                                  notify({
-                                    kind: "warning",
-                                    title: "Toast 3 · Auto-Dismiss",
-                                    message: "Unhover to resume countdown smoothly until dismissed.",
-                                    source: "Test",
-                                  });
-                                }, 700);
-                              }}
-                              className={`${GHOST_BUTTON} px-2.5 py-1.5 text-[11px] hover:!border-emerald-500/40 hover:!text-emerald-300`}
-                            >
-                              Test Stack
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                onUpdatePrefs({ toastsEnabled: !appPrefs.toastsEnabled })
-                              }
-                              className={togglePillClass(appPrefs.toastsEnabled)}
-                            >
-                              <StateDot on={appPrefs.toastsEnabled} />
-                              {appPrefs.toastsEnabled ? "On" : "Off"}
-                            </button>
-                          </div>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onUpdatePrefs({ toastsEnabled: !appPrefs.toastsEnabled })
+                            }
+                            aria-pressed={appPrefs.toastsEnabled}
+                            className={togglePillClass(appPrefs.toastsEnabled)}
+                          >
+                            <StateDot on={appPrefs.toastsEnabled} />
+                            {appPrefs.toastsEnabled ? "On" : "Off"}
+                          </button>
                         </div>
 
                         <div className={`${CARD} flex items-center justify-between gap-3 p-4`}>
@@ -2167,7 +2221,7 @@ export function SettingsModal({
                     )}
 
                     {/* PRIVACY & DATA TAB */}
-                    {tab === "privacy" && (
+                    {shownTab === "privacy" && (
                       <div className="space-y-4">
                         <div className="siq-edge-light relative rounded-2xl border border-emerald-500/20 bg-gradient-to-br from-emerald-500/[0.1] via-emerald-500/[0.03] to-transparent p-4 shadow-[0_18px_40px_-28px_rgb(var(--siq-accent-rgb)/0.9)]">
                           <div className="flex items-center gap-2.5 text-xs font-bold text-emerald-300">
@@ -2184,12 +2238,11 @@ export function SettingsModal({
 
                         <div className={`${CARD} p-4 text-xs leading-relaxed text-zinc-400`}>
                           <p className="font-semibold text-zinc-200">
-                            Media Transport Encryption
+                            Call Encryption
                           </p>
                           <p className="mt-1">
-                            Voice, webcam, and screen share streams use WebRTC DTLS-SRTP
-                            encryption between your browser and LiveKit. Nothing is recorded
-                            by this server.
+                            Voice, camera and screen share are encrypted in transit between
+                            your app and the voice server. Nothing is recorded by this server.
                           </p>
                         </div>
 
@@ -2200,24 +2253,15 @@ export function SettingsModal({
                             </p>
                             <p className="text-[11px] text-zinc-500">
                               Clears saved per-user volumes, sound settings, and UI
-                              preferences on this browser.
+                              preferences on this device.
                             </p>
                           </div>
                           <button
                             type="button"
-                            onClick={() => {
-                              clearLocalWorkspaceData();
-                              onResetPrefs();
-                              notify({
-                                kind: "info",
-                                title: "Preferences Reset",
-                                message: "Local preferences and user volumes were restored to defaults.",
-                                source: "Settings",
-                              });
-                            }}
-                            className={`${GHOST_BUTTON} group shrink-0 px-3 py-1.5 text-xs hover:!border-rose-500/40 hover:!bg-rose-500/10 hover:!text-rose-300`}
+                            onClick={() => void handleResetLocalPrefs()}
+                            className={`${GHOST_BUTTON} shrink-0 px-3 py-1.5 text-xs hover:!border-rose-500/40 hover:!bg-rose-500/10 hover:!text-rose-300`}
                           >
-                            <RotateCcw className="h-3.5 w-3.5 transition-transform duration-500 ease-[cubic-bezier(0.34,1.56,0.64,1)] group-hover:-rotate-180" />
+                            <RotateCcw className="h-3.5 w-3.5" />
                             <span>Reset</span>
                           </button>
                         </div>
@@ -2225,9 +2269,13 @@ export function SettingsModal({
                     )}
 
                     {/* APPEARANCE TAB */}
-                    {tab === "appearance" && (
+                    {/* DESKTOP APP TAB (Windows app only) */}
+                    {shownTab === "desktop" && desktopSettings && (
+                      <div className="space-y-5">{desktopSettings}</div>
+                    )}
+
+                    {shownTab === "appearance" && (
                       <div className="space-y-5">
-                        {desktopSettings}
                         {/* 8-Color Theme Studio */}
                         <div className={`${CARD} space-y-4 p-4 sm:p-5`}>
                           <div className="flex items-center justify-between gap-2">
@@ -2258,8 +2306,8 @@ export function SettingsModal({
                                 <motion.div key={themeItem.id} {...staggerIn(index)} className="h-full">
                                 <motion.button
                                   type="button"
-                                  whileHover={{ y: -2 }}
                                   whileTap={{ scale: 0.97 }}
+                                  aria-pressed={active}
                                   onClick={() => onUpdatePrefs({ theme: themeItem.id, customAccentHex: null })}
                                   className={`group relative flex h-full w-full flex-col justify-between rounded-2xl border p-3 text-left transition-[border-color,background-color,box-shadow] duration-200 ${
                                     active
@@ -2270,7 +2318,7 @@ export function SettingsModal({
                                   <div className="flex items-center justify-between gap-2">
                                     <div className="flex items-center gap-1">
                                       <span
-                                        className="h-4 w-4 rounded-full ring-2 ring-black/40 transition-transform duration-300 ease-[cubic-bezier(0.34,1.56,0.64,1)] group-hover:scale-110"
+                                        className="h-4 w-4 rounded-full ring-2 ring-black/40"
                                         style={{ backgroundColor: themeItem.primary }}
                                       />
                                       <span
@@ -2329,9 +2377,9 @@ export function SettingsModal({
                               <button
                                 type="button"
                                 onClick={() => onUpdatePrefs({ customAccentHex: null })}
-                                className={`${GHOST_BUTTON} group px-3 py-1.5 text-xs`}
+                                className={`${GHOST_BUTTON} px-3 py-1.5 text-xs`}
                               >
-                                <RotateCcw className="h-3.5 w-3.5 transition-transform duration-500 ease-[cubic-bezier(0.34,1.56,0.64,1)] group-hover:-rotate-180" />
+                                <RotateCcw className="h-3.5 w-3.5" />
                                 Reset to preset
                               </button>
                             )}
@@ -2366,8 +2414,8 @@ export function SettingsModal({
                                 <motion.div key={preset.id} {...staggerIn(index)} className="h-full">
                                 <motion.button
                                   type="button"
-                                  whileHover={{ y: -2 }}
                                   whileTap={{ scale: 0.985 }}
+                                  aria-pressed={active}
                                   onClick={() => onUpdatePrefs({ fontPreset: preset.id })}
                                   style={{ fontFamily: preset.cssFamily }}
                                   className={`relative flex h-full w-full flex-col justify-between rounded-2xl border p-3.5 text-left transition-[border-color,background-color,box-shadow] duration-200 ${
@@ -2510,14 +2558,11 @@ export function SettingsModal({
                       </div>
                     )}
 
-                    {/* Mobile Log Out button */}
+                    {/* Narrow layout Log Out: end of content, never next to Close */}
                     <div className="border-t border-white/[0.06] pt-4 md:hidden">
                       <button
                         type="button"
-                        onClick={() => {
-                          onClose();
-                          onSignOut();
-                        }}
+                        onClick={() => void handleLogOut()}
                         className="siq-press flex w-full items-center justify-center gap-2 rounded-xl border border-rose-500/30 bg-rose-500/10 py-3 text-xs font-bold text-rose-300 hover:bg-rose-500/15"
                       >
                         <LogOut className="h-4 w-4" />

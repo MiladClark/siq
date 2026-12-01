@@ -996,7 +996,7 @@ body {
 }
 
 .siq-nav-item:active {
-  transform: scale(0.985);
+  filter: brightness(0.9);
 }
 
 .siq-nav-item[data-unread="true"] {
@@ -1099,12 +1099,11 @@ body {
 
 .siq-workspace-tab:hover .siq-rail-icon {
   border-radius: 12px;
-  transform: translateY(-1px) scale(1.04);
   filter: brightness(1.12);
 }
 
 .siq-workspace-tab:active .siq-rail-icon {
-  transform: scale(0.94);
+  filter: brightness(0.88);
 }
 
 .siq-workspace-tab[aria-current="page"] .siq-rail-icon {
@@ -1193,11 +1192,12 @@ body {
 
 /* ---------------------------------------------------------------- Buttons */
 .siq-press {
-  transition: transform 180ms var(--siq-ease-spring), background-color 160ms ease, color 160ms ease, border-color 160ms ease, box-shadow 200ms ease;
+  transition: filter 120ms ease, background-color 160ms ease, color 160ms ease, border-color 160ms ease, box-shadow 200ms ease;
 }
 
+/* Press feedback without resizing the button */
 .siq-press:active {
-  transform: scale(0.95);
+  filter: brightness(0.88);
 }
 
 .siq-icon-btn {
@@ -1220,7 +1220,7 @@ body {
 }
 
 .siq-icon-btn:active {
-  transform: scale(0.92);
+  filter: brightness(0.88);
 }
 
 .siq-icon-btn[aria-pressed="true"],
@@ -1262,7 +1262,7 @@ body {
 }
 
 .siq-cta:active {
-  transform: scale(0.96);
+  filter: brightness(0.9);
 }
 
 .siq-cta:disabled {
@@ -1336,11 +1336,11 @@ body {
 }
 
 .siq-reaction:hover {
-  transform: translateY(-1px) scale(1.05);
+  filter: brightness(1.12);
 }
 
 .siq-reaction:active {
-  transform: scale(0.92);
+  filter: brightness(0.88);
 }
 
 .siq-day-divider {
@@ -1493,7 +1493,6 @@ body {
 .siq-workspace input[type="range"]:not(.siq-color-hue):hover::-webkit-slider-thumb,
 .siq-workspace input[type="range"]:not(.siq-color-hue):active::-webkit-slider-thumb,
 .siq-range:hover::-webkit-slider-thumb {
-  transform: scale(1.18);
   box-shadow: 0 0 0 6px rgb(var(--siq-accent-rgb) / 0.22), 0 0 18px rgb(var(--siq-accent-rgb) / 0.7);
 }
 

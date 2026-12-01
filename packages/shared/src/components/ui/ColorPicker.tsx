@@ -130,7 +130,7 @@ export function ColorPicker({
               aria-pressed={active}
               onClick={() => { setHexDraft(null); updateColor(color); }}
               style={{ backgroundColor: color }}
-              className="relative grid size-9 place-items-center rounded-full border border-white/15 shadow-sm transition-transform hover:scale-105 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zinc-200 sm:size-7"
+              className="relative grid size-9 place-items-center rounded-full border border-white/15 shadow-sm transition-[border-color,box-shadow] hover:border-white/60 hover:shadow-[0_0_0_2px_rgb(255_255_255/0.12)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zinc-200 sm:size-7"
             >
               {active && <Check aria-hidden="true" className="size-3.5 text-white drop-shadow-[0_1px_2px_black]" />}
             </button>

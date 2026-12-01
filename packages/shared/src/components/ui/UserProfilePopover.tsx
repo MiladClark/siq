@@ -71,6 +71,13 @@ const AVATAR_VARIANTS: Variants = {
 // Approximates the glass surface right below the banner so avatar/status cut-outs read cleanly
 const CARD_CUTOUT_RING = "ring-[#1b1c23]";
 
+/**
+ * Put `data-popover-trigger="user-profile"` on every element that opens this card (avatars,
+ * names, member rows): a pointerdown on one is not treated as an outside click, so its own
+ * click opens/switches the card instead of the card closing and instantly re-opening.
+ */
+export const USER_PROFILE_TRIGGER = "user-profile";
+
 const BANNER_ACTION_CLASS =
   "siq-press grid h-7 w-7 place-items-center rounded-[9px] bg-black/45 text-zinc-200 ring-1 ring-inset ring-white/10 backdrop-blur-md";
 
@@ -186,23 +193,35 @@ export function UserProfilePopover({
     setSendingQuick(false);
   }, [target?.id]);
 
+  const isOpen = Boolean(target);
   useEffect(() => {
-    if (!target) return;
+    if (!isOpen) return;
     function handleKey(e: KeyboardEvent) {
-      if (e.key === "Escape") onClose();
+      if (e.key !== "Escape" || e.defaultPrevented) return;
+      e.preventDefault();
+      e.stopPropagation(); // close only the card, never what sits underneath it
+      // Escape peels one layer: the role picker first, then the card itself
+      if (rolePickerOpen) setRolePickerOpen(false);
+      else onClose();
     }
-    function handleOutside(e: MouseEvent) {
-      if (ref.current && !ref.current.contains(e.target as Node)) {
-        onClose();
+    function handleOutside(e: PointerEvent) {
+      const node = e.target as Node | null;
+      if (!ref.current || (node && ref.current.contains(node))) return;
+      if (
+        e.target instanceof Element &&
+        e.target.closest(`[data-popover-trigger="${USER_PROFILE_TRIGGER}"]`)
+      ) {
+        return;
       }
+      onClose();
     }
     document.addEventListener("keydown", handleKey);
-    document.addEventListener("mousedown", handleOutside);
+    document.addEventListener("pointerdown", handleOutside);
     return () => {
       document.removeEventListener("keydown", handleKey);
-      document.removeEventListener("mousedown", handleOutside);
+      document.removeEventListener("pointerdown", handleOutside);
     };
-  }, [target, onClose]);
+  }, [isOpen, rolePickerOpen, onClose]);
 
   useLayoutEffect(() => {
     if (!target || !ref.current) return;
@@ -293,7 +312,7 @@ export function UserProfilePopover({
           style={{ top: coords.top, left: coords.left, transformOrigin: cardOrigin }}
           role="dialog"
           aria-label={`${target.displayName} profile`}
-          className="siq-glass fixed z-[85] w-[320px] overflow-visible rounded-[20px]"
+          className="siq-glass-liquid fixed z-[85] w-[320px] overflow-visible rounded-[20px]"
         >
           {/* Banner Image or Accent Gradient */}
           <div
@@ -346,20 +365,17 @@ export function UserProfilePopover({
                     <Check className="h-3.5 w-3.5" />
                   </button>
                 )}
+              {/* Friendship state is read-only info: a text pill, not a button-shaped tile */}
               {!isSelf && target.friendshipStatus === "outgoing" && (
-                <span
-                  title="Friend request pending"
-                  className="grid h-7 w-7 place-items-center rounded-[9px] bg-black/45 text-amber-300 ring-1 ring-inset ring-amber-300/20 backdrop-blur-md"
-                >
-                  <Clock className="h-3.5 w-3.5" />
+                <span className="mr-0.5 inline-flex h-6 cursor-default select-none items-center gap-1 rounded-full bg-black/45 px-2 text-[10px] font-semibold text-amber-200 backdrop-blur-md">
+                  <Clock aria-hidden="true" className="h-3 w-3" />
+                  Request sent
                 </span>
               )}
               {!isSelf && target.friendshipStatus === "friend" && (
-                <span
-                  title="Friends"
-                  className="grid h-7 w-7 place-items-center rounded-[9px] bg-black/45 text-emerald-400 ring-1 ring-inset ring-emerald-400/25 backdrop-blur-md"
-                >
-                  <UserCheck className="h-3.5 w-3.5" />
+                <span className="mr-0.5 inline-flex h-6 cursor-default select-none items-center gap-1 rounded-full bg-black/45 px-2 text-[10px] font-semibold text-emerald-300 backdrop-blur-md">
+                  <UserCheck aria-hidden="true" className="h-3 w-3" />
+                  Friends
                 </span>
               )}
               {!isSelf && onOpenDm && (
@@ -655,7 +671,7 @@ export function UserProfilePopover({
                           initial={{ opacity: 0, scale: 0.92, y: 6 }}
                           animate={{ opacity: 1, scale: 1, y: 0 }}
                           transition={{ type: "spring", stiffness: 520, damping: 32 }}
-                          className="siq-glass absolute bottom-8 left-0 z-30 w-44 origin-bottom-left rounded-xl p-1"
+                          className="siq-glass-liquid absolute bottom-8 left-0 z-30 w-44 origin-bottom-left rounded-xl p-1"
                         >
                           {unassignedRoles.map((r, roleIndex) => (
                             <motion.button
