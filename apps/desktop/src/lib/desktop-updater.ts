@@ -10,7 +10,7 @@ import type {
 import { desktopServerOrigin } from "./client-api";
 import { isTauriDesktop } from "./desktop";
 
-const FALLBACK_ORIGIN = desktopServerOrigin || "https://siq-zeta.vercel.app";
+const FALLBACK_ORIGIN = desktopServerOrigin || "https://involved.ir";
 
 export async function checkDesktopUpdates(refresh = false): Promise<UpdateCheckResult> {
   if (!isTauriDesktop()) {

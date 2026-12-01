@@ -1,6 +1,6 @@
 import type { NextConfig } from "next";
 
-const server = new URL(process.env.SIQ_API_ORIGIN ?? "https://siq-zeta.vercel.app");
+const server = new URL(process.env.SIQ_API_ORIGIN ?? "https://involved.ir");
 if (server.protocol !== "https:" || server.href !== `${server.origin}/`) {
   throw new Error("SIQ_API_ORIGIN must be an HTTPS origin without a path or credentials.");
 }

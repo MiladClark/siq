@@ -6,6 +6,7 @@ import {
   normalizeVersion,
   PORTABLE_FILE_NAME,
 } from "@/lib/desktop-release";
+import { getPublicOrigin } from "@/lib/public-origin";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -46,7 +47,7 @@ export async function GET(request: NextRequest) {
       // If user clicked the web header download button without a pinned version, fall back to static CDN build
       if (!requestedVersion) {
         return NextResponse.redirect(
-          new URL(`/downloads/${PORTABLE_FILE_NAME}`, request.nextUrl.origin),
+          new URL(`/downloads/${PORTABLE_FILE_NAME}`, getPublicOrigin(request)),
           302
         );
       }
@@ -77,7 +78,7 @@ export async function GET(request: NextRequest) {
   } catch (error) {
     if (!requestedVersion) {
       return NextResponse.redirect(
-        new URL(`/downloads/${PORTABLE_FILE_NAME}`, request.nextUrl.origin),
+        new URL(`/downloads/${PORTABLE_FILE_NAME}`, getPublicOrigin(request)),
         302
       );
     }

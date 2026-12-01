@@ -45,6 +45,6 @@ Built with Next.js (App Router), Tailwind CSS v4, Drizzle ORM (Neon or standard 
 - `apps/desktop` contains the Windows desktop app and Tauri code. Use `pnpm desktop:ui` to build the static interface, `pnpm desktop:dev` to run the app, or `pnpm desktop:build` with the Windows Tauri prerequisites installed to build `apps/desktop/src-tauri/target/release/siq-desktop.exe`.
 - `packages/shared` contains the interface, fonts, sounds, audio worklets, and shared API types. Each app resolves `@/lib/client-api` and `@/lib/voice-controls` to its own implementation.
 
-The desktop app connects to `https://siq-zeta.vercel.app` by default. Set
+The desktop app connects to `https://involved.ir` (the self-hosted Coolify server) by default. Set
 `SIQ_API_ORIGIN` before building to use another HTTPS deployment with the workspace
 and sign-in API in this repository.

@@ -5,6 +5,7 @@ import {
   isValidSemver,
   normalizeVersion,
 } from "@/lib/desktop-release";
+import { getPublicOrigin } from "@/lib/public-origin";
 
 export const dynamic = "force-dynamic";
 
@@ -16,7 +17,7 @@ export async function GET(request: NextRequest) {
   try {
     const latest = await getLatestDesktopRelease(forceRefresh);
     const updateAvailable = compareSemver(latest.version, currentVersion) > 0;
-    const origin = request.nextUrl.origin;
+    const origin = getPublicOrigin(request);
 
     return NextResponse.json(
       {
