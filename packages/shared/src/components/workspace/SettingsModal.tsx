@@ -96,7 +96,7 @@ const NOISE_MODES: Array<{
     id: "krisp",
     title: "Krisp AI",
     badge: "LiveKit Cloud",
-    desc: "Cloud-licensed neural voice isolation via LiveKit Cloud. Auto-falls back to SIQ AI when offline or self-hosted.",
+    desc: "Cloud-licensed neural voice isolation. Only available when the voice server is LiveKit Cloud.",
   },
   {
     id: "gtcrn",
@@ -133,7 +133,7 @@ const SIQ_AI_ENGINE_OPTIONS: Array<{
   {
     id: "ultra",
     label: "Ultra AI",
-    spec: "DF3 · ~50ms",
+    spec: "DF3 · ~70ms",
     desc: "Best isolation · full-band 48 kHz",
   },
   {
@@ -145,7 +145,7 @@ const SIQ_AI_ENGINE_OPTIONS: Array<{
   {
     id: "pure",
     label: "Spectral",
-    spec: "~10ms · DSP",
+    spec: "~27ms · DSP",
     desc: "Lowest delay · MCRA + Wiener",
   },
 ];
@@ -1269,7 +1269,7 @@ export function SettingsModal({
                                     : "SIQ ULTRA AI · DF3 48kHz"
                                   : voice.activeSiqEngine === "fast"
                                     ? "SIQ FAST AI · GTCRN"
-                                    : "SIQ SPECTRAL · ~10ms"
+                                    : "SIQ SPECTRAL · ~27ms"
                                 : voice.activeNoiseEngine.toUpperCase()}
                             </span>
                           </div>
@@ -1277,16 +1277,30 @@ export function SettingsModal({
                           <div className="grid grid-cols-1 gap-2">
                             {NOISE_MODES.map((m, index) => {
                               const selected = voice.noiseMode === m.id;
+                              // Krisp is licensed through LiveKit Cloud only — say so instead of
+                              // letting it look selectable and silently swapping in SIQ.
+                              const unavailable = m.id === "krisp" && !voice.krispAvailable;
                               return (
                                 <motion.button
                                   key={m.id}
                                   type="button"
                                   {...staggerIn(index)}
-                                  onClick={() => void voice.setNoiseMode(m.id)}
+                                  disabled={unavailable}
+                                  aria-disabled={unavailable}
+                                  title={
+                                    unavailable
+                                      ? "Krisp needs LiveKit Cloud. This server runs its own LiveKit, so use SIQ AI (Ultra) instead."
+                                      : undefined
+                                  }
+                                  onClick={() => {
+                                    if (!unavailable) void voice.setNoiseMode(m.id);
+                                  }}
                                   className={`${OPTION} flex items-start justify-between gap-3 p-3.5 ${
-                                    selected
-                                      ? OPTION_ON
-                                      : OPTION_OFF
+                                    unavailable
+                                      ? `${OPTION_OFF} cursor-not-allowed opacity-50`
+                                      : selected
+                                        ? OPTION_ON
+                                        : OPTION_OFF
                                   }`}
                                 >
                                   <div className="min-w-0">
@@ -1301,11 +1315,13 @@ export function SettingsModal({
                                             : "bg-white/[0.06] text-zinc-400 ring-white/[0.06]"
                                         }`}
                                       >
-                                        {m.badge}
+                                        {unavailable ? "Not on this server" : m.badge}
                                       </span>
                                     </div>
                                     <p className="mt-1 text-[11px] leading-relaxed text-zinc-400">
-                                      {m.desc}
+                                      {unavailable
+                                        ? "Krisp is licensed through LiveKit Cloud only. This server runs its own LiveKit, so SIQ AI (Ultra) gives you the same kind of neural noise removal, fully local."
+                                        : m.desc}
                                     </p>
                                   </div>
                                   <span
@@ -1359,7 +1375,7 @@ export function SettingsModal({
                                     ? "DeepFilterNet3 · 48kHz · Worker thread"
                                     : voice.voiceAudio.siqDsp.aiEngine === "fast"
                                       ? "GTCRN neural · 16kHz voice band"
-                                      : "SIQ Spectral · MCRA + Wiener · ~10ms"}
+                                      : "SIQ Spectral · MCRA + Wiener · ~27ms"}
                                 </span>
                               </div>
 

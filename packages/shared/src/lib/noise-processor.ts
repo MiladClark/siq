@@ -365,11 +365,26 @@ export function prewarmSiqNeural(config: Partial<SiqDspConfig> = {}): void {
 /* -------------------------------------------------------------------------------------------- */
 
 /**
+ * Brick-wall safety limiter (−2 dBFS) after gain stages, so input gain above 100 % never
+ * clips hard at the Opus encoder.
+ */
+function createPeakLimiter(ctx: AudioContext): DynamicsCompressorNode {
+  const lim = ctx.createDynamicsCompressor();
+  lim.threshold.value = -2;
+  lim.knee.value = 0;
+  lim.ratio.value = 20;
+  lim.attack.value = 0.002;
+  lim.release.value = 0.1;
+  return lim;
+}
+
+/**
  * SIQ Voice Engine v3.
  *  - "ultra": SIQ Spectral starts instantly; DeepFilterNet3 (48 kHz full-band) loads in a Worker
- *             and crossfades in when ready. CPU overload steps back to Spectral seamlessly.
+ *             and crossfades in when ready, sample-aligned with the spectral path.
+ *             CPU overload steps back to Spectral seamlessly.
  *  - "fast":  GTCRN neural worklet between the SIQ pre and post stages.
- *  - "pure":  SIQ Spectral (MCRA + Wiener, 8 ms STFT) + look-ahead expander + mastering.
+ *  - "pure":  SIQ Spectral (MCRA + Wiener, 19 ms STFT) + look-ahead expander + AGC + mastering.
  * The processed track never changes identity, so engine/state changes never renegotiate WebRTC.
  */
 export class SiqAiTrackProcessor implements LiveConfigurableAudioProcessor {
@@ -450,6 +465,10 @@ export class SiqAiTrackProcessor implements LiveConfigurableAudioProcessor {
       numberOfInputs: role === "post" ? 2 : 1,
       numberOfOutputs: 1,
       outputChannelCount: [1],
+      // Mix stereo / array mics down to mono instead of using only the left channel
+      channelCount: 1,
+      channelCountMode: "explicit",
+      channelInterpretation: "speakers",
       processorOptions: { role, config: this.config, neural, hop: SIQ_NEURAL_HOP },
     });
     return node;
@@ -739,7 +758,9 @@ export class WasmNoiseTrackProcessor implements LiveConfigurableAudioProcessor {
 
     this.sourceNode.connect(this.gainNode);
     this.gainNode.connect(this.workletNode);
-    this.workletNode.connect(this.destinationNode);
+    const limiter = createPeakLimiter(ctx);
+    this.workletNode.connect(limiter);
+    limiter.connect(this.destinationNode);
     this.processedTrack = this.destinationNode.stream.getAudioTracks()[0];
   }
 
@@ -813,7 +834,9 @@ export class InputGainTrackProcessor implements LiveConfigurableAudioProcessor {
     this.gainNode.gain.value = Math.max(0, Math.min(2.5, this.inputGainPct / 100));
     this.destinationNode = ctx.createMediaStreamDestination();
     this.sourceNode.connect(this.gainNode);
-    this.gainNode.connect(this.destinationNode);
+    const limiter = createPeakLimiter(ctx);
+    this.gainNode.connect(limiter);
+    limiter.connect(this.destinationNode);
     this.processedTrack = this.destinationNode.stream.getAudioTracks()[0];
   }
 
@@ -898,7 +921,9 @@ class KrispWithGainTrackProcessor implements LiveConfigurableAudioProcessor {
     this.gainNode.gain.value = Math.max(0, Math.min(2.5, this.inputGainPct / 100));
     this.destinationNode = ctx.createMediaStreamDestination();
     this.sourceNode.connect(this.gainNode);
-    this.gainNode.connect(this.destinationNode);
+    const limiter = createPeakLimiter(ctx);
+    this.gainNode.connect(limiter);
+    limiter.connect(this.destinationNode);
     this.processedTrack = this.destinationNode.stream.getAudioTracks()[0];
   }
 

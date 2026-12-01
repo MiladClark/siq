@@ -1,15 +1,7 @@
 "use client";
 
-import {
-  AnimatePresence,
-  motion,
-  useMotionTemplate,
-  useMotionValue,
-  useSpring,
-  useTransform,
-  type MotionValue,
-} from "motion/react";
-import { createContext, type ReactNode, useContext, useRef, useState } from "react";
+import { AnimatePresence, motion, useMotionTemplate, useMotionValue } from "motion/react";
+import { type ReactNode, useRef, useState } from "react";
 
 /* ============================================================================
  * 1. SlidingNumber (Motion Primitives inspired odometer digit transitions)
@@ -110,10 +102,8 @@ export function SpotlightCard({
 }
 
 /* ============================================================================
- * 3. FloatingDock & DockItem (Motion Primitives macOS-style spring control dock)
+ * 3. FloatingDock & DockItem (static glass control dock — no hover magnification)
  * ============================================================================ */
-const DockMouseContext = createContext<MotionValue<number> | null>(null);
-
 export function FloatingDock({
   children,
   className = "",
@@ -121,18 +111,12 @@ export function FloatingDock({
   children: ReactNode;
   className?: string;
 }) {
-  const mouseX = useMotionValue(Infinity);
-
   return (
-    <DockMouseContext.Provider value={mouseX}>
-      <motion.div
-        onMouseMove={(e) => mouseX.set(e.pageX)}
-        onMouseLeave={() => mouseX.set(Infinity)}
-        className={`siq-glass inline-flex items-center gap-1.5 rounded-[22px] px-2.5 py-2 ${className}`}
-      >
-        {children}
-      </motion.div>
-    </DockMouseContext.Provider>
+    <div
+      className={`siq-glass inline-flex items-center gap-1.5 rounded-[22px] px-2.5 py-2 ${className}`}
+    >
+      {children}
+    </div>
   );
 }
 
@@ -157,23 +141,9 @@ export function DockItem({
   badge?: string;
   className?: string;
 }) {
-  const mouseX = useContext(DockMouseContext);
+  // Buttons stay put on hover (no dock magnification); only colours change.
   const ref = useRef<HTMLButtonElement | null>(null);
   const [hovered, setHovered] = useState(false);
-
-  const fallbackX = useMotionValue(Infinity);
-  const activeMouseX = mouseX ?? fallbackX;
-
-  const distance = useTransform(activeMouseX, (val) => {
-    const bounds = ref.current?.getBoundingClientRect();
-    if (!bounds || val === Infinity) return 200;
-    return val - bounds.x - bounds.width / 2;
-  });
-
-  const scaleRaw = useTransform(distance, [-110, 0, 110], [1, 1.16, 1]);
-  const yRaw = useTransform(distance, [-110, 0, 110], [0, -4, 0]);
-  const scale = useSpring(scaleRaw, { mass: 0.12, stiffness: 280, damping: 18 });
-  const y = useSpring(yRaw, { mass: 0.12, stiffness: 280, damping: 18 });
 
   const surfaceClass = solidDanger
     ? "border-rose-400/60 bg-gradient-to-b from-rose-500 to-rose-600 text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.3),0_10px_26px_-10px_rgba(244,63,94,0.9)] hover:from-rose-400 hover:to-rose-500"
@@ -206,10 +176,8 @@ export function DockItem({
         onClick={onClick}
         onMouseEnter={() => setHovered(true)}
         onMouseLeave={() => setHovered(false)}
-        whileTap={{ scale: 0.92 }}
-        style={{ scale, y }}
         aria-label={label}
-        className={`relative flex h-11 min-w-11 items-center justify-center gap-1.5 rounded-2xl border px-3.5 text-xs font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${surfaceClass} ${className}`}
+        className={`relative flex h-11 min-w-11 items-center justify-center gap-1.5 rounded-2xl border px-3.5 text-xs font-semibold transition-[color,background-color,border-color,box-shadow,filter] duration-150 active:brightness-90 disabled:cursor-not-allowed disabled:opacity-40 ${surfaceClass} ${className}`}
       >
         {children}
         {badge && (

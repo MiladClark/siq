@@ -784,6 +784,17 @@ function WorkspaceInner({
     void syncPresence();
   };
 
+  // Header "Sync workspace" button (used to live in a right-click menu on every surface)
+  const [isSyncingWorkspace, setIsSyncingWorkspace] = useState(false);
+  const handleSyncWorkspace = useCallback(async () => {
+    setIsSyncingWorkspace(true);
+    try {
+      await Promise.allSettled([syncVoiceOccupancyOnly(), syncPresence()]);
+    } finally {
+      setIsSyncingWorkspace(false);
+    }
+  }, [syncPresence, syncVoiceOccupancyOnly]);
+
   // Fast 3s live voice occupancy & incoming call refresh
   useEffect(() => {
     const timer = setInterval(() => {
@@ -2494,6 +2505,26 @@ function WorkspaceInner({
     );
   }
 
+  function renderSyncButton() {
+    return (
+      <button
+        type="button"
+        onClick={() => void handleSyncWorkspace()}
+        disabled={isSyncingWorkspace}
+        title="Sync workspace"
+        aria-label="Sync workspace"
+        className="group flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-white/[0.09] bg-white/[0.05] text-zinc-400 transition-colors hover:border-white/[0.18] hover:text-zinc-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-400 disabled:cursor-progress"
+      >
+        <RefreshCw
+          aria-hidden="true"
+          className={`size-3.5 transition-colors group-hover:text-emerald-400 ${
+            isSyncingWorkspace ? "animate-spin text-emerald-400" : ""
+          }`}
+        />
+      </button>
+    );
+  }
+
   function renderNotificationBell() {
     return (
       <NotificationBell
@@ -3629,6 +3660,7 @@ function WorkspaceInner({
               <div className="flex shrink-0 items-center gap-2">
                 {renderDesktopDownload()}
                 {renderHeaderSmartSearch()}
+                {renderSyncButton()}
                 {renderNotificationBell()}
               </div>
             </header>
@@ -3722,6 +3754,7 @@ function WorkspaceInner({
                 {renderDesktopDownload()}
                 {renderHeaderSmartSearch()}
 
+                {renderSyncButton()}
                 {renderNotificationBell()}
               </div>
             </header>
@@ -3800,6 +3833,7 @@ function WorkspaceInner({
                   </button>
                 )}
 
+                {renderSyncButton()}
                 {renderNotificationBell()}
               </div>
             </header>
@@ -4276,22 +4310,10 @@ export function WorkspaceShell(props: WorkspaceShellProps) {
 
   const handleOccupancyChanged = useCallback(() => presenceRef.current(), [presenceRef]);
 
-  const buildFallbackMenu = useCallback((): ContextMenuEntry[] => {
-    return [
-      {
-        type: "item",
-        id: "global-refresh",
-        label: "Sync workspace",
-        icon: <RefreshCw className="h-3.5 w-3.5" />,
-        onSelect: () => presenceRef.current(),
-      },
-    ];
-  }, [presenceRef]);
-
   return (
     <MotionConfig reducedMotion="user">
       <SystemNotifyProvider value={notify}>
-        <ContextMenuProvider fallbackEntries={buildFallbackMenu}>
+        <ContextMenuProvider>
           <VoiceProvider onOccupancyChanged={handleOccupancyChanged}>
             <WorkspaceInner
               {...props}

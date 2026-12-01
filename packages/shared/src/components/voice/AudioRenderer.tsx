@@ -3,33 +3,37 @@
 import type { RemoteAudioTrack } from "livekit-client";
 import { useEffect, useRef } from "react";
 import {
+  createVoiceLimiter,
   ensurePlaybackRunning,
+  getPlaybackBus,
   getPlaybackContext,
   playbackContextSupportsSinkId,
+  volumeToGain,
 } from "@siq/shared/lib/audio-playback";
 
 interface RemoteAudioPlayerProps {
   track: RemoteAudioTrack;
-  volume: number; // 0 to 3 (0% - 300%)
+  volume: number; // slider value, 0 – 2 (0 % – 200 %), already multiplied by the output volume
   deafened: boolean;
   outputDeviceId?: string;
 }
 
-function clampGain(volume: number, deafened: boolean): number {
-  return deafened ? 0 : Math.max(0, Math.min(3, volume));
+function targetGain(volume: number, deafened: boolean): number {
+  return deafened ? 0 : volumeToGain(volume);
 }
 
 /**
- * Plays a LiveKit RemoteAudioTrack through the shared low-latency playback context with a
- * per-user GainNode (up to 300 %). Output-device routing is done once on the shared context
- * (AudioContext.setSinkId); browsers without it fall back to a per-player sink element.
+ * Plays a LiveKit RemoteAudioTrack through the shared low-latency playback context:
+ * source → per-user booster gain → per-voice soft limiter → shared limiter bus → speakers.
+ * Output-device routing is done once on the shared context (AudioContext.setSinkId);
+ * browsers without it fall back to a per-player sink element.
  */
 export function RemoteAudioPlayer({ track, volume, deafened, outputDeviceId }: RemoteAudioPlayerProps) {
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const gainRef = useRef<GainNode | null>(null);
   const ctxRef = useRef<AudioContext | null>(null);
-  const latestGainRef = useRef(clampGain(volume, deafened));
-  latestGainRef.current = clampGain(volume, deafened);
+  const latestGainRef = useRef(targetGain(volume, deafened));
+  latestGainRef.current = targetGain(volume, deafened);
 
   useEffect(() => {
     const mediaStreamTrack = track.mediaStreamTrack;
@@ -41,6 +45,7 @@ export function RemoteAudioPlayer({ track, volume, deafened, outputDeviceId }: R
 
     let source: MediaStreamAudioSourceNode | null = null;
     let gainNode: GainNode | null = null;
+    let limiter: DynamicsCompressorNode | null = null;
     let sinkEl: HTMLAudioElement | null = null;
     let sinkDest: MediaStreamAudioDestinationNode | null = null;
 
@@ -56,14 +61,16 @@ export function RemoteAudioPlayer({ track, volume, deafened, outputDeviceId }: R
         source = ctx.createMediaStreamSource(stream);
         gainNode = ctx.createGain();
         gainNode.gain.value = latestGainRef.current;
+        limiter = createVoiceLimiter(ctx);
         source.connect(gainNode);
+        gainNode.connect(limiter);
 
         const needsSinkFallback = Boolean(outputDeviceId) && !playbackContextSupportsSinkId();
         const canSinkElement =
           typeof HTMLMediaElement !== "undefined" && "setSinkId" in HTMLMediaElement.prototype;
         if (needsSinkFallback && canSinkElement) {
           sinkDest = ctx.createMediaStreamDestination();
-          gainNode.connect(sinkDest);
+          limiter.connect(sinkDest);
           sinkEl = document.createElement("audio");
           sinkEl.srcObject = sinkDest.stream;
           sinkEl.autoplay = true;
@@ -72,7 +79,7 @@ export function RemoteAudioPlayer({ track, volume, deafened, outputDeviceId }: R
           if (setSink && outputDeviceId) void setSink.call(sinkEl, outputDeviceId).catch(() => {});
           void sinkEl.play().catch(() => {});
         } else {
-          gainNode.connect(ctx.destination);
+          limiter.connect(getPlaybackBus(ctx));
         }
         ensurePlaybackRunning();
         ctxRef.current = ctx;
@@ -80,6 +87,7 @@ export function RemoteAudioPlayer({ track, volume, deafened, outputDeviceId }: R
       } catch {
         source = null;
         gainNode = null;
+        limiter = null;
       }
     }
 
@@ -94,6 +102,7 @@ export function RemoteAudioPlayer({ track, volume, deafened, outputDeviceId }: R
       try {
         source?.disconnect();
         gainNode?.disconnect();
+        limiter?.disconnect();
         sinkDest?.disconnect();
       } catch {
         // ignore cleanup errors
@@ -113,7 +122,7 @@ export function RemoteAudioPlayer({ track, volume, deafened, outputDeviceId }: R
 
   // Smoothly update volume / deafen without rebuilding the graph
   useEffect(() => {
-    const target = clampGain(volume, deafened);
+    const target = targetGain(volume, deafened);
     if (gainRef.current && ctxRef.current) {
       gainRef.current.gain.setTargetAtTime(target, ctxRef.current.currentTime, 0.02);
       ensurePlaybackRunning();

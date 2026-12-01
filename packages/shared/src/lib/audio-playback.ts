@@ -75,6 +75,49 @@ export async function setPlaybackOutputDevice(deviceId: string): Promise<boolean
   return currentSinkId === deviceId;
 }
 
+/**
+ * Maps the 0–200 % volume sliders to an audible gain. 100 % already sits above unity
+ * (+6 dB) and 200 % is a real booster (+18 dB); below 100 % it follows a perceptual (log)
+ * taper instead of a linear one, so the lower half of the slider stays usable.
+ * Values above 200 % (per-user × output volume) keep rising up to +24 dB.
+ */
+export function volumeToGain(volume: number): number {
+  if (!(volume > 0)) return 0;
+  const v = Math.min(volume, 2.5);
+  const db = v <= 1 ? 6 + 40 * Math.log10(v) : 6 + 12 * (v - 1);
+  return Math.pow(10, db / 20);
+}
+
+let masterBus: DynamicsCompressorNode | null = null;
+
+/**
+ * Shared output bus for all voices: a brick-wall limiter in front of the speakers, so
+ * several boosted voices talking at once never clip.
+ */
+export function getPlaybackBus(ctx: AudioContext): AudioNode {
+  if (masterBus && masterBus.context === ctx) return masterBus;
+  const limiter = ctx.createDynamicsCompressor();
+  limiter.threshold.value = -1.5;
+  limiter.knee.value = 0;
+  limiter.ratio.value = 20;
+  limiter.attack.value = 0.001;
+  limiter.release.value = 0.1;
+  limiter.connect(ctx.destination);
+  masterBus = limiter;
+  return limiter;
+}
+
+/** Per-voice soft limiter: lets the booster make quiet voices loud without distortion. */
+export function createVoiceLimiter(ctx: AudioContext): DynamicsCompressorNode {
+  const comp = ctx.createDynamicsCompressor();
+  comp.threshold.value = -6;
+  comp.knee.value = 6;
+  comp.ratio.value = 12;
+  comp.attack.value = 0.003;
+  comp.release.value = 0.15;
+  return comp;
+}
+
 export function ensurePlaybackRunning(): void {
   const ctx = getPlaybackContext();
   if (ctx && ctx.state === "suspended") void ctx.resume().catch(() => {});

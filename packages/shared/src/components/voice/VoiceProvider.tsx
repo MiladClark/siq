@@ -127,6 +127,8 @@ interface VoiceContextValue {
   activeSiqEngine: SiqAiEngine;
   /** Live DeepFilterNet3 state for SIQ Ultra AI (loading → priming → active, or degraded) */
   siqNeuralState: SiqNeuralState;
+  /** Krisp only runs on LiveKit Cloud; false on self-hosted LiveKit servers */
+  krispAvailable: boolean;
   setNoiseMode: (mode: NoiseCancellationMode) => Promise<void>;
   echoCancellation: boolean;
   setEchoCancellation: (enabled: boolean) => Promise<void>;
@@ -309,6 +311,7 @@ export function VoiceProvider({
   const preLocalMuteVolumeRef = useRef<Record<string, number>>({});
   const serverHostRef = useRef<string>("");
   const isLiveKitCloudRef = useRef<boolean>(false);
+  const [krispAvailable, setKrispAvailable] = useState(false);
 
   const [activeChannel, setActiveChannel] = useState<ChannelItem | null>(null);
   const [connectionState, setConnectionState] = useState<ConnectionState>(
@@ -585,7 +588,8 @@ export function VoiceProvider({
       }
 
       const captureOptions = {
-        autoGainControl: agc,
+        // SIQ levels the voice itself (speech-gated AGC after denoising)
+        autoGainControl: agc && targetMode !== "siq",
         echoCancellation: aec,
         noiseSuppression: targetMode === "standard",
         deviceId: selectedAudioInput || undefined,
@@ -622,6 +626,7 @@ export function VoiceProvider({
       const siqConfig: SiqDspConfig = {
         ...currentAudio.siqDsp,
         inputGainPct: currentAudio.inputGainPct,
+        autoLevel: agc,
       };
       const usesSiqEngine = targetMode === "siq" || targetMode === "krisp";
       const signature = [
@@ -1449,6 +1454,13 @@ export function VoiceProvider({
           serverHostRef.current = "livekit-edge";
           isLiveKitCloudRef.current = false;
         }
+        setKrispAvailable(isLiveKitCloudRef.current);
+        if (!isLiveKitCloudRef.current && noiseModeRef.current === "krisp") {
+          // Krisp can't run on a self-hosted server: move the saved choice to SIQ AI for good
+          noiseModeRef.current = "siq";
+          setNoiseModeState("siq");
+          saveAppPreferences({ ...loadAppPreferences(), noiseMode: "siq" });
+        }
 
         const pubAudioDefaults = getAudioPublishOptions(voiceAudioRef.current);
         const room = new Room({
@@ -1457,7 +1469,8 @@ export function VoiceProvider({
           adaptiveStream: { pixelDensity: "screen" },
           dynacast: true,
           audioCaptureDefaults: {
-            autoGainControl,
+            // SIQ levels the voice itself (speech-gated AGC after denoising)
+            autoGainControl: autoGainControl && noiseMode !== "siq",
             echoCancellation,
             noiseSuppression: noiseMode === "standard",
             deviceId: selectedAudioInput || undefined,
@@ -1603,7 +1616,8 @@ export function VoiceProvider({
           await room.localParticipant.setMicrophoneEnabled(
             true,
             {
-              autoGainControl,
+              // SIQ levels the voice itself (speech-gated AGC after denoising)
+              autoGainControl: autoGainControl && noiseMode !== "siq",
               echoCancellation,
               noiseSuppression: noiseMode === "standard",
               deviceId: selectedAudioInput || undefined,
@@ -1613,7 +1627,7 @@ export function VoiceProvider({
           );
           if (attemptId !== joinAttemptIdRef.current) return;
           await applyNoiseProcessorToCurrentMic(
-            noiseMode,
+            noiseModeRef.current, // may have just moved from Krisp to SIQ (self-hosted server)
             echoCancellation,
             autoGainControl,
             false
@@ -1692,7 +1706,8 @@ export function VoiceProvider({
       await room.localParticipant.setMicrophoneEnabled(
         nextEnabled,
         {
-          autoGainControl,
+          // SIQ levels the voice itself (speech-gated AGC after denoising)
+          autoGainControl: autoGainControl && noiseMode !== "siq",
           echoCancellation,
           noiseSuppression: noiseMode === "standard",
           deviceId: selectedAudioInput || undefined,
@@ -2096,6 +2111,7 @@ export function VoiceProvider({
       activeNoiseEngine,
       activeSiqEngine,
       siqNeuralState,
+      krispAvailable,
       setNoiseMode,
       echoCancellation,
       setEchoCancellation,
@@ -2156,6 +2172,7 @@ export function VoiceProvider({
       activeNoiseEngine,
       activeSiqEngine,
       siqNeuralState,
+      krispAvailable,
       setNoiseMode,
       echoCancellation,
       setEchoCancellation,

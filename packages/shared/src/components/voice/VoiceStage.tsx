@@ -118,6 +118,23 @@ function clampZoom(val: number): number {
   return Math.min(3, Math.max(1, Number(val.toFixed(2))));
 }
 
+// One look for every control around the screen-share theater: same height, radius and glass.
+const STREAM_BTN =
+  "inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-xl border px-2.5 text-[11.5px] font-medium backdrop-blur-md transition-colors duration-150 disabled:pointer-events-none disabled:opacity-35";
+const STREAM_BTN_IDLE =
+  "border-white/[0.1] bg-white/[0.06] text-zinc-200 hover:border-white/[0.2] hover:bg-white/[0.1] hover:text-white";
+const STREAM_BTN_OVERLAY =
+  "border-white/[0.14] bg-black/55 text-zinc-100 hover:border-white/[0.24] hover:bg-black/70 hover:text-white";
+const STREAM_BTN_ACTIVE =
+  "border-emerald-400/45 bg-emerald-500/[0.18] text-emerald-200 hover:bg-emerald-500/25";
+const STREAM_BTN_DANGER =
+  "border-rose-500/35 bg-rose-500/15 text-rose-200 hover:border-rose-400/60 hover:bg-rose-500/80 hover:text-white";
+const STREAM_ICON_BTN = "w-8 !px-0";
+const STREAM_GROUP =
+  "inline-flex h-8 shrink-0 items-center gap-0.5 rounded-xl border border-white/[0.1] bg-white/[0.06] p-0.5 backdrop-blur-md";
+const STREAM_GROUP_BTN =
+  "flex h-[26px] min-w-[26px] items-center justify-center rounded-[9px] px-1.5 text-zinc-300 transition-colors duration-150 hover:bg-white/[0.1] hover:text-white disabled:pointer-events-none disabled:opacity-35";
+
 export function VoiceStage({
   channel,
   currentUser,
@@ -756,7 +773,7 @@ export function VoiceStage({
 
           <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
             <motion.button
-              whileHover={{ scale: 1.02 }}
+
               whileTap={{ scale: 0.97 }}
               type="button"
               disabled={!livekitReady || isConnecting}
@@ -769,7 +786,7 @@ export function VoiceStage({
 
             {liveLobbyStreamer && (
               <motion.button
-                whileHover={{ scale: 1.02 }}
+  
                 whileTap={{ scale: 0.97 }}
                 type="button"
                 disabled={!livekitReady || isConnecting}
@@ -995,7 +1012,7 @@ export function VoiceStage({
                         type="button"
                         onClick={onToggleMaximize}
                         title="Restore sidebar layout (Esc)"
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.15] bg-black/70 px-2.5 py-1 text-xs font-medium text-zinc-200 transition-colors hover:border-emerald-500/45 hover:text-emerald-300"
+                        className={`${STREAM_BTN} ${STREAM_BTN_OVERLAY}`}
                       >
                         <Minimize2 className="h-3.5 w-3.5" />
                         <span className="hidden sm:inline">Exit Full Width</span>
@@ -1020,7 +1037,7 @@ export function VoiceStage({
                         : `${resolveMemberVisuals(focusedSharer.identity, focusedSharer).name}'s screen`}
                     </span>
                     {liveVideoMeta && (
-                      <span className="hidden rounded-md border border-white/[0.12] bg-black/70 px-2 py-0.5 font-mono text-[11px] font-medium tabular-nums text-zinc-200 sm:inline">
+                      <span className="hidden h-6 items-center rounded-lg border border-white/[0.12] bg-black/55 px-2 font-mono text-[11px] font-medium tabular-nums text-zinc-200 backdrop-blur-md sm:inline-flex">
                         {liveVideoMeta.width}×{liveVideoMeta.height}
                         {liveVideoMeta.fps > 0 ? ` · ${liveVideoMeta.fps} FPS` : ""}
                       </span>
@@ -1030,7 +1047,7 @@ export function VoiceStage({
                         type="button"
                         onClick={resetZoomAndPan}
                         title="Reset zoom to 100%"
-                        className="inline-flex items-center gap-1 rounded-md border border-emerald-500/40 bg-emerald-500/20 px-2 py-0.5 font-mono text-[11px] font-semibold tabular-nums text-emerald-200 hover:bg-emerald-500 hover:text-zinc-950"
+                        className="inline-flex h-6 items-center gap-1 rounded-lg border border-emerald-400/45 bg-emerald-500/[0.18] px-2 font-mono text-[11px] font-semibold tabular-nums text-emerald-200 backdrop-blur-md transition-colors duration-150 hover:bg-emerald-500/30"
                       >
                         <span>{Math.round(streamZoom * 100)}%</span>
                         <RotateCcw className="h-3 w-3" />
@@ -1040,7 +1057,7 @@ export function VoiceStage({
 
                   <div className="pointer-events-auto flex shrink-0 items-center gap-1.5">
                     {screenSharers.length > 1 && (
-                      <div className="flex items-center gap-1 rounded-lg border border-white/[0.12] bg-black/70 p-0.5">
+                      <div className={`${STREAM_GROUP} !bg-black/55 !border-white/[0.14]`}>
                         {screenSharers.map((s) => {
                           const active = s.identity === focusedSharer.identity;
                           return (
@@ -1048,10 +1065,10 @@ export function VoiceStage({
                               key={s.identity}
                               type="button"
                               onClick={() => setWatchTargetIdentity(s.identity)}
-                              className={`rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                              className={`${STREAM_GROUP_BTN} px-2.5 text-[11px] font-medium ${
                                 active
-                                  ? "bg-emerald-500 font-semibold text-zinc-950"
-                                  : "text-zinc-300 hover:bg-white/[0.08] hover:text-white"
+                                  ? "!bg-emerald-500/25 font-semibold !text-emerald-100"
+                                  : ""
                               }`}
                             >
                               {s.isLocal
@@ -1067,7 +1084,7 @@ export function VoiceStage({
                       type="button"
                       onClick={handleCloseStream}
                       title="Stop watching stream (stay in voice)"
-                      className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-white/[0.14] bg-black/70 px-2.5 text-xs font-medium text-zinc-200 transition-colors hover:border-rose-500/50 hover:bg-rose-500/85 hover:text-white"
+                      className={`${STREAM_BTN} ${STREAM_BTN_OVERLAY} hover:!border-rose-400/60 hover:!bg-rose-500/80`}
                     >
                       <X className="h-3.5 w-3.5" />
                       <span className="hidden sm:inline">Close Stream</span>
@@ -1085,7 +1102,7 @@ export function VoiceStage({
                 <div className="flex min-w-0 items-center gap-2.5">
                   {focusedSharer.isLocal ? (
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/25 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-medium text-emerald-300">
+                      <span className="inline-flex h-8 items-center gap-1.5 rounded-xl border border-emerald-500/25 bg-emerald-500/10 px-2.5 text-[11px] font-medium text-emerald-300">
                         <Radio className="h-3.5 w-3.5" />
                         <span className="hidden md:inline">Broadcasting</span>
                         <span className="font-mono">
@@ -1095,7 +1112,7 @@ export function VoiceStage({
                       <button
                         type="button"
                         onClick={onOpenScreenShareModal}
-                        className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-white/[0.1] bg-white/[0.055] px-2.5 text-xs font-medium text-zinc-200 transition-colors hover:border-white/[0.18] hover:text-white"
+                        className={`${STREAM_BTN} ${STREAM_BTN_IDLE}`}
                       >
                         <SlidersHorizontal className="h-3.5 w-3.5 text-zinc-400" />
                         <span>Change Window / Quality</span>
@@ -1103,19 +1120,19 @@ export function VoiceStage({
                       <button
                         type="button"
                         onClick={() => void stopScreenShare()}
-                        className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-rose-500/15 px-2.5 text-xs font-semibold text-rose-300 transition-colors hover:bg-rose-500 hover:text-white"
+                        className={`${STREAM_BTN} ${STREAM_BTN_DANGER} font-semibold`}
                       >
                         <MonitorOff className="h-3.5 w-3.5" />
                         <span className="hidden sm:inline">Stop Sharing</span>
                       </button>
                     </div>
                   ) : focusedSharer.screenAudioTrack ? (
-                    <div className="flex items-center gap-2 rounded-xl border border-white/[0.08] bg-white/[0.045] px-2.5 py-1">
+                    <div className={`${STREAM_GROUP} gap-2 pr-2.5`}>
                       <button
                         type="button"
                         onClick={handleToggleStreamAudioMute}
                         title={isStreamAudioMuted ? "Unmute stream audio" : "Mute stream audio"}
-                        className="flex h-6 w-6 items-center justify-center rounded-md text-zinc-300 transition-colors hover:bg-white/[0.08] hover:text-white"
+                        className={STREAM_GROUP_BTN}
                       >
                         {isStreamAudioMuted ? (
                           <VolumeX className="h-4 w-4 text-rose-400" />
@@ -1152,14 +1169,14 @@ export function VoiceStage({
                 {/* Right: Zoom + Fit/Fill + Participants Toggle + PiP + Full App Width + OS Fullscreen */}
                 <div className="flex shrink-0 items-center gap-1.5">
                   {/* Desktop Zoom Control Pill */}
-                  <div className="hidden items-center rounded-lg border border-white/[0.09] bg-white/[0.055] p-0.5 sm:flex">
+                  <div className={`${STREAM_GROUP} !hidden sm:!inline-flex`}>
                     <button
                       type="button"
                       disabled={streamZoom <= 1}
                       onClick={() => applyZoomDelta(-0.25)}
                       title="Zoom out (-)"
                       aria-label="Zoom out"
-                      className="flex h-7 w-7 items-center justify-center rounded-md text-zinc-300 transition-colors hover:bg-white/[0.08] hover:text-white disabled:opacity-35"
+                      className={STREAM_GROUP_BTN}
                     >
                       <ZoomOut className="h-3.5 w-3.5" />
                     </button>
@@ -1167,7 +1184,7 @@ export function VoiceStage({
                       type="button"
                       onClick={resetZoomAndPan}
                       title="Reset zoom (0)"
-                      className="min-w-[46px] px-1.5 font-mono text-[11px] font-semibold tabular-nums text-zinc-200 hover:text-emerald-300"
+                      className={`${STREAM_GROUP_BTN} min-w-[46px] font-mono text-[11px] font-semibold tabular-nums text-zinc-200`}
                     >
                       {Math.round(streamZoom * 100)}%
                     </button>
@@ -1177,7 +1194,7 @@ export function VoiceStage({
                       onClick={() => applyZoomDelta(0.25)}
                       title="Zoom in (+)"
                       aria-label="Zoom in"
-                      className="flex h-7 w-7 items-center justify-center rounded-md text-zinc-300 transition-colors hover:bg-white/[0.08] hover:text-white disabled:opacity-35"
+                      className={STREAM_GROUP_BTN}
                     >
                       <ZoomIn className="h-3.5 w-3.5" />
                     </button>
@@ -1192,10 +1209,8 @@ export function VoiceStage({
                     }}
                     title={streamFit === "contain" ? "Fill frame (crop edges)" : "Fit entire screen"}
                     aria-pressed={streamFit === "cover"}
-                    className={`inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-[11px] font-medium transition-colors ${
-                      streamFit === "cover"
-                        ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-300"
-                        : "border-white/[0.09] bg-white/[0.055] text-zinc-300 hover:border-white/[0.18] hover:text-white"
+                    className={`${STREAM_BTN} ${
+                      streamFit === "cover" ? STREAM_BTN_ACTIVE : STREAM_BTN_IDLE
                     }`}
                   >
                     {streamFit === "contain" ? (
@@ -1218,10 +1233,8 @@ export function VoiceStage({
                         : "Show participant cards"
                     }
                     aria-pressed={!showParticipantsStrip}
-                    className={`hidden h-8 items-center gap-1.5 rounded-lg border px-2.5 text-[11px] font-medium transition-colors sm:inline-flex ${
-                      !showParticipantsStrip
-                        ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-300"
-                        : "border-white/[0.09] bg-white/[0.055] text-zinc-300 hover:border-white/[0.18] hover:text-white"
+                    className={`${STREAM_BTN} ${STREAM_ICON_BTN} !hidden sm:!inline-flex ${
+                      !showParticipantsStrip ? STREAM_BTN_ACTIVE : STREAM_BTN_IDLE
                     }`}
                   >
                     <Users className="h-3.5 w-3.5" />
@@ -1234,10 +1247,8 @@ export function VoiceStage({
                       onClick={() => void togglePictureInPicture()}
                       title={isPipActive ? "Exit Picture-in-Picture" : "Picture-in-Picture"}
                       aria-pressed={isPipActive}
-                      className={`hidden h-8 w-8 items-center justify-center rounded-lg border transition-colors sm:flex ${
-                        isPipActive
-                          ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-300"
-                          : "border-white/[0.09] bg-white/[0.055] text-zinc-300 hover:border-white/[0.18] hover:text-white"
+                      className={`${STREAM_BTN} ${STREAM_ICON_BTN} !hidden sm:!inline-flex ${
+                        isPipActive ? STREAM_BTN_ACTIVE : STREAM_BTN_IDLE
                       }`}
                     >
                       <PictureInPicture2 className="h-3.5 w-3.5" />
@@ -1255,10 +1266,8 @@ export function VoiceStage({
                           : "Expand to full app width (T)"
                       }
                       aria-pressed={isStageMaximized}
-                      className={`inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-[11px] font-medium transition-colors ${
-                        isStageMaximized
-                          ? "border-emerald-500/45 bg-emerald-500/15 text-emerald-300"
-                          : "border-white/[0.09] bg-white/[0.055] text-zinc-200 hover:border-white/[0.18] hover:text-white"
+                      className={`${STREAM_BTN} ${
+                        isStageMaximized ? STREAM_BTN_ACTIVE : STREAM_BTN_IDLE
                       }`}
                     >
                       {isStageMaximized ? (
@@ -1282,10 +1291,8 @@ export function VoiceStage({
                         : "Fullscreen (F / Double-click)"
                     }
                     aria-pressed={isBrowserFullscreen}
-                    className={`inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-[11px] font-semibold transition-colors ${
-                      isBrowserFullscreen
-                        ? "border-emerald-500/50 bg-emerald-500 text-zinc-950 hover:bg-emerald-400"
-                        : "border-white/[0.12] bg-white/[0.07] text-zinc-100 hover:border-emerald-500/45 hover:text-emerald-300"
+                    className={`${STREAM_BTN} ${
+                      isBrowserFullscreen ? STREAM_BTN_ACTIVE : STREAM_BTN_IDLE
                     }`}
                   >
                     {isBrowserFullscreen ? (
@@ -1331,12 +1338,12 @@ export function VoiceStage({
                   active={p.isSpeaking || isBeingWatched}
                   spotlightColor={`${fresh.avatarColor}22`}
                   onContextMenu={(e) => handleParticipantContextMenu(e, p)}
-                  className={`flex flex-col justify-between rounded-3xl border bg-white/[0.02] shadow-[inset_0_1px_0_rgba(255,255,255,0.05),0_20px_44px_-28px_rgba(0,0,0,0.95)] transition-all duration-300 ${
+                  className={`isolate flex flex-col justify-between rounded-3xl border bg-white/[0.02] shadow-[inset_0_1px_0_rgba(255,255,255,0.05),0_20px_44px_-28px_rgba(0,0,0,0.95)] transition-all duration-300 ${
                     isBeingWatched
                       ? "border-emerald-500/55 ring-1 ring-emerald-500/25"
                       : p.isSpeaking
                         ? "border-emerald-400/70 shadow-[0_0_0_1px_rgb(var(--siq-accent-rgb)/0.35),0_0_42px_-10px_rgb(var(--siq-accent-rgb)/0.75)]"
-                        : "border-white/[0.07] hover:-translate-y-0.5 hover:border-white/[0.14]"
+                        : "border-white/[0.07] hover:border-white/[0.14]"
                   } ${
                     focusedSharer
                       ? "min-h-[104px] sm:min-h-[118px]"
@@ -1345,7 +1352,7 @@ export function VoiceStage({
                 >
                   {/* Video or Avatar Center */}
                   <div
-                    className="relative z-10 flex flex-1 overflow-hidden"
+                    className="relative z-10 flex flex-1 overflow-hidden rounded-t-[23px]"
                     style={{
                       background: `radial-gradient(90% 80% at 50% 38%, ${fresh.avatarColor}2e, transparent 70%), linear-gradient(180deg, rgb(255 255 255 / 0.02), rgb(0 0 0 / 0.25))`,
                     }}
@@ -1451,7 +1458,7 @@ export function VoiceStage({
                   </div>
 
                   {/* Clean Participant Footer */}
-                  <div className="relative z-10 flex items-center justify-between gap-2 border-t border-white/[0.05] bg-black/30 px-3 py-2 backdrop-blur-sm">
+                  <div className="relative z-10 flex items-center justify-between gap-2 rounded-b-[23px] border-t border-white/[0.05] bg-black/35 px-3 py-2">
                     <button
                       type="button"
                       onClick={(e) => openParticipantProfile(e, p)}

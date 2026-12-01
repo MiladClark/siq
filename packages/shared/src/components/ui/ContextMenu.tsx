@@ -97,34 +97,63 @@ interface ContextMenuContextValue {
 
 const ContextMenuContext = createContext<ContextMenuContextValue | null>(null);
 
-export function ContextMenuProvider({
-  children,
-  fallbackEntries,
-}: {
-  children: ReactNode;
-  fallbackEntries?: () => ContextMenuEntry[];
-}) {
+/**
+ * True when `candidate` looks like another item of the same list as `source`
+ * (another user row, another voice tile…): same tag, sharing a parent or grandparent.
+ */
+function isSiblingItem(candidate: Element, source: Element): boolean {
+  if (candidate === source || candidate.contains(source) || source.contains(candidate)) return false;
+  if (candidate.tagName !== source.tagName) return false;
+  const sp = source.parentElement;
+  const cp = candidate.parentElement;
+  if (!sp || !cp) return false;
+  return cp === sp || (cp.parentElement !== null && cp.parentElement === sp.parentElement);
+}
+
+export function ContextMenuProvider({ children }: { children: ReactNode }) {
   const [menu, setMenu] = useState<ContextMenuState | null>(null);
   const [pos, setPos] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const [hovered, setHovered] = useState<{ menuKey: string; id: string } | null>(null);
   const menuRef = useRef<HTMLDivElement | null>(null);
+  // The element that was right-clicked, so hovering a *different* item of its list closes the menu
+  const sourceRef = useRef<Element | null>(null);
+  const hoverCloseTimer = useRef<number | null>(null);
+
+  const cancelHoverClose = useCallback(() => {
+    if (hoverCloseTimer.current !== null) {
+      window.clearTimeout(hoverCloseTimer.current);
+      hoverCloseTimer.current = null;
+    }
+  }, []);
 
   const closeMenu = useCallback(() => {
+    cancelHoverClose();
+    sourceRef.current = null;
     setMenu(null);
-  }, []);
+  }, [cancelHoverClose]);
+
+  const showMenu = useCallback(
+    (x: number, y: number, entries: ContextMenuEntry[], source: Element | null) => {
+      cancelHoverClose();
+      sourceRef.current = source;
+      setPos({ x, y });
+      setMenu({ x, y, entries });
+    },
+    [cancelHoverClose]
+  );
 
   const openMenu = useCallback(
     (event: React.MouseEvent | MouseEvent, entries: ContextMenuEntry[]) => {
       event.preventDefault();
       event.stopPropagation();
       if (entries.length === 0) {
-        setMenu(null);
+        closeMenu();
         return;
       }
-      setPos({ x: event.clientX, y: event.clientY });
-      setMenu({ x: event.clientX, y: event.clientY, entries });
+      const source = event.currentTarget instanceof Element ? event.currentTarget : null;
+      showMenu(event.clientX, event.clientY, entries, source);
     },
-    []
+    [closeMenu, showMenu]
   );
 
   // Globally suppress browser context menu anywhere in the app
@@ -223,63 +252,98 @@ export function ContextMenuProvider({
           },
         ];
 
-        setPos({ x: e.clientX, y: e.clientY });
-        setMenu({ x: e.clientX, y: e.clientY, entries: editableEntries });
+        showMenu(e.clientX, e.clientY, editableEntries, target);
         return;
       }
 
+      // Plain areas only get a menu when there is selected text to copy; otherwise a
+      // right-click on empty space simply closes whatever menu is open.
       const selectedWindowText = window.getSelection()?.toString().trim() ?? "";
-      const entries: ContextMenuEntry[] = [];
       if (selectedWindowText) {
-        entries.push({
-          type: "item",
-          id: "selection-copy",
-          label: "Copy selection",
-          icon: <Copy className="h-3.5 w-3.5" />,
-          shortcut: "Ctrl+C",
-          onSelect: () => {
-            void navigator.clipboard.writeText(selectedWindowText);
-            playSound("copy");
-          },
-        });
-      }
-
-      const extra = fallbackEntries?.() ?? [];
-      if (entries.length > 0 && extra.length > 0) {
-        entries.push({ type: "divider", id: "fallback-div" });
-      }
-      entries.push(...extra);
-
-      if (entries.length > 0) {
-        setPos({ x: e.clientX, y: e.clientY });
-        setMenu({ x: e.clientX, y: e.clientY, entries });
+        showMenu(
+          e.clientX,
+          e.clientY,
+          [
+            {
+              type: "item",
+              id: "selection-copy",
+              label: "Copy selection",
+              icon: <Copy className="h-3.5 w-3.5" />,
+              shortcut: "Ctrl+C",
+              onSelect: () => {
+                void navigator.clipboard.writeText(selectedWindowText);
+                playSound("copy");
+              },
+            },
+          ],
+          null
+        );
       } else {
-        setMenu(null);
+        closeMenu();
       }
     }
+
+    const insideMenu = (node: EventTarget | null) =>
+      Boolean(menuRef.current && node instanceof Node && menuRef.current.contains(node));
 
     function handleKeyDown(e: KeyboardEvent) {
-      if (e.key === "Escape") setMenu(null);
+      if (e.key === "Escape") closeMenu();
     }
 
-    function handlePointerDown(e: MouseEvent) {
-      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
-        setMenu(null);
+    // Capture phase + pointerdown: fires even when a component stops propagation or
+    // prevents the compatibility mousedown (sliders, drag regions, motion gestures).
+    function handlePointerDown(e: PointerEvent) {
+      if (!insideMenu(e.target)) closeMenu();
+    }
+
+    function handleWheel(e: WheelEvent) {
+      if (!insideMenu(e.target)) closeMenu();
+    }
+
+    // Hovering a different item of the same list (another user, another tile) closes the menu.
+    function handlePointerOver(e: PointerEvent) {
+      const source = sourceRef.current;
+      if (!source) return;
+      const target = e.target instanceof Element ? e.target : null;
+      if (!target || insideMenu(target) || source.contains(target)) {
+        cancelHoverClose();
+        return;
       }
+      let node: Element | null = target;
+      for (let depth = 0; node && depth < 10; depth++, node = node.parentElement) {
+        if (isSiblingItem(node, source)) {
+          if (hoverCloseTimer.current === null) {
+            hoverCloseTimer.current = window.setTimeout(closeMenu, 140);
+          }
+          return;
+        }
+      }
+    }
+
+    function handleVisibility() {
+      if (document.visibilityState === "hidden") closeMenu();
     }
 
     document.addEventListener("contextmenu", handleGlobalContextMenu);
     document.addEventListener("keydown", handleKeyDown);
-    document.addEventListener("mousedown", handlePointerDown);
+    document.addEventListener("pointerdown", handlePointerDown, true);
+    document.addEventListener("wheel", handleWheel, { capture: true, passive: true });
+    document.addEventListener("pointerover", handlePointerOver, true);
+    document.addEventListener("visibilitychange", handleVisibility);
     window.addEventListener("resize", closeMenu);
+    window.addEventListener("blur", closeMenu);
 
     return () => {
       document.removeEventListener("contextmenu", handleGlobalContextMenu);
       document.removeEventListener("keydown", handleKeyDown);
-      document.removeEventListener("mousedown", handlePointerDown);
+      document.removeEventListener("pointerdown", handlePointerDown, true);
+      document.removeEventListener("wheel", handleWheel, true);
+      document.removeEventListener("pointerover", handlePointerOver, true);
+      document.removeEventListener("visibilitychange", handleVisibility);
       window.removeEventListener("resize", closeMenu);
+      window.removeEventListener("blur", closeMenu);
     };
-  }, [closeMenu, fallbackEntries]);
+  }, [cancelHoverClose, closeMenu, showMenu]);
 
   // Clamp menu within viewport bounds after measuring
   useLayoutEffect(() => {
@@ -315,7 +379,7 @@ export function ContextMenuProvider({
               transformOrigin: `${menu.x - pos.x}px ${menu.y - pos.y}px`,
             }}
             role="menu"
-            className="siq-glass fixed z-[90] min-w-[220px] max-w-[270px] rounded-2xl p-1.5"
+            className="siq-glass-liquid fixed z-[90] min-w-[220px] max-w-[270px] rounded-2xl p-1.5"
           >
             {menu.entries.map((entry) => {
               if (entry.type === "divider") {
@@ -431,13 +495,16 @@ function ContextMenuSliderRow({
 }) {
   const [val, setVal] = useState(entry.value);
   return (
-    <div className="my-0.5 space-y-2 rounded-[10px] bg-white/[0.025] px-2.5 py-2 ring-1 ring-inset ring-white/[0.05]">
-      <div className="flex items-center justify-between text-[11px]">
-        <span className="flex items-center gap-1.5 font-medium text-zinc-300">
-          <Volume2 className="h-3.5 w-3.5 text-emerald-400" />
+    // Same flat row as the menu items — no box around it
+    <div className="space-y-2 px-2 py-1.5">
+      <div className="flex items-center justify-between text-[12.5px]">
+        <span className="flex items-center gap-2.5 font-medium text-zinc-300">
+          <span className="grid h-6 w-6 shrink-0 place-items-center rounded-[7px] bg-white/[0.04] text-emerald-400 ring-1 ring-inset ring-white/[0.05]">
+            <Volume2 className="h-3.5 w-3.5" />
+          </span>
           {entry.label}
         </span>
-        <span className="rounded-md bg-emerald-500/10 px-1.5 py-px text-[11px] font-semibold tabular-nums text-emerald-300 ring-1 ring-inset ring-emerald-500/20">
+        <span className="text-[11.5px] font-semibold tabular-nums text-emerald-300">
           {Math.round(val * 100)}%
         </span>
       </div>

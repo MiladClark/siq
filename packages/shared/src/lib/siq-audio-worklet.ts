@@ -54,6 +54,8 @@ export interface SiqDspConfig {
   deEsser: boolean;
   /** Soft-knee vocal compressor + soft safety limiter */
   compressor: boolean;
+  /** Speech-gated auto level (replaces the browser AGC in SIQ mode). Defaults to on. */
+  autoLevel?: boolean;
 }
 
 export interface SiqPresetSpec {
@@ -137,13 +139,13 @@ export const DEFAULT_SIQ_DSP_CONFIG: SiqDspConfig = {
 /**
  * Maps Suppression Strength (0–100 %) to the DeepFilterNet3 attenuation limit (dB).
  * A bounded limit keeps speech natural; 98 %+ means unlimited (100 dB).
- *   45 % → 20 dB · 78 % → 37 dB · 96 % → 48 dB
+ *   45 % → 15 dB · 78 % → 27 dB · 96 % → 35 dB
  */
 export function suppressionPctToAttenLimDb(pct: number): number {
   const clamped = Math.max(0, Math.min(100, pct));
   if (clamped <= 0) return 0;
   if (clamped >= 98) return 100;
-  return Math.round(4 + 46 * Math.pow(clamped / 100, 1.3));
+  return Math.round(4 + 32 * Math.pow(clamped / 100, 1.3));
 }
 
 export interface SiqAudioTelemetry {
@@ -314,14 +316,15 @@ class RealFft {
 }
 
 /**
- * SIQ Spectral denoiser: 512-point STFT, hop 128 (75 % overlap, sqrt-Hann WOLA),
- * MCRA noise tracking (Doblinger minimum + speech-presence controlled averaging),
- * decision-directed a-priori SNR, parametric Wiener gain with frequency smoothing.
- * Latency: N − H = 384 samples (8 ms at 48 kHz).
+ * SIQ Spectral denoiser: 1024-point STFT (47 Hz bins resolve voice harmonics), hop 128
+ * (87.5 % overlap, sqrt-Hann WOLA), MCRA noise tracking (Doblinger minimum +
+ * speech-presence controlled averaging), decision-directed a-priori SNR, Wiener gain
+ * with fast-attack / slow-release time smoothing against musical noise.
+ * Latency: N − H = 896 samples (18.7 ms at 48 kHz).
  */
 class SpectralDenoiser {
   constructor(sr) {
-    const N = 512, H = 128, B = N / 2 + 1;
+    const N = 1024, H = 128, B = N / 2 + 1;
     this.N = N; this.H = H; this.B = B; this.sr = sr;
     this.fft = new RealFft(N);
     this.win = new Float64Array(N);
@@ -338,6 +341,7 @@ class SpectralDenoiser {
     this.p = new Float64Array(B);
     this.G = new Float64Array(B).fill(1);
     this.Gs = new Float64Array(B).fill(1);
+    this.Gsm = new Float64Array(B).fill(1);
     this.post = new Float64Array(B).fill(1);
     // a-priori speech absence probability q = 0.3 → q / (1 − q)
     this.qRatio = 0.3 / 0.7;
@@ -360,7 +364,7 @@ class SpectralDenoiser {
   }
   setStrength(s) {
     this.strength = s;
-    this.gMin = dbToLin(-(6 + 24 * s));
+    this.gMin = dbToLin(-(6 + 18 * s));
   }
   /** input/output: exactly H samples */
   process(input, output) {
@@ -415,12 +419,20 @@ class SpectralDenoiser {
       if (k >= this.vLo && k <= this.vHi) presence += p[k];
     }
 
-    for (let k = 0; k < B; k++) { re[k] *= Gs[k]; im[k] *= Gs[k]; }
+    // Time smoothing: gains rise instantly (onsets stay crisp) but fall gradually, so
+    // isolated noise bins can't flicker on and off ("musical noise")
+    const Gsm = this.Gsm;
+    for (let k = 0; k < B; k++) {
+      const g = Gs[k];
+      const sm = g > Gsm[k] ? g : 0.75 * Gsm[k] + 0.25 * g;
+      Gsm[k] = sm;
+      re[k] *= sm; im[k] *= sm;
+    }
     this.fft.inverse(re, im, td);
 
-    // sqrt-Hann analysis × synthesis = Hann; Hann at 75 % overlap sums to 2
+    // sqrt-Hann analysis × synthesis = Hann; Hann at 87.5 % overlap (N/H = 8) sums to 4
     const ola = this.ola;
-    for (let i = 0; i < N; i++) ola[i] += td[i] * win[i] * 0.5;
+    for (let i = 0; i < N; i++) ola[i] += td[i] * win[i] * 0.25;
     for (let i = 0; i < H; i++) output[i] = ola[i];
     ola.copyWithin(0, H);
     for (let i = N - H; i < N; i++) ola[i] = 0;
@@ -447,6 +459,15 @@ class StudioMasteringChain {
     this.envAttack = coef(sr, 0.006); this.envRelease = coef(sr, 0.11);
     this.gainAttack = coef(sr, 0.008); this.gainRelease = coef(sr, 0.095);
     this.makeupSmooth = coef(sr, 0.25);
+    // Speech-gated AGC
+    this.agcEnabled = true;
+    this.agcPow = 0.0158; this.agcGain = 1;
+    this.agcPowC = coef(sr, 0.4); this.agcUp = coef(sr, 2); this.agcDown = coef(sr, 0.3);
+    // Look-ahead limiter: 1 ms look-ahead, −1 dBFS ceiling
+    this.limLa = Math.max(1, Math.round(sr * 0.001));
+    this.limBuf = new Float32Array(this.limLa); this.limPos = 0;
+    this.limCeil = 0.891; this.limTarget = 1; this.limGain = 1; this.limHold = 0;
+    this.limAttack = coef(sr, 0.0003); this.limRelease = coef(sr, 0.08);
     this.configureToneEq();
   }
   applyConfig(cfg) {
@@ -456,6 +477,7 @@ class StudioMasteringChain {
     }
     if (typeof cfg.deEsser === "boolean") this.deEsserEnabled = cfg.deEsser;
     if (typeof cfg.compressor === "boolean") this.compressorEnabled = cfg.compressor;
+    if (typeof cfg.autoLevel === "boolean") this.agcEnabled = cfg.autoLevel;
   }
   configureToneEq() {
     const sr = this.sr;
@@ -500,11 +522,21 @@ class StudioMasteringChain {
       y -= s * (1 - this.deEssGain);
     }
 
+    // Speech-gated AGC: levels every voice to about −18 dBFS RMS (−6…+15 dB range), learning
+    // only while speech is present so pauses are never pumped up. Replaces the browser's AGC,
+    // which ran before denoising and could move the system mic volume.
+    if (this.agcEnabled) {
+      if (speechActive) this.agcPow += (y * y - this.agcPow) * this.agcPowC;
+      const tgt = clamp(0.1259 / Math.sqrt(this.agcPow + 1e-12), 0.5, 5.6);
+      this.agcGain += (tgt - this.agcGain) * (tgt > this.agcGain ? this.agcUp : this.agcDown);
+      y *= this.agcGain;
+    }
+
     if (this.compressorEnabled) {
       const a = Math.abs(y);
       this.compEnv += (a - this.compEnv) * (a > this.compEnv ? this.envAttack : this.envRelease);
       const envDb = linToDb(this.compEnv);
-      const T = -18, K = 6, R = 3;
+      const T = -14, K = 6, R = 3;
       let red = 0;
       if (envDb > T - K / 2) {
         if (envDb < T + K / 2) {
@@ -516,26 +548,35 @@ class StudioMasteringChain {
       }
       const tg = red > 0.01 ? dbToLin(-red) : 1;
       this.compGain += (tg - this.compGain) * (tg < this.compGain ? this.gainAttack : this.gainRelease);
-      const mk = speechActive ? dbToLin(clamp(1.5 + red * 0.35, 0, 4.5)) : 1;
+      // Steady make-up (no longer tied to the gate): phrases no longer "swell" in
+      const mk = dbToLin(clamp(1 + red * 0.3, 0, 3));
       this.makeup += (mk - this.makeup) * this.makeupSmooth;
       y *= this.compGain * this.makeup;
     }
 
-    // Soft limiter: transparent below -1.4 dBFS, smooth ceiling at ~0.98
-    const ay = Math.abs(y);
-    if (ay > 0.85) {
-      const lim = 0.85 + 0.13 * Math.tanh((ay - 0.85) / 0.13);
-      y = y < 0 ? -lim : lim;
-    }
-    return y;
+    // Look-ahead peak limiter at −1 dBFS (replaces the tanh clipper that distorted peaks)
+    const ay = y < 0 ? -y : y;
+    const need = ay > this.limCeil ? this.limCeil / ay : 1;
+    if (need < this.limTarget) { this.limTarget = need; this.limHold = this.limLa + 48; }
+    else if (this.limHold > 0) this.limHold--;
+    else this.limTarget += (1 - this.limTarget) * this.limRelease;
+    this.limGain += (this.limTarget - this.limGain) * (this.limTarget < this.limGain ? this.limAttack : 1);
+    const delayed = this.limBuf[this.limPos];
+    this.limBuf[this.limPos] = y;
+    if (++this.limPos >= this.limLa) this.limPos = 0;
+    y = delayed * this.limGain;
+    return y > 0.98 ? 0.98 : y < -0.98 ? -0.98 : y;
   }
 }
 
 const RING = 16384;
 const RING_MASK = RING - 1;
-const XFADE = 64;
-const PRIME = 1;
-const PLAY = 2;
+const XFADE = 256;
+// Spectral delay line: holds the spectral output back so it lines up sample-for-sample
+// with the neural output. Neural ↔ spectral switches are then timbre changes, never time jumps.
+const DLY = 8192;
+const DLY_MASK = DLY - 1;
+const NEURAL_ALGO_DELAY = ${SIQ_NEURAL_ALGO_DELAY};
 
 class SiqEngineProcessor extends AudioWorkletProcessor {
   constructor(options) {
@@ -561,40 +602,46 @@ class SiqEngineProcessor extends AudioWorkletProcessor {
     this.gOut = role === "full" ? new Float32Array(this.spec.H) : null;
     this.gIdx = 0;
 
-    // Neural bridge (DeepFilterNet3 in a Worker)
+    // Neural bridge (DeepFilterNet3 in a Worker), aligned by absolute sample index:
+    // worker output sample m is the denoised input sample m − NEURAL_ALGO_DELAY.
     this.nHop = opts.hop || 480;
     this.nPort = null;
     this.nPool = [];
     this.nAcc = null; this.nAccIdx = 0; this.nSeq = 0;
-    this.nRing = new Float32Array(RING); this.nR = 0; this.nW = 0;
-    this.nState = 0;
+    this.nRing = new Float32Array(RING);
+    this.nSent = 0;     // input samples handed to the worker
+    this.nWritten = 0;  // neural samples received back
+    this.nResumeAt = 0; // first input index usable from the worker (after attach / unmute)
+    this.muted = false;
     this.nMix = 0;
-    this.nMixStep = 1 / (sr * 0.012);
-    this.nTargetMin = this.nHop + 256;
-    this.nTarget = this.nTargetMin + 128;
+    this.nMixUp = 1 / (sr * 0.012);
+    this.nMixDown = 1 / XFADE;
+    // Jitter cushion on top of algorithmic + hop delay; grows on underruns, shrinks when clean
+    this.nCushionMin = 480; this.nCushionMax = 2880; this.nCushion = 960;
+    this.align = 0;      // spectral delay currently applied (samples)
+    this.dly = new Float32Array(DLY); this.dlyW = 0;
+    this.nStarved = false;
     this.nUnderruns = 0;
     this.nLoad = 0; this.nHighLoadStreak = 0;
     this.nDegraded = false;
     this.nAnnouncedActive = false;
-    this.nMinFill = RING; this.nWinBlocks = 0; this.nCleanWindows = 0;
-    this.nDrop = 0;
-    this.nFillAvg = 0;
-    this.nRecentUnderruns = 0; this.nUnderrunWindowBlocks = 0;
+    this.nMinHead = Infinity; this.nWinBlocks = 0; this.nCleanWindows = 0;
+    this.nRecentUnderruns = 0; this.nCooldown = 0; this.nUnderrunScore = 0;
 
-    // Post stage: look-ahead voice expander
-    const neuralPath = Boolean(opts.neural) || role === "post";
-    this.laLen = role === "pre" ? 0 : Math.max(1, Math.round(sr * (neuralPath ? 0.003 : 0.002)));
+    // Post stage: look-ahead voice expander. 8 ms look-ahead covers detection + gain ramp,
+    // so soft first consonants are never clipped off.
+    this.laLen = role === "pre" ? 0 : Math.max(1, Math.round(sr * 0.008));
     this.laBuf = new Float32Array(Math.max(1, this.laLen));
     this.laPos = 0;
     this.autoGate = true; this.gateThresholdDb = -48;
     this.env = 1e-10;
     // Mean-square envelope averaged over a few ms so it tracks RMS (not noise peaks) and
     // compares like-for-like with the RMS floor; look-ahead hides the short attack.
-    this.envAtk = coef(sr, 0.004); this.envRel = coef(sr, 0.015);
-    this.gateOpen = false; this.gateGain = 0.05; this.gateHold = 0;
-    this.gateHoldLen = Math.round(sr * 0.2);
-    this.gateOpenCoef = coef(sr, neuralPath ? 0.0015 : 0.001);
-    this.gateCloseCoef = coef(sr, 0.1);
+    this.envAtk = coef(sr, 0.0015); this.envRel = coef(sr, 0.03);
+    this.gateOpen = false; this.gateGain = 0.3; this.gateHold = 0;
+    this.gateHoldLen = Math.round(sr * 0.25);
+    this.gateOpenCoef = coef(sr, 0.002);
+    this.gateCloseCoef = coef(sr, 0.15);
     this.cleanFloor = 3e-4; this.dryFloor = 2e-3;
     this.wetPow = 1e-7; this.dryPow = 4e-6;
     const blockSec = 128 / sr;
@@ -634,17 +681,19 @@ class SiqEngineProcessor extends AudioWorkletProcessor {
   }
 
   applyConfig(cfg) {
-    if (typeof cfg.inputGainPct === "number") this.gainTarget = clamp(cfg.inputGainPct, 0, 250) / 100;
-    if (typeof cfg.highPassHz === "number" || this.hpfHz < 0) {
+    // Number.isFinite guards: one NaN would poison the filter state permanently
+    const num = (v) => typeof v === "number" && Number.isFinite(v);
+    if (num(cfg.inputGainPct)) this.gainTarget = clamp(cfg.inputGainPct, 0, 250) / 100;
+    if (num(cfg.highPassHz) || this.hpfHz < 0) {
       const hz = cfg.highPassHz === 120 ? 120 : cfg.highPassHz === 0 ? 0 : 80;
       if (hz !== this.hpfHz) { this.hpfHz = hz; this.hpf.setHighPass(this.sr, hz > 0 ? hz : 18, 0.70710678); }
     }
-    if (typeof cfg.suppressionStrength === "number") {
+    if (num(cfg.suppressionStrength)) {
       this.supp = clamp(cfg.suppressionStrength, 0, 100) / 100;
       if (this.spec) this.spec.setStrength(this.supp);
     }
     if (typeof cfg.autoGate === "boolean") this.autoGate = cfg.autoGate;
-    if (typeof cfg.gateThresholdDb === "number") this.gateThresholdDb = clamp(cfg.gateThresholdDb, -65, -15);
+    if (num(cfg.gateThresholdDb)) this.gateThresholdDb = clamp(cfg.gateThresholdDb, -65, -15);
     this.master.applyConfig(cfg);
   }
 
@@ -654,11 +703,11 @@ class SiqEngineProcessor extends AudioWorkletProcessor {
     this.nPool = [];
     for (let i = 0; i < 12; i++) this.nPool.push(new Float32Array(this.nHop));
     this.nAcc = null; this.nAccIdx = 0;
-    this.nR = 0; this.nW = 0; this.nDrop = 0;
-    this.nState = PRIME; this.nMix = 0;
-    this.nTarget = this.nTargetMin + 128;
+    this.nSent = 0; this.nWritten = 0; this.nResumeAt = 0; this.nMix = 0; this.nStarved = false;
+    this.nCushion = 960;
     this.nDegraded = false; this.nHighLoadStreak = 0; this.nAnnouncedActive = false;
-    this.nMinFill = RING; this.nWinBlocks = 0; this.nCleanWindows = 0;
+    this.nMinHead = Infinity; this.nWinBlocks = 0; this.nCleanWindows = 0; this.nRecentUnderruns = 0;
+    this.nCooldown = 0; this.nUnderrunScore = 0;
     port.onmessage = (e) => this.onNeural(e.data);
   }
 
@@ -666,7 +715,7 @@ class SiqEngineProcessor extends AudioWorkletProcessor {
     if (this.nPort) {
       try { this.nPort.onmessage = null; this.nPort.close(); } catch (e) {}
     }
-    this.nPort = null; this.nState = 0; this.nMix = 0; this.nPool = []; this.nAcc = null;
+    this.nPort = null; this.nMix = 0; this.nPool = []; this.nAcc = null;
   }
 
   onNeural(d) {
@@ -674,12 +723,10 @@ class SiqEngineProcessor extends AudioWorkletProcessor {
     const b = d.b;
     if (b) {
       const n = b.length;
-      let fill = (this.nW - this.nR) & RING_MASK;
-      if (fill + n >= RING - 1) { this.nR = (this.nR + n) & RING_MASK; }
       const ring = this.nRing;
-      let w = this.nW;
-      for (let i = 0; i < n; i++) { ring[w] = b[i]; w = (w + 1) & RING_MASK; }
-      this.nW = w;
+      let w = this.nWritten;
+      for (let i = 0; i < n; i++) { ring[w & RING_MASK] = b[i]; w++; }
+      this.nWritten = w;
       if (n === this.nHop && this.nPool.length < 16) this.nPool.push(b);
       return;
     }
@@ -719,9 +766,9 @@ class SiqEngineProcessor extends AudioWorkletProcessor {
     const hop = this.nHop;
     for (let i = 0; i < len; i++) {
       if (!this.nAcc) {
-        this.nAcc = this.nPool.pop() || null;
+        // Never skip samples (that would break index alignment): allocate if the pool ran dry
+        this.nAcc = this.nPool.pop() || new Float32Array(hop);
         this.nAccIdx = 0;
-        if (!this.nAcc) return; // worker stalled — spectral covers until buffers return
       }
       this.nAcc[this.nAccIdx++] = pre[i];
       if (this.nAccIdx === hop) {
@@ -730,101 +777,118 @@ class SiqEngineProcessor extends AudioWorkletProcessor {
         this.nPort.postMessage({ s: this.nSeq++, b: buf }, [buf.buffer]);
       }
     }
+    this.nSent += len;
   }
 
-  /** Mixes neural output over the spectral signal in "spec" and writes "wet". */
-  neuralMixInto(spec, wet, len) {
-    const ring = this.nRing;
-    let fill = (this.nW - this.nR) & RING_MASK;
+  /** Spectral delay that lines the spectral path up with the neural one (0 when neural is unused). */
+  neuralAlignTarget() {
+    if (!this.nPort || this.nDegraded || this.supp <= 0.001) return 0;
+    return NEURAL_ALGO_DELAY + this.nHop + this.nCushion - this.specLatency;
+  }
 
-    if (this.nState === PRIME) {
-      wet.set(spec);
-      if (fill >= this.nTarget + XFADE) {
-        this.nState = PLAY;
-        if (!this.nAnnouncedActive) { this.nAnnouncedActive = true; this.port.postMessage({ type: "neural-active" }); }
-      }
-      return;
-    }
+  /**
+   * Writes "wet": the spectral signal delayed by this.align, with the neural sample of the
+   * very same input index crossfaded over it whenever the worker has delivered it.
+   * blockStart = absolute input index (nSent) of this block's first input sample.
+   */
+  neuralMixInto(spec, wet, len, blockStart) {
+    // Latency changes are applied only while the gate is closed: skipping or repeating a few
+    // ms of silence is inaudible, doing it mid-word is what caused stutters.
+    const target = this.neuralAlignTarget();
+    if (target !== this.align && !this.gateOpen) this.align = target;
 
-    // Latency guard: never let the buffer grow into audible lag
-    if (fill > 4800 && this.nDrop === 0) this.nDrop = fill - this.nTarget;
-
-    const wantMix = this.nDegraded || this.supp <= 0.001 ? 0 : 1;
-    if (fill - XFADE < len) {
-      // Underrun: fade out using the reserved tail, spectral takes over, re-prime deeper
-      let r = this.nR;
-      const avail = Math.min(fill, XFADE);
-      const m0 = this.nMix;
-      for (let i = 0; i < len; i++) {
-        if (i < avail) {
-          const m = m0 * (1 - (i + 1) / avail);
-          wet[i] = spec[i] + (ring[r] - spec[i]) * m;
-          r = (r + 1) & RING_MASK;
-        } else {
-          wet[i] = spec[i];
-        }
-      }
-      this.nR = r;
-      this.nMix = 0;
-      this.nState = PRIME;
-      this.nUnderruns++; this.nRecentUnderruns++;
-      this.nTarget = Math.min(this.nTarget + 192, 2400);
-      this.nDrop = 0;
-      return;
-    }
-
-    this.nFillAvg += (fill - this.nFillAvg) * 0.02;
-    if (fill < this.nMinFill) this.nMinFill = fill;
-
-    let r = this.nR;
+    const D = this.align;
+    const useNeural = D > 0 && target === D;
+    const L = D + this.specLatency; // total input→wet latency (samples)
+    const ring = this.nRing, dly = this.dly;
+    const written = this.nWritten;
+    const oldest = written - RING + this.nHop;
+    let w = this.dlyW;
     let mix = this.nMix;
-    const step = this.nMixStep;
-    const D = this.nDrop > 0 && fill - XFADE - this.nDrop >= len ? this.nDrop : 0;
+    let starvedNow = false;
+
     for (let i = 0; i < len; i++) {
-      let n = ring[r];
-      if (D > 0 && i < XFADE) {
-        const a = (i + 1) / XFADE;
-        n = n * (1 - a) + ring[(r + D) & RING_MASK] * a;
-      } else if (D > 0) {
-        n = ring[(r + D) & RING_MASK];
+      dly[w] = spec[i];
+      const s = dly[(w - D) & DLY_MASK];
+      w = (w + 1) & DLY_MASK;
+
+      let out = s;
+      if (useNeural) {
+        // Neural sample for the same input index as "s"
+        const m = blockStart + i - L + NEURAL_ALGO_DELAY;
+        const have = m - NEURAL_ALGO_DELAY >= this.nResumeAt && m < written && m > oldest;
+        if (have) {
+          const safe = m + XFADE < written;
+          if (safe) { if (mix < 1) { mix += this.nMixUp; if (mix > 1) mix = 1; } }
+          else if (mix > 0) {
+            // Running out of neural audio: fade to spectral and count it as an underrun
+            if (mix > 0.5) starvedNow = true;
+            mix -= this.nMixDown; if (mix < 0) mix = 0;
+          }
+          const n = ring[m & RING_MASK];
+          out = s + (n - s) * mix;
+          const head = written - m;
+          if (head < this.nMinHead) this.nMinHead = head;
+        } else {
+          if (mix > 0.05) starvedNow = true;
+          mix = 0;
+        }
+      } else if (mix > 0) {
+        mix = 0;
       }
-      r = (r + 1) & RING_MASK;
-      if (mix < wantMix) { mix += step; if (mix > wantMix) mix = wantMix; }
-      else if (mix > wantMix) { mix -= step; if (mix < wantMix) mix = wantMix; }
-      wet[i] = spec[i] + (n - spec[i]) * mix;
+      wet[i] = out;
     }
-    if (D > 0) { r = (r + D) & RING_MASK; this.nDrop = 0; }
-    this.nR = r;
+    this.dlyW = w;
     this.nMix = mix;
 
-    // Adaptive jitter buffer: every ~1 s trim cushion that was never needed
+    if (mix > 0.5 && !this.nAnnouncedActive) {
+      this.nAnnouncedActive = true;
+      this.port.postMessage({ type: "neural-active" });
+    }
+    if (this.nCooldown > 0) this.nCooldown--;
+    if (starvedNow && !this.nStarved && this.nCooldown === 0) {
+      // Underrun: spectral (already aligned) covers; ask for a deeper cushion. One stall
+      // counts once — the cooldown stops its after-effects from being counted again.
+      this.nUnderruns++; this.nRecentUnderruns++;
+      this.nCushion = Math.min(this.nCushionMax, this.nCushion + 240);
+      this.nCooldown = 190; // ≈ 0.5 s
+    }
+    this.nStarved = starvedNow;
+
+    // Adaptive cushion: about every 1 s, shrink when the margin was never needed
     if (++this.nWinBlocks >= 375) {
-      // Keep a safety margin that grows with observed jitter (nTarget rises on underruns)
-      const need = len + XFADE;
-      const margin = 96 + (this.nTarget - this.nTargetMin);
-      const excess = this.nMinFill - need;
-      if (excess > margin + 96 && this.nDrop === 0) this.nDrop = excess - margin;
+      // Decaying score (~10 s memory): only persistent underruns give up on neural
+      this.nUnderrunScore = this.nUnderrunScore * 0.9 + this.nRecentUnderruns;
       if (this.nRecentUnderruns === 0) {
-        if (++this.nCleanWindows >= 6) { this.nTarget = Math.max(this.nTargetMin, this.nTarget - 64); this.nCleanWindows = 0; }
+        if (++this.nCleanWindows >= 6) {
+          if (this.nMinHead !== Infinity && this.nMinHead > XFADE + 360) {
+            this.nCushion = Math.max(this.nCushionMin, this.nCushion - 120);
+          }
+          this.nCleanWindows = 0;
+        }
       } else {
         this.nCleanWindows = 0;
-        if (this.nRecentUnderruns >= 4 && !this.nDegraded) this.degrade("underruns");
+        if (this.nUnderrunScore >= 5 && !this.nDegraded) this.degrade("underruns");
       }
       this.nRecentUnderruns = 0;
-      this.nMinFill = RING;
+      this.nMinHead = Infinity;
       this.nWinBlocks = 0;
     }
   }
 
   runPost(wet, dry, out, len) {
     const sup = this.supp;
-    const closedGain = sup <= 0.001 ? 1 : dbToLin(-(6 + 22 * sup));
+    // Gentle pause attenuation: the denoiser already removed the noise, so dipping another
+    // 20+ dB between words only made the residual "breathe". 78 % → about −10 dB.
+    const closedGain = sup <= 0.001 ? 1 : dbToLin(-(3 + 9 * sup));
     const cleanFloorDb = linToDb(this.cleanFloor);
     const openDb = this.autoGate ? clamp(cleanFloorDb + 9 + 4 * sup, -62, -30) : this.gateThresholdDb;
     const vad = this.spec ? this.spec.vad : 0;
-    // Detector works in the mean-square domain so it compares like-for-like with RMS floors
-    const openLin = dbToLin(vad > 0.6 ? openDb - 6 : openDb);
-    const closeLin = dbToLin(openDb - 4);
+    // Detector works in the mean-square domain so it compares like-for-like with RMS floors.
+    // Close threshold always sits 4 dB below the (VAD-lowered) open threshold.
+    const effOpenDb = vad > 0.6 ? openDb - 6 : openDb;
+    const openLin = dbToLin(effOpenDb);
+    const closeLin = dbToLin(effOpenDb - 4);
     const openSq = openLin * openLin;
     const closeSq = closeLin * closeLin;
     const laLen = this.laLen, laBuf = this.laBuf;
@@ -900,16 +964,14 @@ class SiqEngineProcessor extends AudioWorkletProcessor {
     let neuralState = "off";
     let latency = this.laLen;
     if (this.role === "full") {
-      latency += this.specLatency;
+      // Spectral output is delayed by "align" to stay in step with the neural path
+      latency += this.specLatency + this.align;
       if (this.supp <= 0.001) { engine = "off"; latency = this.laLen; }
       if (this.nPort) {
         if (this.nDegraded) neuralState = "degraded";
-        else if (this.nState === PLAY && this.nMix > 0.5) neuralState = "active";
+        else if (this.nMix > 0.5) neuralState = "active";
         else neuralState = this.nAnnouncedActive ? "priming" : "loading";
-        if (neuralState === "active") {
-          engine = "neural";
-          latency = this.laLen + this.nHop / 2 + this.nFillAvg + ${SIQ_NEURAL_ALGO_DELAY};
-        }
+        if (neuralState === "active") engine = "neural";
       }
     }
     this.port.postMessage({
@@ -947,6 +1009,31 @@ class SiqEngineProcessor extends AudioWorkletProcessor {
       return true;
     }
 
+    // Muted / push-to-talk released: LiveKit disables the track and we get exact zeros.
+    // Freeze every estimator (noise PSD, floors, gate, compressor) instead of letting them
+    // collapse to digital silence — otherwise noise leaks for 1–2 s after unmuting.
+    if (this.role === "full" && !this.bypassed) {
+      let peak = 0;
+      if (in0) for (let i = 0; i < len; i++) { const a = in0[i] < 0 ? -in0[i] : in0[i]; if (a > peak) peak = a; }
+      if (peak < 1e-7) {
+        this.muted = true;
+        out.fill(0);
+        for (let ch = 1; ch < output.length; ch++) output[ch].fill(0);
+        return true;
+      }
+      if (this.muted) {
+        // Back from mute: drop the few ms of pre-mute audio still held in delay lines,
+        // so a released word's tail is never replayed after unmuting.
+        this.muted = false;
+        this.dly.fill(0);
+        this.laBuf.fill(0);
+        if (this.spec) { this.spec.frame.fill(0); this.spec.ola.fill(0); }
+        if (this.gOut) this.gOut.fill(0);
+        this.nResumeAt = this.nSent;
+        this.nMix = 0;
+      }
+    }
+
     let wet, dry;
     if (this.role === "full") {
       const pre = this.sPre;
@@ -960,8 +1047,9 @@ class SiqEngineProcessor extends AudioWorkletProcessor {
         const spec = this.nPort ? this.sSpec : wet;
         this.runSpectral(pre, spec, len);
         if (this.nPort) {
+          const blockStart = this.nSent;
           this.neuralSend(pre, len);
-          this.neuralMixInto(spec, wet, len);
+          this.neuralMixInto(spec, wet, len, blockStart);
         }
       }
     } else {

@@ -15,18 +15,18 @@ export type SoundEffectName =
   | "copy";
 
 const SOUND_PATHS: Record<SoundEffectName, string> = {
-  join: "/sounds/join.mp3",
-  leave: "/sounds/leave.mp3",
-  "peer-join": "/sounds/peer-join.mp3",
-  "peer-leave": "/sounds/peer-leave.mp3",
-  mute: "/sounds/mute.mp3",
-  unmute: "/sounds/unmute.mp3",
-  deafen: "/sounds/deafen.mp3",
-  undeafen: "/sounds/undeafen.mp3",
-  "stream-start": "/sounds/stream-start.mp3",
-  "stream-stop": "/sounds/stream-stop.mp3",
-  notification: "/sounds/notification.mp3",
-  copy: "/sounds/copy.mp3",
+  join: "/sounds/join.wav",
+  leave: "/sounds/leave.wav",
+  "peer-join": "/sounds/peer-join.wav",
+  "peer-leave": "/sounds/peer-leave.wav",
+  mute: "/sounds/mute.wav",
+  unmute: "/sounds/unmute.wav",
+  deafen: "/sounds/deafen.wav",
+  undeafen: "/sounds/undeafen.wav",
+  "stream-start": "/sounds/stream-start.wav",
+  "stream-stop": "/sounds/stream-stop.wav",
+  notification: "/sounds/notification.wav",
+  copy: "/sounds/copy.wav",
 };
 
 const STORAGE_KEY = "siq_ui_sounds_v1";
@@ -168,7 +168,7 @@ function playRingtonePulse() {
 
     const ctx = ringtoneCtx;
     const now = ctx.currentTime;
-    const peak = Math.max(0.02, Math.min(0.28, prefs.volume * 0.34));
+    const peak = Math.max(0.02, Math.min(0.22, prefs.volume * 0.28));
 
     // Warm 3-note rising studio bell motif (D5 -> F#5 -> A5, soft double cadence)
     const notes: Array<{ freq: number; start: number; dur: number }> = [
@@ -188,12 +188,12 @@ function playRingtonePulse() {
       osc.type = "sine";
       osc.frequency.setValueAtTime(note.freq, now + note.start);
 
-      overtone.type = "triangle";
+      overtone.type = "sine";
       overtone.frequency.setValueAtTime(note.freq * 2, now + note.start);
-      overtoneGain.gain.setValueAtTime(0.12, now + note.start);
+      overtoneGain.gain.setValueAtTime(0.08, now + note.start);
 
       gain.gain.setValueAtTime(0.0001, now + note.start);
-      gain.gain.exponentialRampToValueAtTime(peak, now + note.start + 0.02);
+      gain.gain.exponentialRampToValueAtTime(peak, now + note.start + 0.025);
       gain.gain.exponentialRampToValueAtTime(0.0001, now + note.start + note.dur);
 
       osc.connect(gain);
@@ -248,7 +248,7 @@ export function playCallDeclinedSound(): void {
 
     const tones: Array<{ freq: number; start: number; dur: number }> = [
       { freq: 440, start: 0, dur: 0.16 },
-      { freq: 311.13, start: 0.16, dur: 0.28 },
+      { freq: 329.63, start: 0.16, dur: 0.32 },
     ];
 
     for (const tone of tones) {
