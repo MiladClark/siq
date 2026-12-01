@@ -13,6 +13,9 @@ export function isLiveKitConfigured(): boolean {
 }
 
 export function getLiveKitHttpUrl(): string {
+  // Self-hosted: server-to-server API calls can use the internal address (e.g. http://livekit:7880).
+  const internalUrl = process.env.LIVEKIT_HTTP_URL?.trim();
+  if (internalUrl) return internalUrl;
   const wsUrl = process.env.NEXT_PUBLIC_LIVEKIT_URL?.trim() ?? "";
   if (wsUrl.startsWith("wss://")) return `https://${wsUrl.slice(6)}`;
   if (wsUrl.startsWith("ws://")) return `http://${wsUrl.slice(5)}`;

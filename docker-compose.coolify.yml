@@ -1,0 +1,112 @@
+# Coolify deployment: web app + PostgreSQL + self-hosted LiveKit.
+#
+# Set these in Coolify (Environment Variables):
+#   POSTGRES_PASSWORD, AUTH_SECRET, LIVEKIT_API_KEY, LIVEKIT_API_SECRET  (runtime secrets)
+#   NEXT_PUBLIC_LIVEKIT_URL=wss://livekit.<domain>   (build + runtime)
+#   LIVEKIT_NODE_IP=<server public IPv4>            (advertised to WebRTC clients)
+# Mirrors for a host that cannot reach Docker Hub or npm, e.g.
+#   NODE_IMAGE=docker-mirror.liara.ir/library/node:22-alpine
+#   NPM_REGISTRY=https://registry.npmmirror.com
+#   POSTGRES_IMAGE=docker-mirror.liara.ir/library/postgres:17-alpine
+#   LIVEKIT_IMAGE=docker-mirror.liara.ir/livekit/livekit-server:v1.13.11
+#
+# Domains (Coolify): app -> https://<domain>, livekit -> https://livekit.<domain>:7880
+# Open on the server firewall: 7881/tcp and 7882/udp (WebRTC media).
+services:
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: runner
+      args:
+        NODE_IMAGE: ${NODE_IMAGE:-node:22-alpine}
+        NPM_REGISTRY: ${NPM_REGISTRY:-https://registry.npmjs.org}
+        NEXT_PUBLIC_LIVEKIT_URL: ${NEXT_PUBLIC_LIVEKIT_URL:-}
+    restart: unless-stopped
+    expose:
+      - "3100"
+    environment:
+      DATABASE_URL: postgresql://siq:${POSTGRES_PASSWORD:-}@postgres:5432/siq
+      AUTH_SECRET: ${AUTH_SECRET:-}
+      NEXT_PUBLIC_LIVEKIT_URL: ${NEXT_PUBLIC_LIVEKIT_URL:-}
+      LIVEKIT_HTTP_URL: http://livekit:7880
+      LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:-}
+      LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:-}
+      LOCAL_STORAGE: "true"
+    volumes:
+      - uploads:/app/.local-uploads
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "node -e \"fetch('http://127.0.0.1:3100/login').then(r=>process.exit(r.status<500?0:1)).catch(()=>process.exit(1))\"",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    stop_grace_period: 30s
+
+  migrate:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: migrate
+      args:
+        NODE_IMAGE: ${NODE_IMAGE:-node:22-alpine}
+        NPM_REGISTRY: ${NPM_REGISTRY:-https://registry.npmjs.org}
+    restart: "no"
+    exclude_from_hc: true
+    environment:
+      DATABASE_URL: postgresql://siq:${POSTGRES_PASSWORD:-}@postgres:5432/siq
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  postgres:
+    image: ${POSTGRES_IMAGE:-postgres:17-alpine}
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: siq
+      POSTGRES_USER: siq
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U siq -d siq"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 20s
+    stop_grace_period: 60s
+
+  livekit:
+    image: ${LIVEKIT_IMAGE:-livekit/livekit-server:v1.13.11}
+    restart: unless-stopped
+    expose:
+      - "7880"
+    ports:
+      - "7881:7881"
+      - "7882:7882/udp"
+    environment:
+      LIVEKIT_KEYS: "${LIVEKIT_API_KEY:-}: ${LIVEKIT_API_SECRET:-}"
+      LIVEKIT_CONFIG: |
+        port: 7880
+        bind_addresses:
+          - 0.0.0.0
+        rtc:
+          tcp_port: 7881
+          udp_port: 7882
+          use_external_ip: false
+          node_ip: ${LIVEKIT_NODE_IP:-}
+        logging:
+          level: info
+
+volumes:
+  postgres-data:
+  uploads:
