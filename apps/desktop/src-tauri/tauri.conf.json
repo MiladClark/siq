@@ -1,7 +1,7 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "siq",
-  "version": "0.7.0",
+  "version": "0.7.1",
   "identifier": "app.siq.desktop",
   "build": {
     "beforeDevCommand": "pnpm run ui",
@@ -21,10 +21,10 @@
         "center": true,
         "resizable": true,
         "decorations": false,
-        "shadow": false,
-        "transparent": true,
+        "shadow": true,
+        "transparent": false,
         "useHttpsScheme": true,
-        "backgroundColor": "#00000000",
+        "backgroundColor": "#090c0d",
         "additionalBrowserArgs": "--autoplay-policy=no-user-gesture-required"
       }
     ],
