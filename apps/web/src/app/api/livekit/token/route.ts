@@ -3,11 +3,7 @@ import { NextResponse } from "next/server";
 import { getDb, isDatabaseConfigured } from "@/db";
 import { channels, dmConversations, users } from "@/db/schema";
 import { getCurrentUser } from "@/lib/auth";
-import {
-  createLiveKitRoomToken,
-  isLiveKitConfigured,
-  type LiveKitTokenMode,
-} from "@/lib/livekit";
+import { createLiveKitRoomToken, isLiveKitConfigured } from "@/lib/livekit";
 import { canUserAccessChannel } from "@siq/shared/lib/permissions";
 import { getServerMemberPermissions } from "@/lib/server-auth";
 
@@ -35,10 +31,7 @@ export async function POST(request: Request) {
     const body = (await request.json()) as {
       channelId?: string;
       dmConversationId?: string;
-      mode?: LiveKitTokenMode;
     };
-    const tokenMode: LiveKitTokenMode =
-      body.mode === "screen_companion" ? "screen_companion" : "participant";
 
     const db = getDb();
 
@@ -71,7 +64,6 @@ export async function POST(request: Request) {
         avatarUrl: user.avatarUrl,
         bannerUrl: user.bannerUrl,
         role: user.role,
-        mode: tokenMode,
       });
 
       return NextResponse.json({
@@ -117,13 +109,6 @@ export async function POST(request: Request) {
         );
       }
 
-      if (tokenMode === "screen_companion" && !permissions.administrator && !permissions.streamScreen) {
-        return NextResponse.json(
-          { error: "Your role does not have permission to share your screen." },
-          { status: 403 }
-        );
-      }
-
       const canAccess = canUserAccessChannel({
         channel: {
           isPrivate: Boolean(channel.isPrivate),
@@ -150,7 +135,6 @@ export async function POST(request: Request) {
       avatarUrl: user.avatarUrl,
       bannerUrl: user.bannerUrl,
       role: user.role,
-      mode: tokenMode,
     });
 
     return NextResponse.json({

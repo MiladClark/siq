@@ -5,7 +5,6 @@ import { channels } from "@/db/schema";
 import { getCurrentUser } from "@/lib/auth";
 import { getRoomServiceClient, isLiveKitConfigured } from "@/lib/livekit";
 import { getServerMemberPermissions } from "@/lib/server-auth";
-import { makeScreenCompanionIdentity } from "@siq/shared/lib/screen-identity";
 
 export async function POST(request: Request) {
   const user = await getCurrentUser();
@@ -61,12 +60,7 @@ export async function POST(request: Request) {
     const client = getRoomServiceClient();
 
     if (body.action === "kick") {
-      await Promise.all([
-        client.removeParticipant(body.roomName, body.targetIdentity),
-        client
-          .removeParticipant(body.roomName, makeScreenCompanionIdentity(body.targetIdentity))
-          .catch(() => undefined),
-      ]);
+      await client.removeParticipant(body.roomName, body.targetIdentity);
       return NextResponse.json({ ok: true, action: "kick" });
     }
 
