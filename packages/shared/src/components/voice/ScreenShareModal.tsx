@@ -1,8 +1,10 @@
 "use client";
 
 import {
+  AppWindow,
   Camera,
   ChevronDown,
+  Cpu,
   Gamepad2,
   Monitor,
   MonitorOff,
@@ -17,15 +19,20 @@ import {
   X,
 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useVoice } from "@siq/shared/components/voice/VoiceProvider";
 import { useDialogEscape } from "@siq/shared/lib/use-dialog-escape";
 import type {
+  ScreenAudioModeOption,
   ScreenCodecOption,
   ScreenFpsOption,
   ScreenResolutionOption,
   ScreenShareConfig,
 } from "@siq/shared/lib/preferences";
+import type {
+  NativeCaptureSource,
+  NativeCaptureSourcesSnapshot,
+} from "@siq/shared/lib/voice-controls";
 
 interface ScreenShareModalProps {
   open: boolean;
@@ -53,7 +60,7 @@ const QUICK_PRESETS: Array<{
     label: "Gaming",
     sub: "1080p · 60fps · 6 Mbps",
     icon: "gaming",
-    config: { resolution: "1080p", fps: 60, mode: "motion", codec: "vp9", bitrateMbps: 6 },
+    config: { resolution: "1080p", fps: 60, mode: "motion", codec: "h264", bitrateMbps: 6 },
   },
   {
     id: "crisp",
@@ -65,9 +72,9 @@ const QUICK_PRESETS: Array<{
   {
     id: "ultra",
     label: "Source / 1440p",
-    sub: "1440p · 60fps · 9 Mbps",
+    sub: "1440p · 60fps · 10 Mbps",
     icon: "ultra",
-    config: { resolution: "1440p", fps: 60, mode: "motion", codec: "h264", bitrateMbps: 9 },
+    config: { resolution: "1440p", fps: 60, mode: "motion", codec: "h264", bitrateMbps: 10 },
   },
 ];
 
@@ -96,11 +103,28 @@ function PresetIcon({ kind, active }: { kind: "mobile" | "gaming" | "crisp" | "u
   }
 }
 
+function defaultAudioModeForSource(
+  source: NativeCaptureSource | null,
+  currentMode: ScreenAudioModeOption | undefined,
+  shareAudio: boolean,
+  supportsPerApp: boolean
+): ScreenAudioModeOption {
+  if (!shareAudio || currentMode === "none") return "none";
+  if (source?.kind === "window" && source.pid && supportsPerApp) {
+    return currentMode === "system_exclude_self" ? "system_exclude_self" : "app";
+  }
+  return "system_exclude_self";
+}
+
 export function ScreenShareModal({ open, onClose }: ScreenShareModalProps) {
   const {
     isScreenSharing,
     supportsScreenShare,
+    hasNativeScreenShare,
+    nativeScreenShareStatus,
     screenShareConfig,
+    listNativeCaptureSources,
+    startNativeScreenShare,
     startScreenShare,
     stopScreenShare,
     enableCameraWithFacing,
@@ -110,33 +134,142 @@ export function ScreenShareModal({ open, onClose }: ScreenShareModalProps) {
   const [busy, setBusy] = useState(false);
   const [showAdvanced, setShowAdvanced] = useState(false);
 
-  // Reset only when the sheet opens: re-running on config changes would clear "busy" while
-  // the OS source picker is still open and re-enable Go Live.
+  // Native desktop source picker state
+  const [sourceTab, setSourceTab] = useState<"windows" | "monitors">("windows");
+  const [sourcesSnapshot, setSourcesSnapshot] = useState<NativeCaptureSourcesSnapshot | null>(null);
+  const [loadingSources, setLoadingSources] = useState(false);
+  const [selectedSourceId, setSelectedSourceId] = useState<string | null>(null);
+
+  const loadSources = useCallback(async () => {
+    if (!hasNativeScreenShare) return;
+    setLoadingSources(true);
+    const snap = await listNativeCaptureSources();
+    setLoadingSources(false);
+    if (!snap) return;
+    setSourcesSnapshot(snap);
+
+    setSelectedSourceId((prev) => {
+      const all = [...snap.windows, ...snap.monitors];
+      // Preserve active live source first, or previously selected source if still open
+      if (nativeScreenShareStatus.active && nativeScreenShareStatus.sourceHandle) {
+        const activeMatch = all.find(
+          (item) =>
+            item.kind === nativeScreenShareStatus.sourceKind &&
+            item.handle === nativeScreenShareStatus.sourceHandle
+        );
+        if (activeMatch) {
+          setSourceTab(activeMatch.kind === "monitor" ? "monitors" : "windows");
+          return activeMatch.id;
+        }
+      }
+      if (prev && all.some((item) => item.id === prev)) {
+        return prev;
+      }
+      if (snap.windows.length > 0) {
+        setSourceTab("windows");
+        return snap.windows[0].id;
+      }
+      if (snap.monitors.length > 0) {
+        setSourceTab("monitors");
+        return snap.monitors[0].id;
+      }
+      return null;
+    });
+  }, [
+    hasNativeScreenShare,
+    listNativeCaptureSources,
+    nativeScreenShareStatus.active,
+    nativeScreenShareStatus.sourceHandle,
+    nativeScreenShareStatus.sourceKind,
+  ]);
+
+  // Reset only when the sheet opens
   useEffect(() => {
     if (open) {
-      setDraft(screenShareConfig);
+      setDraft({
+        ...screenShareConfig,
+        audioMode: screenShareConfig.audioMode ?? (screenShareConfig.shareAudio ? "app" : "none"),
+        captureCursor: screenShareConfig.captureCursor ?? true,
+        hideBorder: screenShareConfig.hideBorder ?? true,
+      });
       setBusy(false);
-      // Keep bottom sheet compact by default on phones, expanded on desktop
-      setShowAdvanced(typeof window !== "undefined" ? window.innerWidth >= 640 : true);
+      setShowAdvanced(
+        hasNativeScreenShare
+          ? false
+          : typeof window !== "undefined"
+            ? window.innerWidth >= 640
+            : true
+      );
+      if (hasNativeScreenShare) {
+        void loadSources();
+      }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open]);
+  }, [open, hasNativeScreenShare]);
 
   useDialogEscape(open, onClose);
 
-  // The voice engine can't re-encode a live share in place: any quality change
-  // republishes the stream, which means picking the window again. Say so up front.
+  const selectedSource: NativeCaptureSource | null = useMemo(() => {
+    if (!sourcesSnapshot || !selectedSourceId) return null;
+    return (
+      sourcesSnapshot.windows.find((w) => w.id === selectedSourceId) ??
+      sourcesSnapshot.monitors.find((m) => m.id === selectedSourceId) ??
+      null
+    );
+  }, [selectedSourceId, sourcesSnapshot]);
+
+  const supportsPerAppAudio = Boolean(sourcesSnapshot?.supportsPerAppAudio);
+  const supportsBorderlessCapture = Boolean(sourcesSnapshot?.supportsBorderlessCapture);
+  const canUseAppAudio = Boolean(
+    selectedSource?.kind === "window" && selectedSource.pid && supportsPerAppAudio
+  );
+
+  const effectiveAudioMode: ScreenAudioModeOption = defaultAudioModeForSource(
+    selectedSource,
+    draft.audioMode,
+    draft.shareAudio,
+    supportsPerAppAudio
+  );
+
   const qualityChanged =
     draft.resolution !== screenShareConfig.resolution ||
     draft.fps !== screenShareConfig.fps ||
     draft.mode !== screenShareConfig.mode ||
     draft.codec !== screenShareConfig.codec ||
     draft.bitrateMbps !== screenShareConfig.bitrateMbps ||
-    draft.shareAudio !== screenShareConfig.shareAudio;
+    draft.shareAudio !== screenShareConfig.shareAudio ||
+    (hasNativeScreenShare &&
+      (effectiveAudioMode !== (screenShareConfig.audioMode ?? "app") ||
+        (draft.captureCursor ?? true) !== (screenShareConfig.captureCursor ?? true) ||
+        (draft.hideBorder ?? true) !== (screenShareConfig.hideBorder ?? true)));
+
+  const nativeSourceChanged = Boolean(
+    hasNativeScreenShare &&
+      nativeScreenShareStatus.active &&
+      selectedSource &&
+      (selectedSource.handle !== nativeScreenShareStatus.sourceHandle ||
+        selectedSource.kind !== nativeScreenShareStatus.sourceKind)
+  );
 
   async function handleStartOrSwitch() {
     setBusy(true);
-    const ok = await startScreenShare(draft);
+    let ok = false;
+    if (hasNativeScreenShare) {
+      if (!selectedSource) {
+        setBusy(false);
+        return;
+      }
+      ok = await startNativeScreenShare({
+        source: selectedSource,
+        config: {
+          ...draft,
+          shareAudio: effectiveAudioMode !== "none",
+          audioMode: effectiveAudioMode,
+        },
+      });
+    } else {
+      ok = await startScreenShare(draft);
+    }
     setBusy(false);
     if (ok) {
       onClose();
@@ -159,6 +292,33 @@ export function ScreenShareModal({ open, onClose }: ScreenShareModalProps) {
     }
   }
 
+  function handleSelectSource(source: NativeCaptureSource) {
+    setSelectedSourceId(source.id);
+    setDraft((prev) => {
+      if (!prev.shareAudio || prev.audioMode === "none") return prev;
+      if (source.kind === "window" && source.pid && supportsPerAppAudio) {
+        return { ...prev, audioMode: "app" };
+      }
+      if (source.kind === "monitor" && prev.audioMode === "app") {
+        return { ...prev, audioMode: "system_exclude_self" };
+      }
+      return prev;
+    });
+  }
+
+  function setAudioMode(mode: ScreenAudioModeOption) {
+    setDraft((prev) => ({
+      ...prev,
+      shareAudio: mode !== "none",
+      audioMode: mode,
+    }));
+  }
+
+  const activeSourcesList =
+    sourceTab === "windows"
+      ? (sourcesSnapshot?.windows ?? [])
+      : (sourcesSnapshot?.monitors ?? []);
+
   return (
     <AnimatePresence>
       {open && (
@@ -179,7 +339,9 @@ export function ScreenShareModal({ open, onClose }: ScreenShareModalProps) {
             exit={{ opacity: 0, scale: 0.97, y: 16 }}
             transition={{ type: "spring", stiffness: 420, damping: 32 }}
             onClick={(e) => e.stopPropagation()}
-            className="siq-glass siq-edge-light relative flex max-h-[90dvh] w-full flex-col overflow-hidden rounded-t-3xl !border-x-0 !border-b-0 sm:max-w-xl sm:rounded-3xl sm:!border"
+            className={`siq-glass siq-edge-light relative flex max-h-[90dvh] w-full flex-col overflow-hidden rounded-t-3xl !border-x-0 !border-b-0 sm:rounded-3xl sm:!border ${
+              hasNativeScreenShare ? "sm:max-w-2xl" : "sm:max-w-xl"
+            }`}
           >
             {/* Mobile Sheet Grabber Handle */}
             <div className="flex justify-center pt-2.5 pb-1 sm:hidden" aria-hidden="true">
@@ -214,13 +376,19 @@ export function ScreenShareModal({ open, onClose }: ScreenShareModalProps) {
                   </AnimatePresence>
                 </div>
                 <div className="min-w-0">
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <h2
                       id="screenshare-modal-title"
                       className="truncate text-[15px] font-bold tracking-tight text-zinc-50"
                     >
                       {isScreenSharing ? "Stream Controls" : "Share Your Screen"}
                     </h2>
+                    {hasNativeScreenShare && (
+                      <span className="inline-flex items-center gap-1 rounded-md border border-emerald-500/25 bg-emerald-500/10 px-1.5 py-0.5 font-mono text-[10px] font-semibold tracking-wide text-emerald-300">
+                        <Cpu className="h-3 w-3" />
+                        NATIVE
+                      </span>
+                    )}
                     {isScreenSharing && (
                       <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold tracking-wide text-emerald-300 ring-1 ring-inset ring-emerald-500/35">
                         <span className="siq-live-dot" />
@@ -230,10 +398,14 @@ export function ScreenShareModal({ open, onClose }: ScreenShareModalProps) {
                   </div>
                   <p className="mt-0.5 truncate text-[11px] text-zinc-400">
                     {isScreenSharing
-                      ? `${screenShareConfig.resolution} · ${screenShareConfig.fps}fps · ${screenShareConfig.codec.toUpperCase()} · ${screenShareConfig.bitrateMbps} Mbps`
-                      : supportsScreenShare
-                        ? "Choose a quality preset and pick what to share"
-                        : "This browser doesn't support screen sharing"}
+                      ? hasNativeScreenShare && nativeScreenShareStatus.sourceLabel
+                        ? `${nativeScreenShareStatus.sourceLabel} · ${screenShareConfig.resolution} · ${screenShareConfig.fps}fps${nativeScreenShareStatus.audioLabel ? ` · ${nativeScreenShareStatus.audioLabel}` : ""}`
+                        : `${screenShareConfig.resolution} · ${screenShareConfig.fps}fps · ${screenShareConfig.codec.toUpperCase()} · ${screenShareConfig.bitrateMbps} Mbps`
+                      : hasNativeScreenShare
+                        ? "Direct Windows Graphics Capture + per-app WASAPI audio"
+                        : supportsScreenShare
+                          ? "Choose a quality preset and pick what to share"
+                          : "This browser doesn't support screen sharing"}
                   </p>
                 </div>
               </div>
@@ -300,12 +472,173 @@ export function ScreenShareModal({ open, onClose }: ScreenShareModalProps) {
                 </div>
               ) : (
                 <>
+                  {/* Native Desktop Source Picker (Applications + Screens with Live Thumbnails) */}
+                  {hasNativeScreenShare && (
+                    <div className="space-y-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className={`${SEGMENT_TRACK} grid-cols-2 min-w-[230px]`}>
+                          <button
+                            type="button"
+                            onClick={() => setSourceTab("windows")}
+                            className={`${SEGMENT_BUTTON} flex items-center justify-center gap-1.5 px-3 text-xs font-semibold ${
+                              sourceTab === "windows"
+                                ? "text-zinc-950"
+                                : "text-zinc-400 hover:text-zinc-100"
+                            }`}
+                          >
+                            {sourceTab === "windows" && (
+                              <motion.span
+                                layoutId="siq-native-source-tab"
+                                className={SEGMENT_PILL_ACCENT}
+                                transition={SEGMENT_SPRING}
+                              />
+                            )}
+                            <AppWindow className="relative h-3.5 w-3.5" />
+                            <span className="relative">
+                              Apps {sourcesSnapshot ? `(${sourcesSnapshot.windows.length})` : ""}
+                            </span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setSourceTab("monitors")}
+                            className={`${SEGMENT_BUTTON} flex items-center justify-center gap-1.5 px-3 text-xs font-semibold ${
+                              sourceTab === "monitors"
+                                ? "text-zinc-950"
+                                : "text-zinc-400 hover:text-zinc-100"
+                            }`}
+                          >
+                            {sourceTab === "monitors" && (
+                              <motion.span
+                                layoutId="siq-native-source-tab"
+                                className={SEGMENT_PILL_ACCENT}
+                                transition={SEGMENT_SPRING}
+                              />
+                            )}
+                            <Monitor className="relative h-3.5 w-3.5" />
+                            <span className="relative">
+                              Screens {sourcesSnapshot ? `(${sourcesSnapshot.monitors.length})` : ""}
+                            </span>
+                          </button>
+                        </div>
+
+                        <button
+                          type="button"
+                          disabled={loadingSources}
+                          onClick={() => void loadSources()}
+                          title="Refresh open windows and monitors"
+                          className="siq-press inline-flex h-8 items-center gap-1.5 rounded-xl border border-white/[0.08] bg-white/[0.03] px-3 text-[11px] font-semibold text-zinc-300 transition-colors hover:border-white/[0.16] hover:text-zinc-100 disabled:opacity-50"
+                        >
+                          <RefreshCw className={`h-3.5 w-3.5 ${loadingSources ? "animate-spin" : ""}`} />
+                          <span>Refresh</span>
+                        </button>
+                      </div>
+
+                      {loadingSources && !sourcesSnapshot ? (
+                        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+                          {[0, 1, 2].map((skeleton) => (
+                            <div
+                              key={skeleton}
+                              className="overflow-hidden rounded-2xl border border-white/[0.07] bg-white/[0.025] p-2"
+                            >
+                              <div className="aspect-video w-full animate-pulse rounded-xl bg-white/[0.05]" />
+                              <div className="mt-2 h-3 w-3/4 animate-pulse rounded bg-white/[0.06]" />
+                              <div className="mt-1 h-2.5 w-1/2 animate-pulse rounded bg-white/[0.04]" />
+                            </div>
+                          ))}
+                        </div>
+                      ) : activeSourcesList.length === 0 ? (
+                        <div className="flex flex-col items-center justify-center rounded-2xl border border-white/[0.07] bg-black/25 px-4 py-8 text-center">
+                          <AppWindow className="h-6 w-6 text-zinc-500" />
+                          <p className="mt-2 text-xs font-semibold text-zinc-200">
+                            {sourceTab === "windows"
+                              ? "No open application windows found"
+                              : "No displays detected"}
+                          </p>
+                          <p className="mt-1 text-[11px] text-zinc-500">
+                            Restore a minimized window or refresh the capture list.
+                          </p>
+                        </div>
+                      ) : (
+                        <div className="grid max-h-[264px] grid-cols-2 gap-2.5 overflow-y-auto pr-1 sm:grid-cols-3">
+                          {activeSourcesList.map((source) => {
+                            const selected = selectedSourceId === source.id;
+                            const isLiveHere =
+                              nativeScreenShareStatus.active &&
+                              nativeScreenShareStatus.sourceKind === source.kind &&
+                              nativeScreenShareStatus.sourceHandle === source.handle;
+                            return (
+                              <button
+                                key={source.id}
+                                type="button"
+                                onClick={() => handleSelectSource(source)}
+                                aria-pressed={selected}
+                                className={`group flex flex-col overflow-hidden rounded-2xl border p-1.5 text-left transition-[border-color,background-color,box-shadow] duration-150 ${
+                                  selected
+                                    ? "border-emerald-400/65 bg-emerald-500/[0.12] ring-2 ring-emerald-500/20 shadow-[0_12px_28px_-14px_rgb(var(--siq-accent-rgb)/0.85)]"
+                                    : "border-white/[0.08] bg-white/[0.025] hover:border-white/[0.18] hover:bg-white/[0.05]"
+                                }`}
+                              >
+                                <div className="relative aspect-video w-full overflow-hidden rounded-xl bg-[#07080b]">
+                                  {source.thumbnailDataUrl ? (
+                                    <img
+                                      src={source.thumbnailDataUrl}
+                                      alt={source.title}
+                                      draggable={false}
+                                      className="h-full w-full object-cover"
+                                    />
+                                  ) : (
+                                    <div className="flex h-full w-full flex-col items-center justify-center gap-1 bg-gradient-to-b from-white/[0.03] to-black/60 text-zinc-500">
+                                      {source.kind === "monitor" ? (
+                                        <Monitor className="h-5 w-5" />
+                                      ) : (
+                                        <AppWindow className="h-5 w-5" />
+                                      )}
+                                      <span className="max-w-[90%] truncate font-mono text-[9.5px] text-zinc-500">
+                                        {source.processName ?? `${source.width}×${source.height}`}
+                                      </span>
+                                    </div>
+                                  )}
+                                  {isLiveHere && (
+                                    <span className="absolute left-1.5 top-1.5 inline-flex items-center gap-1 rounded-md bg-emerald-500 px-1.5 py-0.5 text-[9px] font-extrabold tracking-wide text-zinc-950 shadow">
+                                      ON AIR
+                                    </span>
+                                  )}
+                                  {source.isPrimary && !isLiveHere && (
+                                    <span className="absolute left-1.5 top-1.5 rounded-md bg-black/75 px-1.5 py-0.5 text-[9px] font-semibold text-zinc-200 ring-1 ring-white/10">
+                                      Primary
+                                    </span>
+                                  )}
+                                  <span className="absolute right-1.5 bottom-1.5 rounded-md bg-black/75 px-1.5 py-0.5 font-mono text-[9.5px] tabular-nums text-zinc-200 ring-1 ring-white/10">
+                                    {source.refreshRateHz
+                                      ? `${source.refreshRateHz}Hz`
+                                      : `${source.width}×${source.height}`}
+                                  </span>
+                                </div>
+                                <div className="mt-1.5 px-1 pb-0.5">
+                                  <p
+                                    dir="auto"
+                                    className={`truncate text-[11.5px] font-semibold ${
+                                      selected ? "text-emerald-100" : "text-zinc-100"
+                                    }`}
+                                  >
+                                    {source.title}
+                                  </p>
+                                  <p className="truncate text-[10px] text-zinc-400">
+                                    {source.subtitle}
+                                  </p>
+                                </div>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
                   {/* Quick Presets */}
                   <div className="space-y-2.5">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="siq-section-label !px-0">
-                        Quality Preset
-                      </span>
+                      <span className="siq-section-label !px-0">Quality Preset</span>
                       <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/20 bg-emerald-500/[0.07] px-2.5 py-0.5 font-mono text-[11px] tabular-nums text-emerald-300 shadow-[0_0_18px_-8px_rgb(var(--siq-accent-rgb)/0.9)]">
                         <span>{draft.resolution === "source" ? "Native" : draft.resolution}</span>
                         <span className="text-zinc-600">·</span>
@@ -329,14 +662,14 @@ export function ScreenShareModal({ open, onClose }: ScreenShareModalProps) {
                             initial={{ opacity: 0, y: 10 }}
                             animate={{ opacity: 1, y: 0 }}
                             transition={{
-                              delay: 0.05 + index * 0.04,
+                              delay: 0.04 + index * 0.03,
                               type: "spring",
                               stiffness: 420,
                               damping: 30,
                             }}
                             onClick={() => setDraft((prev) => ({ ...prev, ...p.config }))}
                             aria-pressed={active}
-                            className={`flex flex-col justify-between gap-2.5 rounded-2xl border p-3 text-left transition-[scale,border-color,background-color,box-shadow,color] duration-200 active:scale-[0.97] ${
+                            className={`flex flex-col justify-between gap-2 rounded-2xl border p-3 text-left transition-[scale,border-color,background-color,box-shadow,color] duration-200 active:scale-[0.97] ${
                               active
                                 ? "border-emerald-500/55 bg-emerald-500/[0.12] text-emerald-100 ring-4 ring-emerald-500/10 shadow-[0_14px_30px_-16px_rgb(var(--siq-accent-rgb)/0.95)]"
                                 : "border-white/[0.08] bg-white/[0.03] text-zinc-300 hover:border-white/[0.15] hover:bg-white/[0.05]"
@@ -368,62 +701,144 @@ export function ScreenShareModal({ open, onClose }: ScreenShareModalProps) {
                     </div>
                   </div>
 
-                  {/* System Audio Switch */}
-                  <div
-                    className={`flex items-center justify-between gap-3 rounded-2xl border px-3.5 py-3 transition-[border-color,background-color] duration-300 ${
-                      draft.shareAudio
-                        ? "border-emerald-500/25 bg-emerald-500/[0.05]"
-                        : "border-white/[0.08] bg-white/[0.03]"
-                    }`}
-                  >
-                    <div className="flex min-w-0 items-center gap-3">
-                      <span
-                        className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl transition-colors duration-300 ${
-                          draft.shareAudio ? "bg-emerald-500/20" : "bg-white/[0.05]"
-                        }`}
-                      >
-                        {draft.shareAudio ? (
-                          <Volume2 className="h-4 w-4 shrink-0 text-emerald-400" />
-                        ) : (
-                          <VolumeX className="h-4 w-4 shrink-0 text-zinc-500" />
-                        )}
-                      </span>
-                      <div className="min-w-0">
-                        <p className="text-xs font-bold text-zinc-100">Share Audio</p>
-                        <p className="truncate text-[11px] text-zinc-500">
-                          Include tab or device audio when supported
-                        </p>
+                  {/* Audio Routing: Native WASAPI Per-App/Echo-Free Selector vs Browser Toggle */}
+                  {hasNativeScreenShare ? (
+                    <div className="space-y-2 rounded-2xl border border-white/[0.08] bg-white/[0.03] p-3.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          {effectiveAudioMode === "none" ? (
+                            <VolumeX className="h-4 w-4 text-zinc-500" />
+                          ) : (
+                            <Volume2 className="h-4 w-4 text-emerald-400" />
+                          )}
+                          <span className="text-xs font-bold text-zinc-100">Stream Audio</span>
+                        </div>
+                        <span className="text-[10.5px] text-zinc-400">
+                          {effectiveAudioMode === "app"
+                            ? `Only ${selectedSource?.processName ?? "selected app"}`
+                            : effectiveAudioMode === "system_exclude_self"
+                              ? "Desktop audio (SIQ voice excluded)"
+                              : "Audio muted"}
+                        </span>
+                      </div>
+
+                      <div className={`${SEGMENT_TRACK} grid-cols-3`}>
+                        <button
+                          type="button"
+                          disabled={!canUseAppAudio}
+                          onClick={() => setAudioMode("app")}
+                          className={`${SEGMENT_BUTTON} text-[11px] font-semibold disabled:cursor-not-allowed disabled:opacity-35 ${
+                            effectiveAudioMode === "app"
+                              ? "text-zinc-950"
+                              : "text-zinc-300 hover:text-zinc-100"
+                          }`}
+                        >
+                          {effectiveAudioMode === "app" && (
+                            <motion.span
+                              layoutId="siq-native-audio-mode"
+                              className={SEGMENT_PILL_ACCENT}
+                              transition={SEGMENT_SPRING}
+                            />
+                          )}
+                          <span className="relative">App Only</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setAudioMode("system_exclude_self")}
+                          className={`${SEGMENT_BUTTON} text-[11px] font-semibold ${
+                            effectiveAudioMode === "system_exclude_self"
+                              ? "text-zinc-950"
+                              : "text-zinc-300 hover:text-zinc-100"
+                          }`}
+                        >
+                          {effectiveAudioMode === "system_exclude_self" && (
+                            <motion.span
+                              layoutId="siq-native-audio-mode"
+                              className={SEGMENT_PILL_ACCENT}
+                              transition={SEGMENT_SPRING}
+                            />
+                          )}
+                          <span className="relative">Desktop (No Echo)</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setAudioMode("none")}
+                          className={`${SEGMENT_BUTTON} text-[11px] font-semibold ${
+                            effectiveAudioMode === "none"
+                              ? "text-zinc-100"
+                              : "text-zinc-400 hover:text-zinc-200"
+                          }`}
+                        >
+                          {effectiveAudioMode === "none" && (
+                            <motion.span
+                              layoutId="siq-native-audio-mode"
+                              className={SEGMENT_PILL_NEUTRAL}
+                              transition={SEGMENT_SPRING}
+                            />
+                          )}
+                          <span className="relative">Mute</span>
+                        </button>
                       </div>
                     </div>
-                    <button
-                      type="button"
-                      role="switch"
-                      aria-checked={draft.shareAudio}
-                      aria-label="Share audio"
-                      onClick={() =>
-                        setDraft((d) => ({ ...d, shareAudio: !d.shareAudio }))
-                      }
-                      className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-[background-color,border-color,box-shadow] duration-300 ${
+                  ) : (
+                    <div
+                      className={`flex items-center justify-between gap-3 rounded-2xl border px-3.5 py-3 transition-[border-color,background-color] duration-300 ${
                         draft.shareAudio
-                          ? "border-emerald-400/50 bg-emerald-500 shadow-[0_0_18px_-4px_rgb(var(--siq-accent-rgb)/0.85)]"
-                          : "border-white/[0.1] bg-white/[0.08]"
+                          ? "border-emerald-500/25 bg-emerald-500/[0.05]"
+                          : "border-white/[0.08] bg-white/[0.03]"
                       }`}
                     >
-                      <span
-                        className={`inline-block h-4 w-4 rounded-full bg-white shadow-[0_2px_6px_rgb(0_0_0/0.45)] transition-transform duration-300 ease-[cubic-bezier(0.34,1.56,0.64,1)] ${
-                          draft.shareAudio ? "translate-x-5" : "translate-x-1"
+                      <div className="flex min-w-0 items-center gap-3">
+                        <span
+                          className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl transition-colors duration-300 ${
+                            draft.shareAudio ? "bg-emerald-500/20" : "bg-white/[0.05]"
+                          }`}
+                        >
+                          {draft.shareAudio ? (
+                            <Volume2 className="h-4 w-4 shrink-0 text-emerald-400" />
+                          ) : (
+                            <VolumeX className="h-4 w-4 shrink-0 text-zinc-500" />
+                          )}
+                        </span>
+                        <div className="min-w-0">
+                          <p className="text-xs font-bold text-zinc-100">Share Audio</p>
+                          <p className="truncate text-[11px] text-zinc-500">
+                            Include tab or device audio when supported
+                          </p>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={draft.shareAudio}
+                        aria-label="Share audio"
+                        onClick={() =>
+                          setDraft((d) => ({ ...d, shareAudio: !d.shareAudio }))
+                        }
+                        className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-[background-color,border-color,box-shadow] duration-300 ${
+                          draft.shareAudio
+                            ? "border-emerald-400/50 bg-emerald-500 shadow-[0_0_18px_-4px_rgb(var(--siq-accent-rgb)/0.85)]"
+                            : "border-white/[0.1] bg-white/[0.08]"
                         }`}
-                      />
-                    </button>
-                  </div>
+                      >
+                        <span
+                          className={`inline-block h-4 w-4 rounded-full bg-white shadow-[0_2px_6px_rgb(0_0_0/0.45)] transition-transform duration-300 ease-[cubic-bezier(0.34,1.56,0.64,1)] ${
+                            draft.shareAudio ? "translate-x-5" : "translate-x-1"
+                          }`}
+                        />
+                      </button>
+                    </div>
+                  )}
 
-                  {/* Collapsible Advanced Controls on Mobile (Always visible on Desktop) */}
+                  {/* Collapsible Advanced Controls */}
                   <div className="space-y-3">
                     <button
                       type="button"
                       aria-expanded={showAdvanced}
                       onClick={() => setShowAdvanced((v) => !v)}
-                      className="siq-press flex w-full items-center justify-between rounded-2xl border border-white/[0.07] bg-white/[0.03] px-3.5 py-2.5 text-xs font-semibold text-zinc-300 hover:border-white/[0.14] hover:text-zinc-100 sm:hidden"
+                      className={`siq-press flex w-full items-center justify-between rounded-2xl border border-white/[0.07] bg-white/[0.03] px-3.5 py-2.5 text-xs font-semibold text-zinc-300 hover:border-white/[0.14] hover:text-zinc-100 ${
+                        hasNativeScreenShare ? "" : "sm:hidden"
+                      }`}
                     >
                       <span className="inline-flex items-center gap-2">
                         <SlidersHorizontal className="h-3.5 w-3.5 text-emerald-400" />
@@ -450,9 +865,7 @@ export function ScreenShareModal({ open, onClose }: ScreenShareModalProps) {
                             {/* Resolution & FPS */}
                             <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
                               <div className="space-y-1.5">
-                                <span className={FIELD_LABEL}>
-                                  Resolution
-                                </span>
+                                <span className={FIELD_LABEL}>Resolution</span>
                                 <div className={`${SEGMENT_TRACK} grid-cols-4`}>
                                   {(["720p", "1080p", "1440p", "source"] as ScreenResolutionOption[]).map(
                                     (res) => (
@@ -483,9 +896,7 @@ export function ScreenShareModal({ open, onClose }: ScreenShareModalProps) {
                               </div>
 
                               <div className="space-y-1.5">
-                                <span className={FIELD_LABEL}>
-                                  Frame Rate
-                                </span>
+                                <span className={FIELD_LABEL}>Frame Rate</span>
                                 <div className={`${SEGMENT_TRACK} grid-cols-3`}>
                                   {([15, 30, 60] as ScreenFpsOption[]).map((fps) => (
                                     <button
@@ -515,9 +926,7 @@ export function ScreenShareModal({ open, onClose }: ScreenShareModalProps) {
                             {/* Priority Mode & Codec */}
                             <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
                               <div className="space-y-1.5">
-                                <span className={FIELD_LABEL}>
-                                  Content Priority
-                                </span>
+                                <span className={FIELD_LABEL}>Content Priority</span>
                                 <div className={`${SEGMENT_TRACK} grid-cols-2`}>
                                   <button
                                     type="button"
@@ -561,11 +970,9 @@ export function ScreenShareModal({ open, onClose }: ScreenShareModalProps) {
                               </div>
 
                               <div className="space-y-1.5">
-                                <span className={FIELD_LABEL}>
-                                  Video Codec
-                                </span>
+                                <span className={FIELD_LABEL}>Video Codec</span>
                                 <div className={`${SEGMENT_TRACK} grid-cols-3`}>
-                                  {(["vp9", "h264", "vp8"] as ScreenCodecOption[]).map((codec) => (
+                                  {(["h264", "vp9", "vp8"] as ScreenCodecOption[]).map((codec) => (
                                     <button
                                       key={codec}
                                       type="button"
@@ -601,7 +1008,7 @@ export function ScreenShareModal({ open, onClose }: ScreenShareModalProps) {
                               <input
                                 type="range"
                                 min={2}
-                                max={10}
+                                max={hasNativeScreenShare ? 12 : 10}
                                 step={1}
                                 value={draft.bitrateMbps}
                                 onChange={(e) =>
@@ -610,19 +1017,58 @@ export function ScreenShareModal({ open, onClose }: ScreenShareModalProps) {
                                 className="h-2 w-full cursor-pointer accent-emerald-400"
                               />
                             </div>
+
+                            {/* Native Capture Flags */}
+                            {hasNativeScreenShare && (
+                              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                                <label className="flex cursor-pointer items-center justify-between gap-2 rounded-xl border border-white/[0.07] bg-white/[0.025] px-3 py-2 text-xs text-zinc-300">
+                                  <span>Show mouse cursor</span>
+                                  <input
+                                    type="checkbox"
+                                    checked={draft.captureCursor ?? true}
+                                    onChange={(e) =>
+                                      setDraft((d) => ({ ...d, captureCursor: e.target.checked }))
+                                    }
+                                    className="size-4 accent-emerald-400"
+                                  />
+                                </label>
+                                {supportsBorderlessCapture && (
+                                  <label className="flex cursor-pointer items-center justify-between gap-2 rounded-xl border border-white/[0.07] bg-white/[0.025] px-3 py-2 text-xs text-zinc-300">
+                                    <span>Hide capture border</span>
+                                    <input
+                                      type="checkbox"
+                                      checked={draft.hideBorder ?? true}
+                                      onChange={(e) =>
+                                        setDraft((d) => ({ ...d, hideBorder: e.target.checked }))
+                                      }
+                                      className="size-4 accent-emerald-400"
+                                    />
+                                  </label>
+                                )}
+                              </div>
+                            )}
                           </div>
                         </motion.div>
                       )}
                     </AnimatePresence>
                   </div>
 
-                  {isScreenSharing && qualityChanged && (
+                  {isScreenSharing && !hasNativeScreenShare && qualityChanged && (
                     <p
                       role="status"
                       className="rounded-xl border border-amber-500/25 bg-amber-500/[0.07] px-3.5 py-2.5 text-[11.5px] leading-relaxed text-amber-200"
                     >
                       New quality settings restart your stream, so you&apos;ll pick the window or
                       screen to share again. Viewers see a short pause.
+                    </p>
+                  )}
+
+                  {isScreenSharing && hasNativeScreenShare && (qualityChanged || nativeSourceChanged) && (
+                    <p
+                      role="status"
+                      className="rounded-xl border border-emerald-500/25 bg-emerald-500/[0.07] px-3.5 py-2.5 text-[11.5px] leading-relaxed text-emerald-200"
+                    >
+                      Live native switch: your new source or quality applies directly without closing the stream.
                     </p>
                   )}
                 </>
@@ -654,15 +1100,23 @@ export function ScreenShareModal({ open, onClose }: ScreenShareModalProps) {
               {(supportsScreenShare || isScreenSharing) && (
                 <button
                   type="button"
-                  disabled={busy}
+                  disabled={busy || (hasNativeScreenShare && !selectedSource)}
                   onClick={() => void handleStartOrSwitch()}
-                  className="siq-cta inline-flex min-h-10 flex-1 items-center justify-center gap-2 !rounded-xl px-5 py-2 text-xs disabled:cursor-not-allowed disabled:opacity-50 sm:flex-none"
+                  className="siq-cta inline-flex min-h-10 flex-1 items-center justify-center gap-2 !rounded-xl px-5 py-2 text-xs whitespace-nowrap disabled:cursor-not-allowed disabled:opacity-50 sm:flex-none"
                 >
                   {isScreenSharing ? (
                     <>
-                      <RefreshCw className="h-4 w-4" />
+                      <RefreshCw className={`h-4 w-4 ${busy ? "animate-spin" : ""}`} />
                       <span>
-                        {busy ? "Switching..." : qualityChanged ? "Apply & Pick Source" : "Change Source"}
+                        {busy
+                          ? "Applying..."
+                          : hasNativeScreenShare
+                            ? nativeSourceChanged
+                              ? "Switch Source Live"
+                              : "Apply Live"
+                            : qualityChanged
+                              ? "Apply & Pick Source"
+                              : "Change Source"}
                       </span>
                     </>
                   ) : (

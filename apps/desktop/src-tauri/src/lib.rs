@@ -5,6 +5,7 @@ use tauri::{
   AppHandle, Emitter, Manager, WindowEvent,
 };
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
+mod screen_share;
 mod session;
 mod updater;
 
@@ -75,7 +76,9 @@ fn desktop_sync_voice_state(
 }
 
 #[tauri::command]
-fn desktop_quit(app: AppHandle) {
+async fn desktop_quit(app: AppHandle) {
+  let manager = app.state::<screen_share::NativeScreenShareManager>();
+  manager.shutdown().await;
   app.exit(0);
 }
 
@@ -85,6 +88,7 @@ pub fn run() {
   let deafen_shortcut = Shortcut::new(Some(Modifiers::CONTROL | Modifiers::SHIFT), Code::KeyD);
 
   tauri::Builder::default()
+    .manage(screen_share::NativeScreenShareManager::default())
     .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
       reveal_main_window(app);
     }))
@@ -145,7 +149,12 @@ pub fn run() {
             let _ = app.emit("siq://toggle-deafen", ());
           }
           "quit" => {
-            app.exit(0);
+            let app_handle = app.clone();
+            tauri::async_runtime::spawn(async move {
+              let manager = app_handle.state::<screen_share::NativeScreenShareManager>();
+              manager.shutdown().await;
+              app_handle.exit(0);
+            });
           }
           _ => {}
         })
@@ -178,6 +187,11 @@ pub fn run() {
     .invoke_handler(tauri::generate_handler![
       desktop_get_info,
       desktop_sync_voice_state,
+      screen_share::desktop_list_capture_sources,
+      screen_share::desktop_start_native_screen_share,
+      screen_share::desktop_update_native_screen_share,
+      screen_share::desktop_stop_native_screen_share,
+      screen_share::desktop_get_native_screen_share_status,
       session::desktop_load_session,
       session::desktop_save_session,
       updater::desktop_check_updates,

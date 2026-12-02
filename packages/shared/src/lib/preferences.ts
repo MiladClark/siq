@@ -43,6 +43,7 @@ export type ScreenResolutionOption = "720p" | "1080p" | "1440p" | "source";
 export type ScreenFpsOption = 15 | 30 | 60;
 export type ScreenModeOption = "motion" | "detail";
 export type ScreenCodecOption = "vp9" | "h264" | "vp8";
+export type ScreenAudioModeOption = "app" | "system_exclude_self" | "none";
 
 export interface ScreenShareConfig {
   resolution: ScreenResolutionOption;
@@ -51,6 +52,9 @@ export interface ScreenShareConfig {
   codec: ScreenCodecOption;
   bitrateMbps: number;
   shareAudio: boolean;
+  audioMode?: ScreenAudioModeOption;
+  captureCursor?: boolean;
+  hideBorder?: boolean;
 }
 
 export type MessageDensity = "comfortable" | "compact";
@@ -207,9 +211,12 @@ export const DEFAULT_SCREEN_SHARE_CONFIG: ScreenShareConfig = {
   resolution: "1080p",
   fps: 60,
   mode: "motion",
-  codec: "vp9",
+  codec: "h264",
   bitrateMbps: 6,
   shareAudio: true,
+  audioMode: "app",
+  captureCursor: true,
+  hideBorder: true,
 };
 
 export const DEFAULT_APP_THEME: AppThemeId = "violet";

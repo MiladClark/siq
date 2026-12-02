@@ -32,6 +32,13 @@ import { preconnect } from "react-dom";
 import { useSystemNotify } from "@siq/shared/components/ui/NotificationCenter";
 import { RemoteAudioPlayer } from "@siq/shared/components/voice/AudioRenderer";
 import { voiceControls } from "@/lib/voice-controls";
+import type {
+  NativeCaptureSource,
+  NativeCaptureSourcesSnapshot,
+  NativeScreenAudioMode,
+  NativeScreenShareStatus,
+} from "@siq/shared/lib/voice-controls";
+import { baseIdentityOf, isScreenCompanionIdentity } from "@siq/shared/lib/screen-identity";
 import {
   createNoiseProcessor,
   prewarmSiqNeural,
@@ -117,9 +124,16 @@ interface VoiceContextValue {
   isSwitchingCamera: boolean;
   canSwitchCamera: boolean;
   supportsScreenShare: boolean;
+  hasNativeScreenShare: boolean;
+  nativeScreenShareStatus: NativeScreenShareStatus;
   isScreenSharing: boolean;
   screenShareConfig: ScreenShareConfig;
   updateScreenShareConfig: (patch: Partial<ScreenShareConfig>) => void;
+  listNativeCaptureSources: () => Promise<NativeCaptureSourcesSnapshot | null>;
+  startNativeScreenShare: (params: {
+    source: NativeCaptureSource;
+    config?: Partial<ScreenShareConfig>;
+  }) => Promise<boolean>;
   startScreenShare: (override?: Partial<ScreenShareConfig>) => Promise<boolean>;
   stopScreenShare: () => Promise<void>;
   noiseMode: NoiseCancellationMode;
@@ -179,6 +193,21 @@ const EMPTY_NETWORK_STATS: VoiceNetworkStats = {
   joinTiming: null,
 };
 
+const IDLE_NATIVE_SCREEN_STATUS: NativeScreenShareStatus = {
+  active: false,
+  sourceKind: null,
+  sourceHandle: null,
+  sourceLabel: null,
+  width: 0,
+  height: 0,
+  fps: 0,
+  codec: null,
+  audioMode: "none",
+  audioActive: false,
+  audioLabel: null,
+  reason: null,
+};
+
 const VoiceContext = createContext<VoiceContextValue | null>(null);
 
 function parseParticipantMeta(p: Participant): {
@@ -211,18 +240,41 @@ function parseParticipantMeta(p: Participant): {
 function buildParticipantView(
   p: Participant,
   isLocal: boolean,
-  activeSpeakerIds: Set<string>
+  activeSpeakerIds: Set<string>,
+  companion: Participant | null = null,
+  nativeScreenActive = false
 ): VoiceParticipantView {
   const meta = parseParticipantMeta(p);
   const micPub = p.getTrackPublication(Track.Source.Microphone);
   const camPub = p.getTrackPublication(Track.Source.Camera);
-  const screenPub = p.getTrackPublication(Track.Source.ScreenShare);
-  const screenAudioPub = p.getTrackPublication(Track.Source.ScreenShareAudio);
+  const ownScreenPub = p.getTrackPublication(Track.Source.ScreenShare);
+  const ownScreenAudioPub = p.getTrackPublication(Track.Source.ScreenShareAudio);
+  const compScreenPub = companion?.getTrackPublication(Track.Source.ScreenShare);
+  const compScreenAudioPub = companion?.getTrackPublication(Track.Source.ScreenShareAudio);
+
+  const activeScreenPub =
+    compScreenPub && !compScreenPub.isMuted
+      ? compScreenPub
+      : ownScreenPub && !ownScreenPub.isMuted
+        ? ownScreenPub
+        : null;
+  const activeScreenAudioPub =
+    compScreenAudioPub && !compScreenAudioPub.isMuted
+      ? compScreenAudioPub
+      : ownScreenAudioPub && !ownScreenAudioPub.isMuted
+        ? ownScreenAudioPub
+        : null;
 
   const isMuted = !micPub || micPub.isMuted || !micPub.track;
   const isCameraOn = Boolean(camPub && !camPub.isMuted && camPub.track);
-  // For remote participants, screenPub exists as soon as they publish (even before on-demand subscribe)
-  const isScreenSharing = Boolean(screenPub && !screenPub.isMuted && (isLocal ? screenPub.track : true));
+  // For remote participants (and native screen companion), publication exists before on-demand subscribe
+  const isScreenSharing = isLocal
+    ? Boolean(
+        (ownScreenPub && !ownScreenPub.isMuted && ownScreenPub.track) ||
+          nativeScreenActive ||
+          (compScreenPub && !compScreenPub.isMuted)
+      )
+    : Boolean(activeScreenPub);
 
   return {
     identity: p.identity,
@@ -237,14 +289,14 @@ function buildParticipantView(
     isCameraOn,
     isScreenSharing,
     cameraTrack: isCameraOn ? (camPub?.track ?? null) : null,
-    screenTrack: isScreenSharing ? (screenPub?.track ?? null) : null,
+    screenTrack: isScreenSharing ? (activeScreenPub?.track ?? null) : null,
     micAudioTrack:
       !isLocal && micPub?.track?.kind === Track.Kind.Audio
         ? (micPub.track as RemoteAudioTrack)
         : null,
     screenAudioTrack:
-      !isLocal && screenAudioPub?.track?.kind === Track.Kind.Audio
-        ? (screenAudioPub.track as RemoteAudioTrack)
+      !isLocal && activeScreenAudioPub?.track?.kind === Track.Kind.Audio
+        ? (activeScreenAudioPub.track as RemoteAudioTrack)
         : null,
   };
 }
@@ -360,14 +412,26 @@ export function VoiceProvider({
   const switchingCameraRef = useRef(false);
   const [isTouchDevice, setIsTouchDevice] = useState(false);
   const [supportsScreenShare, setSupportsScreenShare] = useState(true);
+  const [hasNativeScreenShare, setHasNativeScreenShare] = useState(false);
+  const [nativeScreenShareStatus, setNativeScreenShareStatus] = useState<NativeScreenShareStatus>(
+    IDLE_NATIVE_SCREEN_STATUS
+  );
+  const nativeScreenShareStatusRef = useRef<NativeScreenShareStatus>(IDLE_NATIVE_SCREEN_STATUS);
+  nativeScreenShareStatusRef.current = nativeScreenShareStatus;
+  const activeChannelRef = useRef<ChannelItem | null>(null);
+  activeChannelRef.current = activeChannel;
+  const activeDmConversationIdRef = useRef<string | null>(null);
   const [isScreenSharing, setIsScreenSharing] = useState(false);
 
   useEffect(() => {
     setIsTouchDevice(
       typeof window !== "undefined" && window.matchMedia("(pointer: coarse)").matches
     );
+    const nativeAvailable = Boolean(voiceControls?.nativeScreenShare?.isAvailable());
+    setHasNativeScreenShare(nativeAvailable);
     setSupportsScreenShare(
-      typeof navigator !== "undefined" && Boolean(navigator.mediaDevices?.getDisplayMedia)
+      nativeAvailable ||
+        (typeof navigator !== "undefined" && Boolean(navigator.mediaDevices?.getDisplayMedia))
     );
   }, []);
 
@@ -435,22 +499,53 @@ export function VoiceProvider({
 
   /** On-demand screen share subscription: always subscribe to Mic & Camera,
    *  and only subscribe to remote ScreenShare video/audio in server voice channels
-   *  when the user explicitly watches (or hovers to preview) that stream. */
+   *  when the user explicitly watches (or hovers to preview) that stream.
+   *  Native desktop companion publishers (`userId::screen`) are matched under `userId`
+   *  and local user's own companion audio is NEVER subscribed to prevent self-echo. */
   const syncTrackSubscriptions = useCallback(
     (room: Room | null, watchIdentity: string | null, previewIdentity: string | null = null) => {
       if (!room || room.state !== ConnectionState.Connected) return;
       const isDmRoom = Boolean(room.name?.startsWith("dm-"));
+      const localIdentity = room.localParticipant.identity;
 
       room.remoteParticipants.forEach((rp: RemoteParticipant) => {
+        const ownerIdentity = baseIdentityOf(rp.identity);
+        const isOwnCompanion =
+          isScreenCompanionIdentity(rp.identity) && ownerIdentity === localIdentity;
+
         rp.trackPublications.forEach((pub) => {
           const remotePub = pub as RemoteTrackPublication;
           const isScreenVideo = remotePub.source === Track.Source.ScreenShare;
           const isScreenAudio = remotePub.source === Track.Source.ScreenShareAudio;
           const isScreen = isScreenVideo || isScreenAudio;
 
+          if (isOwnCompanion) {
+            if (isScreenAudio) {
+              if (remotePub.isSubscribed) remotePub.setSubscribed(false);
+              return;
+            }
+            if (isScreenVideo) {
+              const isWatching = watchIdentity === ownerIdentity || isDmRoom;
+              const isPreviewing = !isWatching && previewIdentity === ownerIdentity;
+              const shouldSubscribe = isWatching || isPreviewing;
+              if (remotePub.isSubscribed !== shouldSubscribe) {
+                remotePub.setSubscribed(shouldSubscribe);
+              }
+              if (shouldSubscribe && remotePub.isSubscribed) {
+                try {
+                  remotePub.setVideoQuality(isWatching ? VideoQuality.HIGH : VideoQuality.LOW);
+                } catch {
+                  // ignore if track isn't simulcast
+                }
+              }
+              return;
+            }
+            return;
+          }
+
           if (isScreen && !isDmRoom) {
-            const isWatching = watchIdentity === rp.identity;
-            const isPreviewing = !isWatching && isScreenVideo && previewIdentity === rp.identity;
+            const isWatching = watchIdentity === ownerIdentity;
+            const isPreviewing = !isWatching && isScreenVideo && previewIdentity === ownerIdentity;
             const shouldSubscribe = isWatching || isPreviewing;
 
             if (remotePub.isSubscribed !== shouldSubscribe) {
@@ -508,14 +603,27 @@ export function VoiceProvider({
 
     const speakers = activeSpeakerIdsRef.current;
     const liveMap = new Map<string, VoiceParticipantView>();
+    const companionMap = new Map<string, RemoteParticipant>();
 
+    room.remoteParticipants.forEach((rp: RemoteParticipant) => {
+      if (isScreenCompanionIdentity(rp.identity)) {
+        companionMap.set(baseIdentityOf(rp.identity), rp);
+      }
+    });
+
+    const localCompanion = companionMap.get(room.localParticipant.identity) ?? null;
+    const nativeActive = nativeScreenShareStatusRef.current.active;
     liveMap.set(
       room.localParticipant.identity,
-      buildParticipantView(room.localParticipant, true, speakers)
+      buildParticipantView(room.localParticipant, true, speakers, localCompanion, nativeActive)
     );
 
     room.remoteParticipants.forEach((rp: RemoteParticipant) => {
-      liveMap.set(rp.identity, buildParticipantView(rp, false, speakers));
+      if (isScreenCompanionIdentity(rp.identity)) return;
+      liveMap.set(
+        rp.identity,
+        buildParticipantView(rp, false, speakers, companionMap.get(rp.identity) ?? null)
+      );
     });
 
     // Preserve existing visual order so participant cards and sidebar rows never jump
@@ -541,9 +649,12 @@ export function VoiceProvider({
     });
 
     const local: LocalParticipant = room.localParticipant;
+    const localCompPub = localCompanion?.getTrackPublication(Track.Source.ScreenShare);
     setIsMuted(!local.isMicrophoneEnabled);
     setIsCameraOn(local.isCameraEnabled);
-    setIsScreenSharing(local.isScreenShareEnabled);
+    setIsScreenSharing(
+      local.isScreenShareEnabled || nativeActive || Boolean(localCompPub && !localCompPub.isMuted)
+    );
   }, []);
 
   const refreshDevices = useCallback(async () => {
@@ -1139,7 +1250,9 @@ export function VoiceProvider({
 
       const activeParticipants: Participant[] = [
         room.localParticipant,
-        ...Array.from(room.remoteParticipants.values()),
+        ...Array.from(room.remoteParticipants.values()).filter(
+          (rp) => !isScreenCompanionIdentity(rp.identity)
+        ),
       ];
       const presentIds = new Set<string>();
 
@@ -1301,7 +1414,17 @@ export function VoiceProvider({
     };
   }, [activeChannel?.id, connectionState]);
 
+  const stopNativeScreenShareIfActive = useCallback(async () => {
+    const bridge = voiceControls?.nativeScreenShare;
+    if (!bridge || !bridge.isAvailable()) return;
+    if (!nativeScreenShareStatusRef.current.active) return;
+    nativeScreenShareStatusRef.current = IDLE_NATIVE_SCREEN_STATUS;
+    setNativeScreenShareStatus(IDLE_NATIVE_SCREEN_STATUS);
+    await bridge.stop().catch(() => {});
+  }, []);
+
   const disconnectCurrentRoom = useCallback(() => {
+    void stopNativeScreenShareIfActive();
     const room = roomRef.current;
     if (!room) return roomDisconnectRef.current;
     roomRef.current = null;
@@ -1311,7 +1434,7 @@ export function VoiceProvider({
     });
     roomDisconnectRef.current = closing;
     return closing;
-  }, []);
+  }, [stopNativeScreenShareIfActive]);
 
   const leaveVoiceChannel = useCallback(
     async (options?: { silent?: boolean }) => {
@@ -1319,8 +1442,10 @@ export function VoiceProvider({
       joinRequestRef.current?.controller.abort();
       joinRequestRef.current = null;
       switchingRef.current = false;
+      activeDmConversationIdRef.current = null;
       const hadRoom = Boolean(roomRef.current);
       const disconnect = disconnectCurrentRoom();
+      await stopNativeScreenShareIfActive();
       setActiveChannel(null);
       setConnectionState(ConnectionState.Disconnected);
       setParticipants([]);
@@ -1336,7 +1461,7 @@ export function VoiceProvider({
       onOccupancyChanged?.();
       setTimeout(() => onOccupancyChanged?.(), 500);
     },
-    [disconnectCurrentRoom, onOccupancyChanged]
+    [disconnectCurrentRoom, onOccupancyChanged, stopNativeScreenShareIfActive]
   );
 
   leaveVoiceChannelRef.current = leaveVoiceChannel;
@@ -1415,6 +1540,7 @@ export function VoiceProvider({
       }
 
       switchingRef.current = true;
+      activeDmConversationIdRef.current = options?.dmConversationId ?? null;
       setActiveChannel(channel);
       setConnectionState(ConnectionState.Connecting);
       setParticipants(optimisticList);
@@ -1509,9 +1635,11 @@ export function VoiceProvider({
               syncParticipants();
             }
           })
-          .on(RoomEvent.ParticipantConnected, () => {
+          .on(RoomEvent.ParticipantConnected, (rp: RemoteParticipant) => {
             if (roomRef.current !== room) return;
-            playSound("peer-join");
+            if (!isScreenCompanionIdentity(rp.identity)) {
+              playSound("peer-join");
+            }
             syncTrackSubscriptions(
               room,
               watchTargetIdentityRef.current,
@@ -1520,9 +1648,11 @@ export function VoiceProvider({
             syncParticipants();
             onOccupancyChanged?.();
           })
-          .on(RoomEvent.ParticipantDisconnected, () => {
+          .on(RoomEvent.ParticipantDisconnected, (rp: RemoteParticipant) => {
             if (roomRef.current !== room) return;
-            playSound("peer-leave");
+            if (!isScreenCompanionIdentity(rp.identity)) {
+              playSound("peer-leave");
+            }
             syncParticipants();
             onOccupancyChanged?.();
           })
@@ -1585,6 +1715,8 @@ export function VoiceProvider({
           .on(RoomEvent.Disconnected, () => {
             if (roomRef.current === room && !switchingRef.current) {
               roomRef.current = null;
+              activeDmConversationIdRef.current = null;
+              void stopNativeScreenShareIfActive();
               playSound("leave");
               setActiveChannel(null);
               setConnectionState(ConnectionState.Disconnected);
@@ -1690,6 +1822,7 @@ export function VoiceProvider({
       selectedVideoInput,
       setError,
       setNotice,
+      stopNativeScreenShareIfActive,
       syncParticipants,
       syncTrackSubscriptions,
     ]
@@ -2003,11 +2136,151 @@ export function VoiceProvider({
     [onOccupancyChanged, screenShareConfig, setError, syncParticipants, updateScreenShareConfig]
   );
 
+  const listNativeCaptureSources = useCallback(async (): Promise<NativeCaptureSourcesSnapshot | null> => {
+    const bridge = voiceControls?.nativeScreenShare;
+    if (!bridge || !bridge.isAvailable()) return null;
+    try {
+      return await bridge.listSources();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      setError(`Could not list capture sources: ${msg}`);
+      return null;
+    }
+  }, [setError]);
+
+  const startNativeScreenShare = useCallback(
+    async ({
+      source,
+      config,
+    }: {
+      source: NativeCaptureSource;
+      config?: Partial<ScreenShareConfig>;
+    }): Promise<boolean> => {
+      const bridge = voiceControls?.nativeScreenShare;
+      const room = roomRef.current;
+      const channel = activeChannelRef.current;
+      if (!bridge || !bridge.isAvailable() || !room || !channel) return false;
+
+      const cfg: ScreenShareConfig = { ...screenShareConfig, ...(config ?? {}) };
+      const resolvedAudioMode: NativeScreenAudioMode = !cfg.shareAudio
+        ? "none"
+        : cfg.audioMode === "none"
+          ? "none"
+          : source.kind === "window"
+            ? cfg.audioMode ?? "app"
+            : cfg.audioMode === "app"
+              ? "system_exclude_self"
+              : (cfg.audioMode ?? "system_exclude_self");
+      const audioPid = resolvedAudioMode === "app" ? source.pid : null;
+      const captureCursor = cfg.captureCursor ?? true;
+      const hideBorder = cfg.hideBorder ?? true;
+
+      try {
+        // If browser-level screen share was active, cleanly retire it first
+        if (room.localParticipant.isScreenShareEnabled) {
+          await room.localParticipant.setScreenShareEnabled(false).catch(() => {});
+        }
+
+        const wasAlreadyNative = nativeScreenShareStatusRef.current.active;
+        let nextStatus: NativeScreenShareStatus;
+
+        if (wasAlreadyNative) {
+          nextStatus = await bridge.update({
+            sourceKind: source.kind,
+            sourceHandle: source.handle,
+            sourceLabel: source.title,
+            resolution: cfg.resolution,
+            fps: cfg.fps,
+            mode: cfg.mode,
+            codec: cfg.codec,
+            bitrateMbps: cfg.bitrateMbps,
+            audioMode: resolvedAudioMode,
+            audioPid,
+            captureCursor,
+            hideBorder,
+          });
+        } else {
+          const dmId = activeDmConversationIdRef.current;
+          const res = await apiFetch("/api/livekit/token", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(
+              dmId
+                ? { dmConversationId: dmId, mode: "screen_companion" }
+                : { channelId: channel.id, mode: "screen_companion" }
+            ),
+          });
+          const data = (await res.json().catch(() => ({}))) as {
+            token?: string;
+            url?: string;
+            error?: string;
+          };
+          if (!res.ok || !data.token || !data.url) {
+            throw new Error(data.error ?? "Failed to get native stream token.");
+          }
+          if (roomRef.current !== room) return false;
+
+          nextStatus = await bridge.start({
+            livekitUrl: data.url,
+            token: data.token,
+            sourceKind: source.kind,
+            sourceHandle: source.handle,
+            sourceLabel: source.title,
+            resolution: cfg.resolution,
+            fps: cfg.fps,
+            mode: cfg.mode,
+            codec: cfg.codec,
+            bitrateMbps: cfg.bitrateMbps,
+            audioMode: resolvedAudioMode,
+            audioPid,
+            captureCursor,
+            hideBorder,
+          });
+        }
+
+        nativeScreenShareStatusRef.current = nextStatus;
+        setNativeScreenShareStatus(nextStatus);
+        updateScreenShareConfig({
+          ...cfg,
+          shareAudio: resolvedAudioMode !== "none",
+          audioMode: resolvedAudioMode,
+          captureCursor,
+          hideBorder,
+        });
+
+        if (!wasAlreadyNative) {
+          playSound("stream-start");
+        }
+        syncParticipants();
+        onOccupancyChanged?.();
+        return true;
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        setError(msg || "Could not start native screen sharing.");
+        return false;
+      }
+    },
+    [onOccupancyChanged, screenShareConfig, setError, syncParticipants, updateScreenShareConfig]
+  );
+
   const stopScreenShare = useCallback(async () => {
     const room = roomRef.current;
-    if (!room) return;
-    if (room.localParticipant.isScreenShareEnabled) {
+    const bridge = voiceControls?.nativeScreenShare;
+    let stoppedAny = false;
+
+    if (bridge?.isAvailable() && nativeScreenShareStatusRef.current.active) {
+      nativeScreenShareStatusRef.current = IDLE_NATIVE_SCREEN_STATUS;
+      setNativeScreenShareStatus(IDLE_NATIVE_SCREEN_STATUS);
+      await bridge.stop().catch(() => {});
+      stoppedAny = true;
+    }
+
+    if (room?.localParticipant.isScreenShareEnabled) {
       await room.localParticipant.setScreenShareEnabled(false);
+      stoppedAny = true;
+    }
+
+    if (stoppedAny) {
       playSound("stream-stop");
       syncParticipants();
       onOccupancyChanged?.();
@@ -2094,13 +2367,56 @@ export function VoiceProvider({
   }, []);
 
   useEffect(() => {
+    const bridge = voiceControls?.nativeScreenShare;
+    if (!bridge || !bridge.isAvailable()) return;
+    let cleanup: (() => void) | null = null;
+    let active = true;
+
+    void bridge.getStatus().then((initial) => {
+      if (!active) return;
+      nativeScreenShareStatusRef.current = initial;
+      setNativeScreenShareStatus(initial);
+      if (initial.active) syncParticipants();
+    }).catch(() => {});
+
+    void bridge.subscribeStatus((next) => {
+      if (!active) return;
+      const wasActive = nativeScreenShareStatusRef.current.active;
+      nativeScreenShareStatusRef.current = next;
+      setNativeScreenShareStatus(next);
+      if (wasActive && !next.active) {
+        if (next.reason === "source_closed") {
+          playSound("stream-stop");
+          setNotice("Shared window closed — native stream ended.");
+        } else if (next.reason === "disconnected") {
+          playSound("stream-stop");
+        }
+      }
+      syncParticipants();
+      onOccupancyChanged?.();
+    }).then((unlisten) => {
+      if (active) {
+        cleanup = unlisten;
+      } else {
+        unlisten();
+      }
+    });
+
+    return () => {
+      active = false;
+      cleanup?.();
+    };
+  }, [onOccupancyChanged, setNotice, syncParticipants]);
+
+  useEffect(() => {
     return () => {
       joinAttemptIdRef.current += 1;
       joinRequestRef.current?.controller.abort();
       joinRequestRef.current = null;
+      void stopNativeScreenShareIfActive();
       void disconnectCurrentRoom()?.catch(() => {});
     };
-  }, [disconnectCurrentRoom]);
+  }, [disconnectCurrentRoom, stopNativeScreenShareIfActive]);
 
   const canSwitchCamera = devices.videoInputs.length > 1 || isTouchDevice;
 
@@ -2119,9 +2435,13 @@ export function VoiceProvider({
       isSwitchingCamera,
       canSwitchCamera,
       supportsScreenShare,
+      hasNativeScreenShare,
+      nativeScreenShareStatus,
       isScreenSharing,
       screenShareConfig,
       updateScreenShareConfig,
+      listNativeCaptureSources,
+      startNativeScreenShare,
       startScreenShare,
       stopScreenShare,
       noiseMode,
@@ -2180,9 +2500,13 @@ export function VoiceProvider({
       isSwitchingCamera,
       canSwitchCamera,
       supportsScreenShare,
+      hasNativeScreenShare,
+      nativeScreenShareStatus,
       isScreenSharing,
       screenShareConfig,
       updateScreenShareConfig,
+      listNativeCaptureSources,
+      startNativeScreenShare,
       startScreenShare,
       stopScreenShare,
       noiseMode,

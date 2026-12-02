@@ -1,6 +1,13 @@
 "use client";
 
-import type { VoiceControls } from "@siq/shared/lib/voice-controls";
+import type {
+  NativeCaptureSourcesSnapshot,
+  NativeScreenShareBridge,
+  NativeScreenShareStartRequest,
+  NativeScreenShareStatus,
+  NativeScreenShareUpdateRequest,
+  VoiceControls,
+} from "@siq/shared/lib/voice-controls";
 
 export function isTauriDesktop(): boolean {
   if (typeof window === "undefined") return false;
@@ -83,7 +90,68 @@ const subscribeDesktopVoiceShortcuts: VoiceControls["subscribe"] = async (handle
   }
 };
 
+const IDLE_NATIVE_SCREEN_STATUS: NativeScreenShareStatus = {
+  active: false,
+  sourceKind: null,
+  sourceHandle: null,
+  sourceLabel: null,
+  width: 0,
+  height: 0,
+  fps: 0,
+  codec: null,
+  audioMode: "none",
+  audioActive: false,
+  audioLabel: null,
+  reason: null,
+};
+
+const nativeScreenShareBridge: NativeScreenShareBridge = {
+  isAvailable: () => isTauriDesktop(),
+  listSources: async () => {
+    if (!isTauriDesktop()) {
+      return {
+        monitors: [],
+        windows: [],
+        supportsPerAppAudio: false,
+        supportsBorderlessCapture: false,
+      };
+    }
+    const { invoke } = await import("@tauri-apps/api/core");
+    return invoke<NativeCaptureSourcesSnapshot>("desktop_list_capture_sources");
+  },
+  start: async (request: NativeScreenShareStartRequest) => {
+    const { invoke } = await import("@tauri-apps/api/core");
+    return invoke<NativeScreenShareStatus>("desktop_start_native_screen_share", { request });
+  },
+  update: async (request: NativeScreenShareUpdateRequest) => {
+    const { invoke } = await import("@tauri-apps/api/core");
+    return invoke<NativeScreenShareStatus>("desktop_update_native_screen_share", { request });
+  },
+  stop: async () => {
+    if (!isTauriDesktop()) return;
+    const { invoke } = await import("@tauri-apps/api/core");
+    await invoke("desktop_stop_native_screen_share");
+  },
+  getStatus: async () => {
+    if (!isTauriDesktop()) return IDLE_NATIVE_SCREEN_STATUS;
+    const { invoke } = await import("@tauri-apps/api/core");
+    return invoke<NativeScreenShareStatus>("desktop_get_native_screen_share_status");
+  },
+  subscribeStatus: async (listener) => {
+    if (!isTauriDesktop()) return () => {};
+    try {
+      const { listen } = await import("@tauri-apps/api/event");
+      return await listen<NativeScreenShareStatus>("siq://native-screen-share-state", (event) => {
+        listener(event.payload);
+      });
+    } catch {
+      return () => {};
+    }
+  },
+};
+
 export const voiceControls: VoiceControls = {
   syncState: syncDesktopVoiceState,
   subscribe: subscribeDesktopVoiceShortcuts,
+  nativeScreenShare: nativeScreenShareBridge,
 };

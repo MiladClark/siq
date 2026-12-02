@@ -9,3 +9,10 @@ timeout = 120
 
 [net]
 retry = 4
+
+# Prebuilt libwebrtc (webrtc-sys) and WebView2LoaderStatic.lib use the static MSVC CRT (/MT).
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]
+
+[target.aarch64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]
