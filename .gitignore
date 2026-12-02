@@ -42,6 +42,7 @@ Thumbs.db
 # Generated desktop artifacts, including builds from the former root layout
 /src-tauri/target/
 /apps/desktop/src-tauri/target/
+/apps/desktop/src-tauri/target-dist/
 /apps/desktop/src-tauri/gen/
 .claude/launch.json
 butterfly-necklace-portrait-2k.png

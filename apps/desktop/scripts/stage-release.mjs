@@ -12,7 +12,12 @@
  * GitHub release tagged v<version>.
  *
  * Optional: --notes "what changed"   --required   (forces the update in the app)
+ *           --exe <path>   (a build from another target dir; CARGO_TARGET_DIR is also honoured)
+ *
+ * The version embedded in the exe must match tauri.conf.json, so an old build can
+ * never be published under a new version.
  */
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { copyFile, mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
@@ -34,10 +39,25 @@ if (!/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(version)) {
   throw new Error(`tauri.conf.json has no valid version (got "${tauriConf.version}")`);
 }
 
-const source = resolve(desktopDir, "src-tauri", "target", "release", "siq-desktop.exe");
+const targetDir = process.env.CARGO_TARGET_DIR
+  ? resolve(process.env.CARGO_TARGET_DIR)
+  : resolve(desktopDir, "src-tauri", "target");
+const source = flag("--exe") ? resolve(flag("--exe")) : resolve(targetDir, "release", "siq-desktop.exe");
 const built = await stat(source).catch(() => null);
 if (!built) {
   throw new Error(`No release build at ${source}. Run "pnpm --filter @siq/desktop run build" first.`);
+}
+
+// Refuse a stale binary: the exe's own version resource must be this version
+if (process.platform === "win32") {
+  const embedded = execFileSync(
+    "powershell",
+    ["-NoProfile", "-Command", `(Get-Item -LiteralPath '${source.replace(/'/g, "''")}').VersionInfo.ProductVersion`],
+    { encoding: "utf8" }
+  ).trim();
+  if (embedded.replace(/^v/i, "") !== version) {
+    throw new Error(`${source} is version "${embedded}", not ${version}. Rebuild before staging.`);
+  }
 }
 
 const fileName = `siqord-v${version}-windows-portable.exe`;
