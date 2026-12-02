@@ -2218,6 +2218,23 @@ export function VoiceProvider({
           if (!res.ok || !data.token || !data.url) {
             throw new Error(data.error ?? "Failed to get native stream token.");
           }
+          // Guard against connecting an older server that ignores mode:"screen_companion"
+          // and returns the user's own identity (which would kick their active voice session).
+          try {
+            const payloadB64 = data.token.split(".")[1]?.replace(/-/g, "+").replace(/_/g, "/");
+            if (payloadB64) {
+              const claims = JSON.parse(atob(payloadB64)) as { sub?: string };
+              if (claims.sub && !isScreenCompanionIdentity(claims.sub)) {
+                throw new Error(
+                  "Server update required for Native Screen Share: deploy the feat/native-screen-share web build to Coolify first."
+                );
+              }
+            }
+          } catch (decodeErr) {
+            if (decodeErr instanceof Error && decodeErr.message.startsWith("Server update required")) {
+              throw decodeErr;
+            }
+          }
           if (roomRef.current !== room) return false;
 
           nextStatus = await bridge.start({
