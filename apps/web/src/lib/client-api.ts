@@ -14,6 +14,7 @@ export function markPresenceOffline() {
   navigator.sendBeacon("/api/presence/offline");
 }
 
-export async function downloadFile(url: string, name: string) {
+export async function downloadFile(url: string, name: string): Promise<string | undefined> {
   saveDownload(url, name);
+  return undefined;
 }

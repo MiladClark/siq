@@ -118,6 +118,8 @@ export function ContextMenuProvider({ children }: { children: ReactNode }) {
   // The element that was right-clicked, so hovering a *different* item of its list closes the menu
   const sourceRef = useRef<Element | null>(null);
   const hoverCloseTimer = useRef<number | null>(null);
+  /** a menu left alone outside its own area closes by itself after this long */
+  const MENU_IDLE_CLOSE_MS = 2000;
 
   const cancelHoverClose = useCallback(() => {
     if (hoverCloseTimer.current !== null) {
@@ -312,11 +314,15 @@ export function ContextMenuProvider({ children }: { children: ReactNode }) {
       let node: Element | null = target;
       for (let depth = 0; node && depth < 10; depth++, node = node.parentElement) {
         if (isSiblingItem(node, source)) {
-          if (hoverCloseTimer.current === null) {
-            hoverCloseTimer.current = window.setTimeout(closeMenu, 140);
-          }
+          // moved onto a neighbouring row: this menu no longer belongs to the pointer
+          cancelHoverClose();
+          hoverCloseTimer.current = window.setTimeout(closeMenu, 140);
           return;
         }
+      }
+      // anywhere else on the page: close after a short grace period (re-entering keeps it)
+      if (hoverCloseTimer.current === null) {
+        hoverCloseTimer.current = window.setTimeout(closeMenu, MENU_IDLE_CLOSE_MS);
       }
     }
 
@@ -379,7 +385,7 @@ export function ContextMenuProvider({ children }: { children: ReactNode }) {
               transformOrigin: `${menu.x - pos.x}px ${menu.y - pos.y}px`,
             }}
             role="menu"
-            className="siq-glass-liquid fixed z-[90] min-w-[220px] max-w-[270px] rounded-2xl p-1.5"
+            className="siq-float fixed z-[90] min-w-[210px] max-w-[270px] rounded-[var(--siq-r-lg)] p-1"
           >
             {menu.entries.map((entry) => {
               if (entry.type === "divider") {
@@ -387,7 +393,7 @@ export function ContextMenuProvider({ children }: { children: ReactNode }) {
                   <motion.div
                     key={entry.id}
                     variants={MENU_ROW_VARIANTS}
-                    className="mx-2 my-1.5 h-px bg-gradient-to-r from-transparent via-white/[0.1] to-transparent"
+                    className="siq-menu-sep"
                     role="separator"
                   />
                 );
@@ -399,12 +405,8 @@ export function ContextMenuProvider({ children }: { children: ReactNode }) {
                     key={entry.id}
                     variants={MENU_ROW_VARIANTS}
                     dir="auto"
-                    className="flex min-w-0 items-center gap-2 px-2.5 pb-1.5 pt-1 text-[11px] font-semibold text-zinc-400"
+                    className="siq-menu-label flex min-w-0 items-center"
                   >
-                    <span
-                      aria-hidden="true"
-                      className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-400 shadow-[0_0_8px_rgb(var(--siq-accent-rgb)/0.9)]"
-                    />
                     <span className="truncate">{entry.label}</span>
                   </motion.div>
                 );
@@ -437,10 +439,10 @@ export function ContextMenuProvider({ children }: { children: ReactNode }) {
                     entry.onSelect();
                     closeMenu();
                   }}
-                  className={`group relative isolate flex min-h-8 w-full items-center justify-between gap-3 rounded-[10px] px-2 py-1 text-left text-[12.5px] font-medium outline-none transition-colors duration-150 focus-visible:ring-1 focus-visible:ring-emerald-400/50 disabled:pointer-events-none disabled:opacity-40 ${
+                  className={`group relative isolate flex min-h-8 w-full items-center justify-between gap-3 rounded-[var(--siq-r-xs)] px-2.5 py-1 text-left text-[13px] font-medium outline-none transition-colors duration-150 disabled:pointer-events-none disabled:opacity-40 ${
                     entry.danger
                       ? "text-rose-400 hover:text-rose-300"
-                      : "text-zinc-300 hover:text-white"
+                      : "text-zinc-200 hover:text-white"
                   }`}
                 >
                   {isHovered && (
@@ -448,20 +450,16 @@ export function ContextMenuProvider({ children }: { children: ReactNode }) {
                       layoutId={`siq-context-menu-hl-${menuKey}`}
                       aria-hidden="true"
                       transition={{ type: "spring", stiffness: 640, damping: 44, mass: 0.6 }}
-                      className={`absolute inset-0 -z-10 rounded-[inherit] ring-1 ring-inset ${
-                        entry.danger
-                          ? "bg-gradient-to-r from-rose-500/[0.2] to-rose-500/[0.08] ring-rose-500/25"
-                          : "bg-gradient-to-r from-white/[0.09] to-white/[0.045] ring-white/[0.07]"
+                      className={`absolute inset-0 -z-10 rounded-[inherit] ${
+                        entry.danger ? "bg-rose-500/[0.16]" : "bg-white/[0.09]"
                       }`}
                     />
                   )}
                   <span className="flex min-w-0 items-center gap-2.5">
                     {entry.icon && (
                       <span
-                        className={`grid h-6 w-6 shrink-0 place-items-center rounded-[7px] ring-1 ring-inset transition-colors duration-150 ${
-                          entry.danger
-                            ? "bg-rose-500/10 text-rose-400 ring-rose-500/15 group-hover:bg-rose-500/20 group-hover:text-rose-300"
-                            : "bg-white/[0.04] text-zinc-400 ring-white/[0.05] group-hover:bg-emerald-500/15 group-hover:text-emerald-300 group-hover:ring-emerald-500/25"
+                        className={`grid size-4 shrink-0 place-items-center transition-colors duration-150 [&_svg]:size-4 ${
+                          entry.danger ? "text-rose-400" : "text-zinc-400 group-hover:text-zinc-200"
                         }`}
                       >
                         {entry.icon}
@@ -470,17 +468,13 @@ export function ContextMenuProvider({ children }: { children: ReactNode }) {
                     <span className="truncate">{entry.label}</span>
                   </span>
                   {entry.shortcut && (
-                    <span className="shrink-0 rounded-md border border-white/[0.07] bg-white/[0.03] px-1.5 py-px text-[10px] font-medium tracking-wide text-zinc-500 transition-colors duration-150 group-hover:border-white/[0.12] group-hover:text-zinc-300">
+                    <span className="siq-kbd shrink-0">
                       {entry.shortcut}
                     </span>
                   )}
                 </motion.button>
               );
             })}
-            <span
-              aria-hidden="true"
-              className="siq-edge-light pointer-events-none !absolute -inset-px rounded-[inherit]"
-            />
           </motion.div>
         )}
       </AnimatePresence>
@@ -499,8 +493,8 @@ function ContextMenuSliderRow({
     <div className="space-y-2 px-2 py-1.5">
       <div className="flex items-center justify-between text-[12.5px]">
         <span className="flex items-center gap-2.5 font-medium text-zinc-300">
-          <span className="grid h-6 w-6 shrink-0 place-items-center rounded-[7px] bg-white/[0.04] text-emerald-400 ring-1 ring-inset ring-white/[0.05]">
-            <Volume2 className="h-3.5 w-3.5" />
+          <span className="grid size-4 shrink-0 place-items-center text-zinc-400">
+            <Volume2 className="size-4" />
           </span>
           {entry.label}
         </span>

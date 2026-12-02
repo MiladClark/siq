@@ -2,12 +2,12 @@
 
 import { apiFetch, mediaUrl, siteUrl } from "@/lib/client-api";
 import {
-  Camera,
   Check,
   Clock,
   Copy,
   Crown,
   ImagePlus,
+  Pencil,
   KeyRound,
   Link2,
   Plus,
@@ -746,7 +746,7 @@ export function ServerSettingsModal({
                   </div>
                 </div>
 
-                <div className="flex gap-1 overflow-x-auto [scrollbar-width:thin] [&>button]:shrink-0 [&>button]:w-auto md:block md:space-y-0.5 md:overflow-visible md:[&>button]:w-full">
+                <div className="flex gap-1 overflow-x-auto [&>button]:shrink-0 [&>button]:w-auto md:block md:space-y-0.5 md:overflow-visible md:[&>button]:w-full">
                   <button
                     type="button"
                     onClick={() => setTab("overview")}
@@ -813,7 +813,7 @@ export function ServerSettingsModal({
                     <button
                       type="button"
                       onClick={() => void handleDeleteServer()}
-                      className="siq-press group flex w-full items-center gap-2.5 rounded-[10px] px-2.5 py-2 text-left text-[13px] font-medium text-rose-400 hover:bg-rose-500/10 hover:text-rose-300"
+                      className="siq-press group flex w-full items-center gap-2.5 rounded-[var(--siq-r-sm)] px-2.5 py-2 text-left text-[13px] font-medium text-rose-400 hover:bg-rose-500/10 hover:text-rose-300"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
                       <span>Delete Server</span>
@@ -912,7 +912,20 @@ export function ServerSettingsModal({
                     {/* Banner + Icon Card */}
                     <div className={`${CARD} overflow-hidden`}>
                       <div
-                        className="relative h-32 w-full"
+                        role={canManageServer ? "button" : undefined}
+                        tabIndex={canManageServer ? 0 : undefined}
+                        aria-label={canManageServer ? (srvBannerUrl ? "Change banner" : "Add banner") : undefined}
+                        title={canManageServer ? (srvBannerUrl ? "Change banner" : "Add banner") : undefined}
+                        onClick={() => {
+                          if (canManageServer && !uploadingAsset && !savingOverview) bannerInputRef.current?.click();
+                        }}
+                        onKeyDown={(e) => {
+                          if (canManageServer && (e.key === "Enter" || e.key === " ")) {
+                            e.preventDefault();
+                            bannerInputRef.current?.click();
+                          }
+                        }}
+                        className={`group/banner relative h-32 w-full ${canManageServer ? "cursor-pointer" : ""}`}
                         style={
                           !srvBannerUrl
                             ? {
@@ -930,36 +943,45 @@ export function ServerSettingsModal({
                           className="pointer-events-none absolute inset-x-0 bottom-0 h-12 bg-gradient-to-t from-black/45 to-transparent"
                         />
                         {canManageServer && (
-                          <div className="absolute right-3 top-3 flex items-center gap-1.5">
-                            <button
-                              type="button"
-                              disabled={uploadingAsset || savingOverview}
-                              onClick={() => bannerInputRef.current?.click()}
-                              className="siq-press inline-flex items-center gap-1.5 rounded-xl border border-white/[0.15] bg-black/55 px-2.5 py-1.5 text-[11px] font-semibold text-zinc-100 backdrop-blur-md hover:border-emerald-500/50 hover:bg-black/75 hover:text-emerald-300 disabled:opacity-40"
-                            >
-                              <ImagePlus className="h-3.5 w-3.5" />
-                              <span>{srvBannerUrl ? "Change Banner" : "Add Banner"}</span>
-                            </button>
-                            {srvBannerUrl && (
-                              <button
-                                type="button"
-                                disabled={uploadingAsset || savingOverview}
-                                onClick={() => setSrvBannerUrl(null)}
-                                className="siq-press rounded-xl border border-white/[0.15] bg-black/55 p-1.5 text-zinc-300 backdrop-blur-md hover:border-rose-500/50 hover:bg-rose-500/80 hover:text-white disabled:opacity-40"
-                                title="Remove banner"
-                              >
-                                <X className="h-3.5 w-3.5" />
-                              </button>
-                            )}
-                          </div>
+                          <span
+                            aria-hidden="true"
+                            className="pointer-events-none absolute inset-0 grid place-items-center bg-black/35 opacity-0 transition-opacity duration-150 group-hover/banner:opacity-100"
+                          >
+                            <span className="siq-glass-thin inline-flex h-8 items-center gap-2 rounded-[var(--siq-r-sm)] px-3 text-[12px] font-medium text-zinc-50">
+                              <ImagePlus className="size-4" />
+                              {srvBannerUrl ? "Change banner" : "Add banner"}
+                            </span>
+                          </span>
+                        )}
+                        {canManageServer && srvBannerUrl && (
+                          <button
+                            type="button"
+                            disabled={uploadingAsset || savingOverview}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setSrvBannerUrl(null);
+                            }}
+                            title="Remove banner"
+                            aria-label="Remove banner"
+                            className="siq-glass-thin absolute right-3 top-3 grid size-8 place-items-center rounded-[var(--siq-r-sm)] text-zinc-200 opacity-0 transition-opacity duration-150 hover:text-rose-300 focus-visible:opacity-100 group-hover/banner:opacity-100 disabled:opacity-40"
+                          >
+                            <Trash2 className="size-4" />
+                          </button>
                         )}
                       </div>
 
                       <div className="flex items-end justify-between px-4 pb-4">
                         <div className="relative z-10 -mt-8 flex items-end gap-3.5">
-                          <div className="relative">
+                          <button
+                            type="button"
+                            disabled={!canManageServer || uploadingAsset || savingOverview}
+                            onClick={() => iconInputRef.current?.click()}
+                            title={canManageServer ? "Change server icon" : undefined}
+                            aria-label="Change server icon"
+                            className="group/icon relative rounded-[var(--siq-r-lg)] disabled:cursor-default"
+                          >
                             <div
-                              className="flex h-16 w-16 items-center justify-center overflow-hidden rounded-[20px] border-4 border-[#17181f] text-base font-extrabold text-zinc-950 shadow-[0_14px_30px_-12px_rgb(0_0_0/0.85)] transition-[background-color] duration-300"
+                              className="siq-keep-border flex h-16 w-16 items-center justify-center overflow-hidden rounded-[var(--siq-r-lg)] border-4 border-[#17171b] text-base font-extrabold text-zinc-950 transition-[background-color] duration-300"
                               style={
                                 !srvIconUrl ? { backgroundColor: srvColor } : undefined
                               }
@@ -976,17 +998,14 @@ export function ServerSettingsModal({
                               )}
                             </div>
                             {canManageServer && (
-                              <button
-                                type="button"
-                                disabled={uploadingAsset || savingOverview}
-                                onClick={() => iconInputRef.current?.click()}
-                                title="Upload server icon"
-                                className="siq-press absolute -bottom-1 -right-1 flex h-7 w-7 items-center justify-center rounded-full border border-white/[0.15] bg-black/70 text-zinc-200 shadow-[0_6px_16px_-6px_rgb(0_0_0/0.9)] backdrop-blur-md hover:border-emerald-500/60 hover:text-emerald-300"
+                              <span
+                                aria-hidden="true"
+                                className="absolute inset-1 grid place-items-center rounded-[8px] bg-black/55 text-white opacity-0 transition-opacity duration-150 group-hover/icon:opacity-100"
                               >
-                                <Camera className="h-3 w-3" />
-                              </button>
+                                <Pencil className="size-5" />
+                              </span>
                             )}
-                          </div>
+                          </button>
 
                           <div className="relative z-10 pb-1">
                             <p dir="auto" className="text-base font-bold tracking-tight text-zinc-50 drop-shadow-sm">

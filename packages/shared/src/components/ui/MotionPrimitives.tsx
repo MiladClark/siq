@@ -1,7 +1,7 @@
 "use client";
 
 import { AnimatePresence, motion, useMotionTemplate, useMotionValue } from "motion/react";
-import { type ReactNode, useRef, useState } from "react";
+import { type ReactNode, useState } from "react";
 
 /* ============================================================================
  * 1. SlidingNumber (Motion Primitives inspired odometer digit transitions)
@@ -102,7 +102,9 @@ export function SpotlightCard({
 }
 
 /* ============================================================================
- * 3. FloatingDock & DockItem (static glass control dock — no hover magnification)
+ * 3. FloatingDock & DockItem — icon-only glass call dock
+ *    One 40px square per action, fills instead of outlines, a glass tooltip on
+ *    hover. No magnification; only colour changes.
  * ============================================================================ */
 export function FloatingDock({
   children,
@@ -113,7 +115,8 @@ export function FloatingDock({
 }) {
   return (
     <div
-      className={`siq-glass inline-flex items-center gap-1.5 rounded-[22px] px-2.5 py-2 ${className}`}
+      role="toolbar"
+      className={`siq-float inline-flex items-center gap-1 rounded-[14px] p-1 ${className}`}
     >
       {children}
     </div>
@@ -128,6 +131,7 @@ export function DockItem({
   danger = false,
   solidDanger = false,
   disabled = false,
+  live = false,
   badge,
   className = "",
 }: {
@@ -138,54 +142,60 @@ export function DockItem({
   danger?: boolean;
   solidDanger?: boolean;
   disabled?: boolean;
+  /** Small red dot: this action is currently broadcasting */
+  live?: boolean;
+  /** @deprecated text badges were replaced by the `live` dot */
   badge?: string;
   className?: string;
 }) {
-  // Buttons stay put on hover (no dock magnification); only colours change.
-  const ref = useRef<HTMLButtonElement | null>(null);
   const [hovered, setHovered] = useState(false);
 
   const surfaceClass = solidDanger
-    ? "border-rose-400/60 bg-gradient-to-b from-rose-500 to-rose-600 text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.3),0_10px_26px_-10px_rgba(244,63,94,0.9)] hover:from-rose-400 hover:to-rose-500"
+    ? "bg-rose-500 text-white hover:bg-rose-400"
     : danger
-      ? "border-rose-500/45 bg-rose-500/15 text-rose-300 shadow-[0_0_20px_-8px_rgba(244,63,94,0.9)] hover:bg-rose-500/25"
+      ? "bg-rose-500/15 text-rose-300 hover:bg-rose-500/25"
       : active
-        ? "border-emerald-500/50 bg-gradient-to-b from-emerald-500/25 to-emerald-500/10 text-emerald-200 shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_0_22px_-8px_rgb(var(--siq-accent-rgb)/0.9)] hover:from-emerald-500/30"
-        : "border-white/[0.08] bg-gradient-to-b from-white/[0.07] to-white/[0.02] text-zinc-200 shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] hover:border-white/[0.16] hover:from-white/[0.11] hover:text-white";
+        ? "bg-emerald-500/18 text-emerald-300 hover:bg-emerald-500/25"
+        : "bg-white/[0.05] text-zinc-200 hover:bg-white/[0.1] hover:text-white";
 
   return (
     <div className="relative flex items-center justify-center">
       <AnimatePresence>
         {hovered && (
           <motion.div
-            initial={{ opacity: 0, y: 4, scale: 0.94 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 3, scale: 0.94 }}
-            transition={{ duration: 0.12 }}
-            className="siq-glass pointer-events-none absolute -top-10 left-1/2 z-30 -translate-x-1/2 whitespace-nowrap rounded-[10px] px-2.5 py-1 text-[11px] font-semibold text-zinc-100"
+            initial={{ y: 4 }}
+            animate={{ y: 0 }}
+            exit={{ opacity: 0, transition: { duration: 0.08 } }}
+            transition={{ duration: 0.14, ease: [0.22, 1, 0.36, 1] }}
+            className="siq-float siq-tooltip pointer-events-none absolute -top-10 left-1/2 -translate-x-1/2"
           >
             {label}
           </motion.div>
         )}
       </AnimatePresence>
 
-      <motion.button
-        ref={ref}
+      <button
         type="button"
         disabled={disabled}
         onClick={onClick}
         onMouseEnter={() => setHovered(true)}
         onMouseLeave={() => setHovered(false)}
+        onFocus={() => setHovered(true)}
+        onBlur={() => setHovered(false)}
         aria-label={label}
-        className={`relative flex h-11 min-w-11 items-center justify-center gap-1.5 rounded-2xl border px-3.5 text-xs font-semibold transition-[color,background-color,border-color,box-shadow,filter] duration-150 active:brightness-90 disabled:cursor-not-allowed disabled:opacity-40 ${surfaceClass} ${className}`}
+        aria-pressed={active || danger || undefined}
+        className={`relative grid size-10 place-items-center rounded-[10px] transition-[color,background-color,filter] duration-150 active:brightness-90 disabled:cursor-not-allowed disabled:opacity-40 ${
+          solidDanger ? "w-12" : ""
+        } ${surfaceClass} ${className}`}
       >
         {children}
-        {badge && (
-          <span className="inline-flex items-center gap-1 rounded-md bg-rose-500 px-1.5 py-0.5 text-[9px] font-extrabold uppercase tracking-wider text-white shadow-[0_0_10px_rgba(244,63,94,0.7)]">
-            {badge}
-          </span>
+        {(live || badge) && (
+          <span
+            aria-hidden="true"
+            className="absolute right-1.5 top-1.5 size-2 rounded-full bg-red-500 shadow-[0_0_0_2px_rgb(24_24_28)]"
+          />
         )}
-      </motion.button>
+      </button>
     </div>
   );
 }

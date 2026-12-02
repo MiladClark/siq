@@ -49,14 +49,34 @@ export function markPresenceOffline() {
   }
 }
 
-export async function downloadFile(url: string, name: string) {
+/**
+ * Downloads an attachment and saves it to the user's Downloads folder.
+ * WebView2 silently ignores `<a download>` clicks on blob URLs inside the app,
+ * so the bytes go to the native side (raw IPC body) which writes the file and
+ * shows it in Explorer. Resolves with the saved path.
+ */
+export async function downloadFile(url: string, name: string): Promise<string | undefined> {
   const response = await apiFetch(url);
-  if (!response.ok) throw new Error("Could not download the attachment.");
+  if (!response.ok) {
+    throw new Error(
+      response.status === 404 ? "That file is no longer on the server." : "Could not download the attachment."
+    );
+  }
 
-  const objectUrl = URL.createObjectURL(await response.blob());
+  const bytes = new Uint8Array(await response.arrayBuffer());
+  if ("__TAURI_INTERNALS__" in window) {
+    const { invoke } = await import("@tauri-apps/api/core");
+    return await invoke<string>("desktop_save_download", bytes, {
+      headers: { "x-siq-file-name": encodeURIComponent(name) },
+    });
+  }
+
+  // UI preview in a normal browser
+  const objectUrl = URL.createObjectURL(new Blob([bytes]));
   try {
     saveDownload(objectUrl, name);
   } finally {
     window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
   }
+  return undefined;
 }

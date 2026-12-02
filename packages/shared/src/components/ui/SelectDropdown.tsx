@@ -313,7 +313,7 @@ export function SelectDropdown({
                   transformOrigin:
                     coords.placement === "top" ? "bottom center" : "top center",
                 }}
-                className="siq-glass z-[200] overflow-y-auto rounded-2xl p-1.5"
+                className="siq-float z-[200] overflow-y-auto rounded-[var(--siq-r-lg)] p-1"
               >
                 {options.length === 0 ? (
                   <div className="px-3 py-2.5 text-center text-xs text-zinc-500">
@@ -347,7 +347,7 @@ export function SelectDropdown({
                             damping: 36,
                             delay: 0.025 + Math.min(idx, 10) * 0.016,
                           }}
-                          className={`relative isolate flex w-full items-center justify-between gap-2 rounded-[10px] px-2.5 py-2 text-left text-xs transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-40 ${
+                          className={`relative isolate flex w-full items-center justify-between gap-2 rounded-[var(--siq-r-sm)] px-2.5 py-2 text-left text-xs transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-40 ${
                             isSelected
                               ? "bg-emerald-500/[0.1] font-semibold text-emerald-200"
                               : isHighlighted

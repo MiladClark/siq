@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import localFont from "next/font/local";
+import { SplashScreen } from "./components/ui/SplashScreen";
 import { DEFAULT_APP_THEME } from "./lib/preferences";
 import "./globals.css";
 
@@ -112,12 +113,12 @@ const APPEARANCE_BOOTSTRAP_SCRIPT = `
 `;
 
 export const metadata: Metadata = {
-  title: "siq — Private Voice & Chat",
+  title: "siqord",
   description: "Lightweight, private voice channels, screen sharing, and chat for friends.",
 };
 
 export const viewport: Viewport = {
-  themeColor: "#070709",
+  themeColor: "#09090b",
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",
@@ -140,7 +141,8 @@ export default function RootLayout({
       <head>
         <script dangerouslySetInnerHTML={{ __html: APPEARANCE_BOOTSTRAP_SCRIPT }} />
       </head>
-      <body className="flex min-h-[100dvh] flex-col bg-[#070709] text-zinc-100 antialiased selection:bg-emerald-500/25 selection:text-emerald-200">
+      <body className="flex min-h-[100dvh] flex-col bg-[var(--siq-frame)] text-zinc-100 antialiased">
+        <SplashScreen />
         {children}
       </body>
     </html>

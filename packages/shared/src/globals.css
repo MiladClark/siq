@@ -2,135 +2,215 @@
 @source "./components";
 @source "./layout.tsx";
 
+/* ============================================================================
+ * SIQ Graphite — design system
+ * ----------------------------------------------------------------------------
+ * One quiet graphite ground, one accent, no hairline borders. Separation comes
+ * from tone steps and soft shadow. Glass is used only on floating layers
+ * (menus, popovers, dialogs, tooltips, the stage HUD) — never on the chrome.
+ *
+ * Chromium glass rules this file is built around:
+ *  • backdrop-filter only samples up to the nearest "backdrop root" (an
+ *    ancestor with backdrop-filter / filter / opacity < 1 / mask / clip-path /
+ *    mix-blend-mode). Floating layers are portalled to <body>, and a modal's
+ *    scrim blurs through its own ::before so it never becomes the dialog's
+ *    backdrop root.
+ *  • Lightning CSS (inside Tailwind v4) drops an unprefixed backdrop-filter that
+ *    sits next to its -webkit- twin, and Chromium ignores the -webkit- form.
+ *    The standard property therefore always lives inside an @supports block.
+ * ========================================================================== */
+
 @theme inline {
   --font-sans: var(--siq-font-sans), ui-sans-serif, system-ui, sans-serif;
   --font-mono: var(--font-geist-mono), var(--font-milad), ui-monospace, SFMono-Regular, monospace;
 
-  --color-canvas: #070709;
-  --color-rail: #0b0c0f;
-  --color-surface: #111216;
-  --color-elevated: #17181e;
+  --color-canvas: var(--siq-frame);
+  --color-rail: var(--siq-frame);
+  --color-surface: var(--siq-content);
+  --color-elevated: var(--siq-raised);
   --color-accent: var(--color-emerald-500);
   --color-accent-hover: var(--color-emerald-600);
   --color-danger: #f43f5e;
+
+  /* one tight family for every rounded-* utility: controls 6–8, cards 10, panels 12 */
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --radius-xl: 8px;
+  --radius-2xl: 10px;
+  --radius-3xl: 12px;
 }
 
-/* ============================================================================
- * 4 Local Self-Hosted English Presets — every Persian glyph always renders in Milad
- * (Milad is unicode-range scoped to Arabic script, so it sits first in every stack)
- * ============================================================================ */
+/* ---------------------------------------------------------------- Fonts */
 :root,
 html[data-font="geist"] {
   --siq-font-sans: var(--font-milad), var(--font-geist-sans);
 }
-
 html[data-font="plex"] {
   --siq-font-sans: var(--font-milad), var(--font-ibm-plex);
 }
-
 html[data-font="manrope"] {
   --siq-font-sans: var(--font-milad), var(--font-manrope);
 }
-
 html[data-font="rubik"] {
   --siq-font-sans: var(--font-milad), var(--font-rubik);
 }
 
-/* ============================================================================
- * 8 Curated Obsidian Studio Themes (Dynamically remap accent token palette)
- * ============================================================================ */
-html[data-theme="emerald"] {
-  color-scheme: dark;
-  --siq-accent-rgb: 16 185 129;
-  --color-emerald-200: #a7f3d0;
-  --color-emerald-300: #6ee7b7;
-  --color-emerald-400: #34d399;
-  --color-emerald-500: #10b981;
-  --color-emerald-600: #059669;
-}
-
-html[data-theme="cyan"] {
-  --siq-accent-rgb: 6 182 212;
-  --color-emerald-200: #a5f3fc;
-  --color-emerald-300: #67e8f9;
-  --color-emerald-400: #22d3ee;
-  --color-emerald-500: #06b6d4;
-  --color-emerald-600: #0891b2;
-}
-
-html[data-theme="cobalt"] {
-  --siq-accent-rgb: 59 130 246;
-  --color-emerald-200: #bfdbfe;
-  --color-emerald-300: #93c5fd;
-  --color-emerald-400: #60a5fa;
-  --color-emerald-500: #4c9aff;
-  --color-emerald-600: #2563eb;
-}
-
-html[data-theme="indigo"] {
-  --siq-accent-rgb: 129 140 248;
-  --color-emerald-200: #c7d2fe;
-  --color-emerald-300: #a5b4fc;
-  --color-emerald-400: #818cf8;
-  --color-emerald-500: #7c83ff;
-  --color-emerald-600: #6366f1;
-}
-
-:root,
-html[data-theme="violet"] {
-  color-scheme: dark;
-  --siq-accent-rgb: 167 139 250;
-  --color-emerald-200: #ddd6fe;
-  --color-emerald-300: #c4b5fd;
-  --color-emerald-400: #a78bfa;
-  --color-emerald-500: #9d7bfa;
-  --color-emerald-600: #7c3aed;
-}
-
+/* ---------------------------------------------------------------- Tokens */
 :root {
-  --siq-shell-radius: 18px;
-  --siq-shell-surface: color-mix(in srgb, var(--color-emerald-500) 6%, #08080c);
-  --siq-canvas: #060609;
-  --siq-panel: rgb(11 12 17 / 0.7);
-  --siq-panel-solid: #0c0d12;
-  --siq-content: rgb(15 16 21 / 0.72);
-  --siq-hairline: rgb(255 255 255 / 0.075);
-  --siq-hairline-strong: rgb(255 255 255 / 0.13);
+  color-scheme: dark;
+
+  /* graphite ground, three tone steps */
+  --siq-frame: #09090b;
+  --siq-sidebar: #0f0f12;
+  --siq-content: #131316;
+  --siq-raised: #19191d;
+  --siq-sunken: #0c0c0e;
+
+  /* neutral fills for controls and rows (no borders) */
+  --siq-fill-1: rgb(255 255 255 / 0.035);
+  --siq-fill-2: rgb(255 255 255 / 0.06);
+  --siq-fill-3: rgb(255 255 255 / 0.09);
+  --siq-fill-4: rgb(255 255 255 / 0.13);
+
+  --siq-text-1: #ececf0;
+  --siq-text-2: #a1a1aa;
+  --siq-text-3: #71717a;
+  --siq-text-4: #52525b;
+
+  --siq-danger: #f43f5e;
+  --siq-danger-rgb: 244 63 94;
+  --siq-live: #ef4444;
+  --siq-success: #22c55e;
+
+  /* radius scale: controls 8 · cards 10 · panels 12 · dialogs 14 */
+  --siq-r-xs: 6px;
+  --siq-r-sm: 8px;
+  --siq-r-md: 10px;
+  --siq-r-lg: 12px;
+  --siq-r-xl: 14px;
+
+  /* shell: the panels sit inset in the window frame, corners match the window */
+  --siq-shell-gap: 6px;
+  --siq-shell-radius: 10px;
+
+  /* floating glass */
+  --siq-float-bg: rgb(26 26 31 / 0.62);
+  --siq-float-bg-solid: rgb(24 24 28 / 0.97);
+  --siq-float-blur: 26px;
+  --siq-float-sat: 165%;
+  --siq-float-hi: inset 0 1px 0 rgb(255 255 255 / 0.07);
+  --siq-float-shadow:
+    0 0 0 1px rgb(0 0 0 / 0.42),
+    0 20px 50px -14px rgb(0 0 0 / 0.75),
+    0 6px 18px -8px rgb(0 0 0 / 0.55);
+
   --siq-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
-  --siq-ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --siq-ease-spring: cubic-bezier(0.34, 1.4, 0.64, 1);
+
+  /* legacy aliases still read by components */
+  --siq-shell-surface: var(--siq-frame);
+  --siq-canvas: var(--siq-frame);
+  --siq-panel: var(--siq-sidebar);
+  --siq-panel-solid: var(--siq-sidebar);
+  --siq-hairline: rgb(255 255 255 / 0.06);
+  --siq-hairline-strong: rgb(255 255 255 / 0.1);
 }
 
+/* ---------------------------------------------------------------- Accent themes
+ * Every theme remaps the emerald scale (the components' accent utilities) and
+ * sets the readable text colour that sits on a solid accent fill. */
+:root,
+html[data-theme="cobalt"] {
+  --siq-accent-rgb: 77 141 255;
+  --siq-accent-fg: #ffffff;
+  --color-emerald-200: #c7dbff;
+  --color-emerald-300: #9cc0ff;
+  --color-emerald-400: #6fa3ff;
+  --color-emerald-500: #4d8dff;
+  --color-emerald-600: #3473e8;
+}
+html[data-theme="emerald"] {
+  --siq-accent-rgb: 32 190 136;
+  --siq-accent-fg: #04140d;
+  --color-emerald-200: #b5f0d8;
+  --color-emerald-300: #7fe2bd;
+  --color-emerald-400: #45cf9c;
+  --color-emerald-500: #20be88;
+  --color-emerald-600: #13a073;
+}
+html[data-theme="cyan"] {
+  --siq-accent-rgb: 34 184 214;
+  --siq-accent-fg: #03141a;
+  --color-emerald-200: #b6ecf6;
+  --color-emerald-300: #7fdcef;
+  --color-emerald-400: #46c8e3;
+  --color-emerald-500: #22b8d6;
+  --color-emerald-600: #1597b2;
+}
+html[data-theme="indigo"] {
+  --siq-accent-rgb: 112 124 246;
+  --siq-accent-fg: #ffffff;
+  --color-emerald-200: #d2d7ff;
+  --color-emerald-300: #adb5fd;
+  --color-emerald-400: #8d97fa;
+  --color-emerald-500: #707cf6;
+  --color-emerald-600: #5862e6;
+}
+html[data-theme="violet"] {
+  --siq-accent-rgb: 150 122 240;
+  --siq-accent-fg: #ffffff;
+  --color-emerald-200: #ddd3fd;
+  --color-emerald-300: #c2b2fa;
+  --color-emerald-400: #aa94f5;
+  --color-emerald-500: #967af0;
+  --color-emerald-600: #7c5fdc;
+}
 html[data-theme="coral"] {
-  --siq-accent-rgb: 249 115 22;
-  --color-emerald-200: #fed7aa;
-  --color-emerald-300: #fdba74;
-  --color-emerald-400: #fb923c;
-  --color-emerald-500: #f97316;
-  --color-emerald-600: #ea580c;
+  --siq-accent-rgb: 245 117 74;
+  --siq-accent-fg: #1a0a04;
+  --color-emerald-200: #fcd3c4;
+  --color-emerald-300: #f9b096;
+  --color-emerald-400: #f78f6b;
+  --color-emerald-500: #f5754a;
+  --color-emerald-600: #e05b30;
 }
-
 html[data-theme="amber"] {
-  --siq-accent-rgb: 245 158 11;
-  --color-emerald-200: #fde68a;
-  --color-emerald-300: #fcd34d;
-  --color-emerald-400: #fbbf24;
-  --color-emerald-500: #f59e0b;
-  --color-emerald-600: #d97706;
+  --siq-accent-rgb: 240 168 40;
+  --siq-accent-fg: #1a1102;
+  --color-emerald-200: #fbe3b0;
+  --color-emerald-300: #f8cf78;
+  --color-emerald-400: #f4bb4a;
+  --color-emerald-500: #f0a828;
+  --color-emerald-600: #d38e12;
 }
-
 html[data-theme="silver"] {
-  --siq-accent-rgb: 228 228 231;
+  --siq-accent-rgb: 212 212 218;
+  --siq-accent-fg: #111114;
   --color-emerald-200: #fafafa;
-  --color-emerald-300: #f4f4f5;
-  --color-emerald-400: #e4e4e7;
-  --color-emerald-500: #d4d4d8;
-  --color-emerald-600: #a1a1aa;
+  --color-emerald-300: #f1f1f4;
+  --color-emerald-400: #e2e2e7;
+  --color-emerald-500: #d4d4da;
+  --color-emerald-600: #a8a8b0;
 }
 
+/* A bare `border` utility never paints: Tailwind v4 would draw it in currentColor.
+   Borders only show where a colour utility asks for one (base layer, so utilities win). */
+@layer base {
+  *,
+  ::before,
+  ::after,
+  ::backdrop {
+    border-color: transparent;
+  }
+}
+
+/* ---------------------------------------------------------------- Base */
 html,
 body {
-  background-color: #070709;
-  color: #f4f4f5;
+  background-color: var(--siq-frame);
+  color: var(--siq-text-1);
   font-family: var(--siq-font-sans), ui-sans-serif, system-ui, sans-serif;
   font-feature-settings: "cv02", "cv03", "cv04", "cv11";
   -webkit-font-smoothing: antialiased;
@@ -138,61 +218,305 @@ body {
   scroll-behavior: smooth;
 }
 
+::selection {
+  background: rgb(var(--siq-accent-rgb) / 0.32);
+  color: #fff;
+}
+
+/* Lucide: one stroke weight everywhere */
+:where(svg.lucide) {
+  stroke-width: 1.85;
+}
+
+/* Buttons: the label's line box matches the 16px icon box, so the text's cap
+   height and the icon share one optical centre; icons never shrink. */
+:where(.siq-btn, .siq-cta, .siq-chip, .siq-seg-item, .siq-menu-item, .siq-icon-btn, .siq-voice-dock-button) {
+  line-height: 16px;
+}
+:where(button, [role="button"], a, label) > svg {
+  flex-shrink: 0;
+}
+
+/* Scrollbars: a slim theme-tinted thumb, no track, no arrow buttons.
+   (Never set the standard scrollbar-width/-color on scrolling elements: in
+   Chromium they switch these styles off and bring the native arrows back.) */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-track-piece {
+  background: transparent;
+}
+::-webkit-scrollbar-button {
+  display: none;
+  width: 0;
+  height: 0;
+}
+::-webkit-scrollbar-thumb {
+  min-height: 32px;
+  border: 2px solid transparent;
+  border-radius: 999px;
+  background: rgb(var(--siq-accent-rgb) / 0.22) padding-box;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgb(var(--siq-accent-rgb) / 0.42) padding-box;
+}
+::-webkit-scrollbar-thumb:active {
+  background: rgb(var(--siq-accent-rgb) / 0.55) padding-box;
+}
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+/* ============================================================================
+ * No hairline borders
+ * ----------------------------------------------------------------------------
+ * The interface separates surfaces by tone, not by outlines. Hairline and tint
+ * border utilities left in older markup are neutralised here (unlayered, so it
+ * wins over the utilities layer). Width stays, so nothing shifts by a pixel.
+ * ========================================================================== */
+:where(
+  [class*="border-white/"],
+  [class*="border-black/"],
+  [class*="border-zinc-"],
+  [class*="border-neutral-"],
+  [class*="border-emerald-"],
+  [class*="border-rose-"],
+  [class*="border-amber-"],
+  [class*="border-sky-"],
+  [class*="border-dashed"],
+  [class*="border-[#"]
+):not(.animate-spin, .siq-keep-border, .siq-keep-border *) {
+  border-color: transparent;
+}
+:where([class*="divide-white/"], [class*="divide-zinc-"]) > * {
+  border-color: transparent;
+}
+:where(
+  [class*="ring-white/"],
+  [class*="ring-black/"],
+  [class*="ring-zinc-"],
+  [class*="ring-inset"],
+  [class*="ring-emerald-"],
+  [class*="ring-rose-"],
+  [class*="ring-amber-"],
+  [class*="ring-sky-"]
+):not(.siq-keep-border) {
+  --tw-ring-color: transparent;
+}
+/* no glows and no shadow-drawn outlines on controls: arbitrary shadow utilities
+   (coloured halos, inset 1px "borders") are switched off. Floating layers carry
+   their own elevation through .siq-float; .siq-keep-shadow opts back in. */
+:where([class*="shadow-["]):not(.siq-keep-shadow) {
+  --tw-shadow: 0 0 #0000;
+}
+
+/* ============================================================================
+ * Glass — floating layers only
+ * ========================================================================== */
+.siq-glass,
+.siq-glass-liquid,
+.siq-float {
+  background: var(--siq-float-bg);
+  box-shadow: var(--siq-float-hi), var(--siq-float-shadow);
+  -webkit-backdrop-filter: blur(var(--siq-float-blur)) saturate(var(--siq-float-sat));
+}
+@supports (backdrop-filter: blur(1px)) {
+  .siq-glass,
+  .siq-glass-liquid,
+  .siq-float {
+    backdrop-filter: blur(var(--siq-float-blur)) saturate(var(--siq-float-sat));
+  }
+}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .siq-glass,
+  .siq-glass-liquid,
+  .siq-float {
+    background: var(--siq-float-bg-solid);
+  }
+}
+
+/* nested glass (a card inside a popover) is tinted only: its blur would only
+   sample the parent's paint, and stacked blur layers cost frames for nothing */
+:is(.siq-glass, .siq-glass-liquid, .siq-float) :is(.siq-glass, .siq-glass-liquid, .siq-float) {
+  background: var(--siq-fill-2);
+  box-shadow: var(--siq-float-hi);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+/* thin glass for chips laid over video */
+.siq-glass-thin {
+  background: rgb(12 12 14 / 0.5);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.06);
+  -webkit-backdrop-filter: blur(16px) saturate(150%);
+}
+@supports (backdrop-filter: blur(1px)) {
+  .siq-glass-thin {
+    backdrop-filter: blur(16px) saturate(150%);
+  }
+}
+
+/* Modal scrim. It blurs through its ::before layer, so the dialog it holds is
+   never inside a backdrop root and keeps its own glass. */
+.siq-backdrop {
+  isolation: isolate;
+  background: rgb(4 4 6 / 0.5);
+}
+.siq-backdrop::before {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  pointer-events: none;
+  content: "";
+  -webkit-backdrop-filter: blur(6px) saturate(115%);
+}
+@supports (backdrop-filter: blur(1px)) {
+  .siq-backdrop::before {
+    backdrop-filter: blur(6px) saturate(115%);
+  }
+}
+
+/* Legacy decorative edge light: retired (no coloured outlines) */
+.siq-edge-light::before {
+  content: none;
+}
+
+/* ============================================================================
+ * Brand mark
+ * ========================================================================== */
 .siq-mark {
   display: inline-flex;
   align-items: flex-start;
-  gap: .105em;
-  color: #f5f3ff;
-  height: .9em;
+  gap: 0.105em;
+  color: #f4f4f6;
+  height: 0.9em;
 }
-
 .siq-mark > span {
   display: block;
-  height: .78em;
+  height: 0.78em;
   flex: none;
 }
-
 .siq-mark-s {
-  width: .59em;
+  width: 0.59em;
   background: currentColor;
   clip-path: polygon(22% 0, 100% 0, 100% 19%, 31% 19%, 23% 25%, 23% 40%, 80% 40%, 100% 55%, 100% 81%, 78% 100%, 0 100%, 0 81%, 69% 81%, 77% 75%, 77% 60%, 20% 60%, 0 44%, 0 19%);
 }
-
 .siq-mark-i {
-  width: .2em;
+  width: 0.2em;
   background: currentColor;
   clip-path: polygon(0 16%, 100% 0, 100% 84%, 0 100%);
 }
-
 .siq-mark-q {
   position: relative;
-  width: .64em;
+  width: 0.64em;
   color: var(--color-emerald-400);
 }
-
 .siq-mark-q::before,
 .siq-mark-q::after {
   position: absolute;
   background: currentColor;
   content: "";
 }
-
 .siq-mark-q::before {
   inset: 0;
   clip-path: polygon(evenodd, 21% 0, 79% 0, 100% 18%, 100% 81%, 79% 100%, 21% 100%, 0 81%, 0 18%, 21% 0, 31% 20%, 22% 27%, 22% 73%, 31% 80%, 69% 80%, 78% 73%, 78% 27%, 69% 20%, 31% 20%);
 }
-
 .siq-mark-q::after {
   inset: 61% -8% -14% 58%;
   clip-path: polygon(23% 0, 100% 72%, 100% 100%, 66% 100%, 0 30%);
 }
 
+/* siqord wordmark: o, r and d drawn in the same chamfered geometry as S, I and Q */
+.siq-mark-o {
+  width: 0.64em;
+  background: currentColor;
+  clip-path: polygon(evenodd, 21% 0, 79% 0, 100% 18%, 100% 81%, 79% 100%, 21% 100%, 0 81%, 0 18%, 21% 0, 31% 20%, 22% 27%, 22% 73%, 31% 80%, 69% 80%, 78% 73%, 78% 27%, 69% 20%, 31% 20%);
+}
+.siq-mark-r {
+  width: 0.58em;
+  background: currentColor;
+  clip-path: polygon(evenodd, 0 0, 74% 0, 100% 18%, 100% 44%, 82% 57%, 100% 100%, 76% 100%, 58% 60%, 22% 60%, 22% 100%, 0 100%, 0 0, 22% 19%, 22% 42%, 68% 42%, 78% 35%, 78% 26%, 68% 19%, 22% 19%);
+}
+.siq-mark-d {
+  width: 0.62em;
+  background: currentColor;
+  clip-path: polygon(evenodd, 0 0, 72% 0, 100% 21%, 100% 79%, 72% 100%, 0 100%, 0 0, 22% 19%, 22% 81%, 64% 81%, 78% 70%, 78% 30%, 64% 19%, 22% 19%);
+}
+
+/* Start-up screen: writes "siqord" letter by letter, then lifts away */
+.siq-splash {
+  position: fixed;
+  z-index: 1000;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: var(--siq-frame);
+  transition: opacity 380ms ease, visibility 380ms;
+}
+.siq-splash[data-leaving="true"] {
+  visibility: hidden;
+  opacity: 0;
+}
+.siq-splash-inner {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 22px;
+}
+.siq-splash .siq-mark {
+  height: 0.9em;
+  font-size: 56px;
+}
+.siq-splash .siq-mark > span {
+  opacity: 0;
+  animation: siq-write 520ms var(--siq-ease-out) forwards;
+}
+.siq-splash .siq-mark > span:nth-child(1) { animation-delay: 80ms; }
+.siq-splash .siq-mark > span:nth-child(2) { animation-delay: 170ms; }
+.siq-splash .siq-mark > span:nth-child(3) { animation-delay: 260ms; }
+.siq-splash .siq-mark > span:nth-child(4) { animation-delay: 350ms; }
+.siq-splash .siq-mark > span:nth-child(5) { animation-delay: 440ms; }
+.siq-splash .siq-mark > span:nth-child(6) { animation-delay: 530ms; }
+@keyframes siq-write {
+  from { opacity: 0; transform: translateY(10px); filter: blur(6px); }
+  to { opacity: 1; transform: none; filter: none; }
+}
+.siq-splash-bar {
+  position: relative;
+  width: 120px;
+  height: 2px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--siq-fill-2);
+}
+.siq-splash-bar::after {
+  position: absolute;
+  inset: 0;
+  width: 40%;
+  border-radius: inherit;
+  background: var(--color-emerald-400);
+  content: "";
+  animation: siq-splash-sweep 1.1s ease-in-out infinite;
+}
+@keyframes siq-splash-sweep {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(250%); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .siq-splash .siq-mark > span { animation: none; opacity: 1; }
+  .siq-splash-bar::after { animation: none; width: 100%; }
+}
+
+/* ============================================================================
+ * Auth
+ * ========================================================================== */
 .siq-auth {
   display: grid;
   min-height: 100dvh;
-  background: #0a0a0f;
+  background: var(--siq-frame);
 }
-
 .siq-auth-brand {
   position: relative;
   isolation: isolate;
@@ -201,11 +525,11 @@ body {
   justify-content: center;
   min-width: 0;
   overflow: hidden;
-  border-bottom: 1px solid rgb(255 255 255 / .08);
-  background: radial-gradient(ellipse at 15% 100%, rgb(var(--siq-accent-rgb) / .14), transparent 64%), #101017;
+  background:
+    radial-gradient(70% 60% at 12% 100%, rgb(var(--siq-accent-rgb) / 0.12), transparent 70%),
+    var(--siq-sidebar);
   padding: clamp(1.75rem, 5vw, 4.5rem);
 }
-
 .siq-auth-brand::before,
 .siq-auth-brand::after {
   position: absolute;
@@ -214,22 +538,18 @@ body {
   pointer-events: none;
   content: "";
 }
-
 .siq-auth-brand::before {
-  background: linear-gradient(128deg, rgb(var(--siq-accent-rgb) / .3), transparent 66%);
+  background: linear-gradient(128deg, rgb(var(--siq-accent-rgb) / 0.22), transparent 66%);
   clip-path: polygon(58% 0, 100% 0, 100% 41%, 57% 100%, 42% 100%, 92% 26%, 73% 26%, 14% 100%, 4% 100%);
-  opacity: .44;
+  opacity: 0.4;
 }
-
 .siq-auth-brand::after {
-  background: rgb(var(--siq-accent-rgb) / .26);
+  background: rgb(var(--siq-accent-rgb) / 0.18);
   clip-path: polygon(76% 0, 76.4% 0, 32.4% 100%, 32% 100%);
 }
-
 .siq-auth-wordmark {
   font-size: clamp(2.8rem, 9vw, 7.5rem);
 }
-
 .siq-auth-form {
   display: flex;
   min-width: 0;
@@ -237,16 +557,34 @@ body {
   justify-content: center;
   padding: clamp(1.5rem, 5vw, 4rem);
 }
+@media (width < 30rem) {
+  .siq-auth-brand,
+  .siq-auth-form {
+    padding-block: 1rem;
+  }
+  .siq-auth-wordmark {
+    font-size: 2.4rem;
+  }
+}
+@media (width >= 52rem) {
+  .siq-auth {
+    grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+  }
+}
 
+/* ============================================================================
+ * Switch
+ * ========================================================================== */
 .siq-switch-track {
   position: relative;
+  display: inline-block;
   width: 34px;
   height: 20px;
   flex: none;
   border-radius: 999px;
-  background: #4a4857;
+  background: var(--siq-fill-4);
+  transition: background-color 180ms ease;
 }
-
 .siq-switch-track::before {
   position: absolute;
   inset: 3px auto auto 3px;
@@ -254,349 +592,1017 @@ body {
   height: 14px;
   border-radius: 50%;
   background: #fafafa;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.4);
   content: "";
+  transition: translate 200ms var(--siq-ease-out);
 }
-
 .siq-switch[aria-checked="true"] > .siq-switch-track {
   background: var(--color-emerald-500);
 }
-
 .siq-switch[aria-checked="true"] > .siq-switch-track::before {
   translate: 14px 0;
 }
 
-@media (width < 30rem) {
-  .siq-auth-brand,
-  .siq-auth-form {
-    padding-block: 1rem;
-  }
-
-  .siq-auth-wordmark {
-    font-size: 2.4rem;
-  }
-}
-
-@media (width >= 52rem) {
-  .siq-auth {
-    grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
-  }
-
-  .siq-auth-brand {
-    border-right: 1px solid rgb(255 255 255 / .08);
-    border-bottom: 0;
-  }
-}
-
-.siq-workspace,
-.siq-header-panel[data-header-panel="voice"] {
-  --workspace-outline: rgb(255 255 255 / 0.09);
-  --header-panel-surface: #14151a;
-}
-
+/* ============================================================================
+ * Shell
+ * ----------------------------------------------------------------------------
+ * frame (window) → rail on the frame → sidebar + content: one inset card whose
+ * outer corners carry the same radius as the window.
+ * ========================================================================== */
 .siq-workspace {
   --workspace-radius: var(--siq-shell-radius);
-  --workspace-tab-width: 60px;
-  --workspace-sidebar: var(--siq-panel);
+  --workspace-tab-width: 64px;
+  --workspace-sidebar: var(--siq-sidebar);
+  --workspace-outline: transparent;
+  --header-panel-surface: var(--siq-float-bg-solid);
   position: relative;
   isolation: isolate;
-  border-radius: var(--workspace-radius);
-  background: var(--siq-canvas);
+  overflow: clip;
+  background: var(--siq-frame);
 }
 
-.siq-workspace[data-stage-maximized="true"] {
-  --workspace-radius: 0px;
-}
-
-.siq-workspace[data-stage-maximized="true"] .siq-workspace-content {
-  border: 0;
-  border-radius: 0;
-}
-
-.siq-workspace-tabs {
-  position: relative;
-  z-index: 1;
-  display: flex;
-  flex: 0 0 calc(var(--workspace-tab-width) + 1px);
-  flex-direction: column;
-  gap: 6px;
-  margin-right: -1px;
+.siq-workspace-navigation {
   min-height: 0;
-}
-
-.siq-workspace-tab {
-  position: relative;
-  isolation: isolate;
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: 100%;
-  height: 48px;
-  color: #b2b3bc;
-  cursor: pointer;
-  transition: color 160ms ease;
-}
-
-.siq-workspace-tab::before {
-  position: absolute;
-  z-index: -1;
-  inset: 0 1px 0 0;
-  border-radius: 13px 0 0 13px;
-  content: "";
-}
-
-.siq-workspace-tab:hover {
-  color: #fafafa;
-}
-
-.siq-workspace-tab[aria-current="page"] {
-  color: var(--color-emerald-300);
-}
-
-.siq-workspace-active-edge {
-  display: none;
-}
-
-@media (width >= 48rem) {
-  .siq-workspace-tab {
-    height: var(--workspace-tab-width);
-    padding-right: 1px;
-  }
-
-  .siq-workspace-active-edge {
-    position: absolute;
-    z-index: -1;
-    inset: 0 0 auto;
-    display: block;
-    border: 1px solid var(--workspace-outline);
-    border-right: 0;
-    border-radius: 13px 0 0 13px;
-    background: var(--workspace-sidebar);
-    pointer-events: none;
-    transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
-  }
-
-  .siq-workspace-active-edge[data-instant="true"] {
-    transition-duration: 0ms;
-  }
-}
-
-.siq-workspace-tab:focus-visible {
-  outline: none;
-}
-
-.siq-workspace-tab:focus-visible::before {
-  box-shadow: inset 0 0 0 2px var(--color-emerald-400);
-}
-
-.siq-workspace-tab-dot {
-  position: absolute;
-  top: 7px;
-  right: 7px;
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: #e4e4e7;
 }
 
 .siq-workspace-sidebar,
 .siq-workspace-content {
   overflow: clip;
-  border: 1px solid var(--workspace-outline);
 }
 
 .siq-workspace-sidebar {
+  margin-block: var(--siq-shell-gap);
   border-radius: var(--workspace-radius) 0 0 var(--workspace-radius);
-  background:
-    linear-gradient(180deg, rgb(255 255 255 / 0.028), transparent 160px),
-    var(--workspace-sidebar);
+  background: var(--siq-sidebar);
 }
 
 .siq-workspace-content {
-  border-left: 0;
+  position: relative;
+  margin: var(--siq-shell-gap) var(--siq-shell-gap) var(--siq-shell-gap) 0;
   border-radius: 0 var(--workspace-radius) var(--workspace-radius) 0;
-  background:
-    radial-gradient(120% 60% at 50% -10%, rgb(var(--siq-accent-rgb) / 0.05), transparent 60%),
-    var(--siq-content);
+  background: var(--siq-content);
+  box-shadow: -1px 0 0 rgb(0 0 0 / 0.35);
 }
 
+.siq-workspace[data-stage-maximized="true"] .siq-workspace-content {
+  margin: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+/* Rail */
+.siq-workspace-tabs {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex: 0 0 var(--workspace-tab-width);
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  min-height: 0;
+  padding-top: 2px;
+}
+
+.siq-workspace-tab {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 100%;
+  height: 48px;
+  color: var(--siq-text-2);
+  cursor: pointer;
+  transition: color 160ms ease;
+}
+
+/* left indicator: hover → short, active → tall */
+.siq-workspace-tab::before {
+  position: absolute;
+  left: 0;
+  top: 50%;
+  width: 3px;
+  height: 0;
+  border-radius: 0 3px 3px 0;
+  background: var(--siq-text-1);
+  transform: translateY(-50%);
+  content: "";
+  transition: height 220ms var(--siq-ease-out);
+}
+.siq-workspace-tab:hover::before {
+  height: 14px;
+}
+.siq-workspace-tab[aria-current="page"]::before {
+  height: 26px;
+}
+.siq-workspace-tab:hover {
+  color: var(--siq-text-1);
+}
+.siq-workspace-tab[aria-current="page"] {
+  color: var(--siq-text-1);
+}
+.siq-workspace-tab:focus-visible {
+  outline: none;
+}
+.siq-workspace-tab:focus-visible .siq-rail-icon {
+  box-shadow: 0 0 0 2px var(--siq-frame), 0 0 0 4px rgb(var(--siq-accent-rgb) / 0.8);
+}
+.siq-workspace-active-edge {
+  display: none;
+}
+.siq-workspace-tab.siq-close-navigation {
+  display: none;
+}
+
+.siq-rail-icon {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  overflow: hidden;
+  border-radius: 12px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  transition: border-radius 220ms var(--siq-ease-out), filter 160ms ease, background-color 160ms ease, color 160ms ease;
+}
+.siq-workspace-tab:hover .siq-rail-icon {
+  filter: brightness(1.1);
+}
+.siq-workspace-tab:active .siq-rail-icon {
+  filter: brightness(0.9);
+}
+.siq-rail-home {
+  background: var(--siq-fill-2);
+  color: var(--siq-text-2);
+}
+.siq-workspace-tab:hover .siq-rail-home {
+  background: var(--siq-fill-3);
+  color: var(--siq-text-1);
+}
+.siq-workspace-tab[aria-current="page"] .siq-rail-home {
+  background: var(--color-emerald-500);
+  color: var(--siq-accent-fg);
+}
+.siq-rail-add {
+  background: var(--siq-fill-1);
+  color: var(--siq-text-3);
+}
+.siq-workspace-tab:hover .siq-rail-add {
+  background: var(--siq-fill-3);
+  color: var(--siq-text-1);
+}
+.siq-rail-badge {
+  position: absolute;
+  right: 8px;
+  bottom: 2px;
+  min-width: 18px;
+  height: 18px;
+  border: 3px solid var(--siq-frame);
+  border-radius: 999px;
+  padding: 0 4px;
+  background: var(--siq-danger);
+  color: #fff;
+  font-size: 9.5px;
+  font-weight: 800;
+  line-height: 12px;
+  text-align: center;
+  animation: siq-pop 360ms var(--siq-ease-spring);
+}
+.siq-workspace-tab-dot {
+  position: absolute;
+  top: 50%;
+  left: 0;
+  width: 3px;
+  height: 8px;
+  border-radius: 0 3px 3px 0;
+  background: var(--siq-text-1);
+  transform: translateY(-50%);
+}
+.siq-workspace-tab[aria-current="page"] .siq-workspace-tab-dot,
+.siq-workspace-tab:hover .siq-workspace-tab-dot {
+  display: none;
+}
+.siq-rail-divider {
+  width: 24px;
+  height: 2px;
+  margin: 2px auto 4px;
+  border-radius: 2px;
+  background: var(--siq-fill-3);
+}
+.siq-rail-tooltip {
+  pointer-events: none;
+  position: fixed;
+  z-index: 130;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border-radius: var(--siq-r-sm);
+  padding: 6px 10px;
+  color: var(--siq-text-1);
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+/* Header */
 .siq-workspace-header {
-  --header-gutter: 16px;
   position: relative;
   z-index: 20;
   flex: none;
 }
-
+.siq-workspace-header > header {
+  position: relative;
+  background: transparent;
+  box-shadow: inset 0 -1px 0 rgb(0 0 0 / 0.28);
+}
+.siq-header-slot {
+  position: relative;
+}
 .siq-header-trigger {
   position: relative;
-  /* Always above its liquid panel, so the closing pill never covers the icon */
   z-index: 2;
 }
+.siq-header-trigger[aria-expanded="true"] {
+  background: var(--siq-fill-3) !important;
+  color: var(--siq-text-1) !important;
+}
 
+/* Header panels: glass popovers portalled to <body> (HeaderPanel.tsx) */
+.siq-header-panel {
+  --header-panel-width: 340px;
+  position: fixed;
+  z-index: 90;
+  display: flex;
+  width: var(--header-panel-width);
+  max-width: calc(100vw - 24px);
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: var(--siq-r-lg);
+  transform-origin: top right;
+}
+.siq-header-panel[data-header-panel="search"] {
+  --header-panel-width: 520px;
+}
+.siq-header-panel[data-header-panel="pins"] {
+  --header-panel-width: 360px;
+}
+.siq-header-panel[data-header-panel="invite"] {
+  --header-panel-width: 380px;
+}
+.siq-header-panel[data-header-panel="notifications"] {
+  --header-panel-width: 380px;
+}
+.siq-header-panel[data-header-panel="voice"] {
+  --header-panel-width: 320px;
+  transform-origin: bottom left;
+}
+.siq-header-panel-content {
+  position: relative;
+  display: flex;
+  min-height: 0;
+  flex: 1 1 auto;
+  flex-direction: column;
+  max-height: inherit;
+  overflow: hidden;
+}
+/* legacy hooks kept so older markup stays harmless */
+.siq-liquid-canvas {
+  display: none;
+}
+.siq-liquid-content,
+.siq-liquid-content-static {
+  position: relative;
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* Members rail */
+.siq-members-rail {
+  background: transparent !important;
+  box-shadow: inset 1px 0 0 rgb(0 0 0 / 0.3);
+}
+
+/* Profile dock */
+.siq-profile-dock {
+  background: transparent !important;
+}
+.siq-profile-card {
+  position: relative;
+  border-radius: var(--siq-r-md);
+  background: var(--siq-fill-1);
+}
+
+/* Voice dock buttons (sidebar connection card) */
 .siq-voice-dock-button {
   display: flex;
-  min-height: 32px;
+  height: 32px;
   align-items: center;
   justify-content: center;
-  border: 1px solid var(--workspace-outline);
-  border-radius: 8px;
-  background: #16171d;
-  color: var(--color-zinc-300);
-  transition: color 150ms, background-color 150ms, border-color 150ms;
+  border-radius: var(--siq-r-sm);
+  background: var(--siq-fill-2);
+  color: var(--siq-text-2);
+  transition: color 150ms ease, background-color 150ms ease;
 }
-
-.siq-voice-dock-button:hover,
+.siq-voice-dock-button:hover {
+  background: var(--siq-fill-3);
+  color: var(--siq-text-1);
+}
 .siq-voice-dock-button[aria-pressed="true"] {
-  border-color: rgb(var(--siq-accent-rgb) / 0.4);
-  background: rgb(var(--siq-accent-rgb) / 0.13);
+  background: rgb(var(--siq-accent-rgb) / 0.16);
   color: var(--color-emerald-300);
 }
+.siq-voice-dock-button[data-danger="true"][aria-pressed="true"] {
+  background: rgb(var(--siq-danger-rgb) / 0.16);
+  color: #fda4af;
+}
 
+/* ============================================================================
+ * Navigation rows
+ * ========================================================================== */
+.siq-nav-item {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  align-items: center;
+  gap: 0.6rem;
+  border-radius: var(--siq-r-sm);
+  padding: 0.4rem 0.6rem;
+  color: var(--siq-text-2);
+  font-size: 0.875rem;
+  text-align: left;
+  transition: color 140ms ease, background-color 140ms ease;
+}
+.siq-nav-item::before {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  border-radius: inherit;
+  content: "";
+  transition: background-color 140ms ease;
+}
+.siq-nav-item:hover {
+  color: var(--siq-text-1);
+}
+.siq-nav-item:hover::before {
+  background: var(--siq-fill-1);
+}
+.siq-nav-item:active::before {
+  background: var(--siq-fill-2);
+}
+.siq-nav-item[data-unread="true"] {
+  color: var(--siq-text-1);
+  font-weight: 600;
+}
+.siq-nav-item[data-selected="true"] {
+  color: #fff;
+  font-weight: 600;
+}
+.siq-nav-item[data-selected="true"]::before {
+  background: transparent;
+}
+.siq-nav-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: var(--siq-r-xs);
+  color: var(--siq-text-3);
+  transition: color 140ms ease;
+}
+.siq-nav-item:hover .siq-nav-icon {
+  color: var(--siq-text-2);
+}
+.siq-nav-item[data-selected="true"] .siq-nav-icon {
+  color: var(--siq-text-1);
+  background: transparent;
+  box-shadow: none;
+}
+.siq-nav-highlight {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--siq-fill-3);
+}
+.siq-nav-highlight::before {
+  content: none;
+}
+.siq-section-label {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding-inline: 0.5rem;
+  color: var(--siq-text-3);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  transition: color 140ms ease;
+}
+.siq-section-label:hover {
+  color: var(--siq-text-2);
+}
+
+/* ============================================================================
+ * Controls — one family: 32px controls, 8px corners, fills not outlines
+ * ========================================================================== */
+@layer components {
+  .siq-btn {
+    display: inline-flex;
+    height: 34px;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    border-radius: var(--siq-r-sm);
+    padding-inline: 14px;
+    background: var(--siq-fill-2);
+    color: var(--siq-text-1);
+    font-size: 13px;
+    font-weight: 600;
+    white-space: nowrap;
+    transition: background-color 140ms ease, color 140ms ease, filter 120ms ease;
+  }
+  .siq-btn:hover {
+    background: var(--siq-fill-3);
+  }
+  .siq-btn:active {
+    filter: brightness(0.9);
+  }
+  .siq-btn:disabled {
+    cursor: not-allowed;
+    opacity: 0.45;
+  }
+  .siq-btn-sm {
+    height: 28px;
+    gap: 6px;
+    padding-inline: 10px;
+    font-size: 12px;
+  }
+  .siq-btn-lg {
+    height: 40px;
+    padding-inline: 18px;
+    font-size: 13.5px;
+  }
+  .siq-btn-primary {
+    background: var(--color-emerald-500);
+    color: var(--siq-accent-fg);
+  }
+  .siq-btn-primary:hover {
+    background: var(--color-emerald-400);
+  }
+  .siq-btn-danger {
+    background: var(--siq-danger);
+    color: #fff;
+  }
+  .siq-btn-danger:hover {
+    background: #fb5b74;
+  }
+  .siq-btn-danger-soft {
+    background: rgb(var(--siq-danger-rgb) / 0.14);
+    color: #fda4af;
+  }
+  .siq-btn-danger-soft:hover {
+    background: rgb(var(--siq-danger-rgb) / 0.22);
+    color: #fecdd3;
+  }
+  .siq-btn-ghost {
+    background: transparent;
+    color: var(--siq-text-2);
+  }
+  .siq-btn-ghost:hover {
+    background: var(--siq-fill-2);
+    color: var(--siq-text-1);
+  }
+
+  .siq-icon-btn {
+    display: inline-flex;
+    width: 32px;
+    height: 32px;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: center;
+    border-radius: var(--siq-r-sm);
+    background: transparent;
+    color: var(--siq-text-2);
+    transition: background-color 140ms ease, color 140ms ease, filter 120ms ease;
+  }
+  .siq-icon-btn:hover {
+    background: var(--siq-fill-2);
+    color: var(--siq-text-1);
+  }
+  .siq-icon-btn:active {
+    filter: brightness(0.85);
+  }
+  .siq-icon-btn:disabled {
+    cursor: not-allowed;
+    opacity: 0.4;
+  }
+  .siq-icon-btn[aria-pressed="true"],
+  .siq-icon-btn[aria-expanded="true"],
+  .siq-icon-btn[data-active="true"] {
+    background: var(--siq-fill-3);
+    color: var(--siq-text-1);
+  }
+  .siq-icon-btn-sm {
+    width: 28px;
+    height: 28px;
+    border-radius: var(--siq-r-xs);
+  }
+  .siq-icon-btn-lg {
+    width: 40px;
+    height: 40px;
+    border-radius: var(--siq-r-md);
+  }
+  .siq-icon-btn-filled {
+    background: var(--siq-fill-2);
+  }
+  .siq-icon-btn-filled:hover {
+    background: var(--siq-fill-3);
+  }
+
+  .siq-chip {
+    display: inline-flex;
+    height: 22px;
+    align-items: center;
+    gap: 5px;
+    border-radius: var(--siq-r-xs);
+    padding-inline: 7px;
+    background: var(--siq-fill-2);
+    color: var(--siq-text-2);
+    font-size: 11px;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+  .siq-chip-accent {
+    background: rgb(var(--siq-accent-rgb) / 0.14);
+    color: var(--color-emerald-300);
+  }
+  .siq-chip-live {
+    background: var(--siq-live);
+    color: #fff;
+    font-size: 10px;
+    font-weight: 800;
+    letter-spacing: 0.06em;
+  }
+
+  .siq-kbd {
+    display: inline-flex;
+    height: 18px;
+    min-width: 18px;
+    align-items: center;
+    justify-content: center;
+    border-radius: 5px;
+    padding-inline: 5px;
+    background: var(--siq-fill-2);
+    color: var(--siq-text-3);
+    font-family: var(--font-mono);
+    font-size: 10px;
+  }
+
+  .siq-card {
+    border-radius: var(--siq-r-md);
+    background: var(--siq-fill-1);
+  }
+
+  .siq-field {
+    width: 100%;
+    height: 36px;
+    border-radius: var(--siq-r-sm);
+    padding-inline: 12px;
+    background: var(--siq-fill-2);
+    color: var(--siq-text-1);
+    font-size: 13px;
+    outline: none;
+    transition: background-color 140ms ease, box-shadow 140ms ease;
+  }
+  .siq-field::placeholder {
+    color: var(--siq-text-3);
+  }
+  .siq-field:hover {
+    background: var(--siq-fill-3);
+  }
+  .siq-field:focus {
+    background: var(--siq-fill-3);
+    box-shadow: 0 0 0 2px rgb(var(--siq-accent-rgb) / 0.45);
+  }
+
+  /* segmented control */
+  .siq-seg {
+    display: grid;
+    grid-auto-columns: minmax(0, 1fr);
+    grid-auto-flow: column;
+    gap: 2px;
+    border-radius: var(--siq-r-sm);
+    padding: 2px;
+    background: var(--siq-sunken);
+  }
+  .siq-seg-item {
+    position: relative;
+    isolation: isolate;
+    display: inline-flex;
+    height: 28px;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    border-radius: var(--siq-r-xs);
+    padding-inline: 8px;
+    color: var(--siq-text-3);
+    font-size: 12px;
+    font-weight: 600;
+    white-space: nowrap;
+    transition: color 140ms ease;
+  }
+  .siq-seg-item:hover {
+    color: var(--siq-text-1);
+  }
+  .siq-seg-item[aria-pressed="true"],
+  .siq-seg-item[aria-checked="true"] {
+    color: var(--siq-text-1);
+  }
+  .siq-seg-pill {
+    position: absolute;
+    z-index: -1;
+    inset: 0;
+    border-radius: inherit;
+    background: var(--siq-fill-4);
+  }
+
+  /* menu rows inside glass popovers */
+  .siq-menu-item {
+    display: flex;
+    width: 100%;
+    min-height: 32px;
+    align-items: center;
+    gap: 10px;
+    border-radius: var(--siq-r-xs);
+    padding: 6px 10px;
+    color: var(--siq-text-1);
+    font-size: 13px;
+    font-weight: 500;
+    text-align: left;
+    transition: background-color 120ms ease, color 120ms ease;
+  }
+  .siq-menu-item:hover,
+  .siq-menu-item[data-highlighted="true"] {
+    background: var(--siq-fill-3);
+  }
+  .siq-menu-item[data-danger="true"] {
+    color: #fb7185;
+  }
+  .siq-menu-item[data-danger="true"]:hover {
+    background: rgb(var(--siq-danger-rgb) / 0.16);
+    color: #fda4af;
+  }
+  .siq-menu-sep {
+    height: 1px;
+    margin: 4px 6px;
+    background: var(--siq-fill-2);
+  }
+  .siq-menu-label {
+    padding: 6px 10px 4px;
+    color: var(--siq-text-3);
+    font-size: 11px;
+    font-weight: 600;
+  }
+
+  .siq-tooltip {
+    pointer-events: none;
+    z-index: 140;
+    border-radius: var(--siq-r-xs);
+    padding: 5px 9px;
+    color: var(--siq-text-1);
+    font-size: 12px;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+}
+
+/* Legacy names mapped onto the family above */
+.siq-press {
+  transition: filter 120ms ease, background-color 140ms ease, color 140ms ease, box-shadow 160ms ease;
+}
+.siq-press:active {
+  filter: brightness(0.88);
+}
+
+.siq-cta {
+  position: relative;
+  border-radius: var(--siq-r-sm);
+  background: var(--color-emerald-500);
+  color: var(--siq-accent-fg);
+  font-weight: 650;
+  transition: background-color 140ms ease, filter 120ms ease;
+}
+.siq-cta::after {
+  content: none;
+}
+.siq-cta:hover {
+  background: var(--color-emerald-400);
+}
+.siq-cta:active {
+  filter: brightness(0.9);
+}
+.siq-cta:disabled {
+  filter: saturate(0.5) brightness(0.75);
+}
+
+/* ============================================================================
+ * Chat
+ * ========================================================================== */
+.siq-composer {
+  position: relative;
+  border-radius: var(--siq-r-lg);
+  background: var(--siq-raised);
+  box-shadow: 0 1px 0 rgb(255 255 255 / 0.03) inset, 0 10px 30px -20px rgb(0 0 0 / 0.9);
+  transition: box-shadow 180ms ease, background-color 180ms ease;
+}
+.siq-composer:focus-within {
+  background: #1c1c21;
+  box-shadow: 0 0 0 1px rgb(var(--siq-accent-rgb) / 0.35), 0 10px 30px -20px rgb(0 0 0 / 0.9);
+}
+
+.siq-message {
+  transition: background-color 120ms ease;
+}
+.siq-message:hover {
+  background: rgb(255 255 255 / 0.022);
+}
+.siq-message::before {
+  content: none;
+}
+.siq-message-enter {
+  animation: siq-message-in 320ms var(--siq-ease-out) both;
+}
+.siq-toolbar {
+  animation: siq-toolbar-in 160ms var(--siq-ease-out);
+}
+@keyframes siq-toolbar-in {
+  from { opacity: 0; transform: translateY(3px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes siq-message-in {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
+
+.siq-reaction {
+  transition: background-color 140ms ease, filter 120ms ease;
+}
+.siq-reaction:hover {
+  filter: brightness(1.12);
+}
+.siq-reaction:active {
+  filter: brightness(0.88);
+}
+
+.siq-day-divider {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border-radius: 999px;
+  padding: 3px 10px;
+  background: var(--siq-fill-1);
+  color: var(--siq-text-3);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+/* ============================================================================
+ * Decorative helpers (kept quiet)
+ * ========================================================================== */
+.siq-grid-bg {
+  background-image: radial-gradient(rgb(255 255 255 / 0.045) 1px, transparent 1px);
+  background-size: 22px 22px;
+}
+.siq-grain {
+  background-image: none;
+}
+.siq-bezel,
+.siq-bezel-sm {
+  box-shadow: 0 10px 30px -18px rgb(0 0 0 / 0.8);
+}
+.siq-ambient {
+  position: relative;
+  isolation: isolate;
+  overflow: clip;
+}
+.siq-hero-tile {
+  position: relative;
+  display: grid;
+  place-items: center;
+  border-radius: var(--siq-r-xl);
+  background: var(--siq-fill-2);
+  color: var(--siq-text-1);
+}
+.siq-gradient-text {
+  color: var(--siq-text-1);
+}
+
+/* ============================================================================
+ * Live / presence
+ * ========================================================================== */
+.siq-live-dot {
+  position: relative;
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--siq-success);
+}
+.siq-live-dot::after {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  content: "";
+  background: inherit;
+  animation: siq-ping 2s cubic-bezier(0, 0, 0.2, 1) infinite;
+}
+.siq-live-dot[data-tone="live"] {
+  background: var(--siq-live);
+}
+@keyframes siq-ping {
+  75%, 100% { transform: scale(2.4); opacity: 0; }
+}
+@keyframes siq-pop {
+  0% { transform: scale(0.5); opacity: 0; }
+  100% { transform: scale(1); opacity: 1; }
+}
+.siq-speaking-ring {
+  box-shadow: 0 0 0 2px var(--siq-content), 0 0 0 4px var(--siq-success);
+}
+
+/* ============================================================================
+ * Range sliders
+ * ========================================================================== */
+.siq-workspace input[type="range"]:not(.siq-color-hue),
+.siq-range {
+  appearance: none;
+  -webkit-appearance: none;
+  height: 18px;
+  background: transparent;
+  cursor: pointer;
+}
+.siq-workspace input[type="range"]:not(.siq-color-hue)::-webkit-slider-runnable-track,
+.siq-range::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 999px;
+  background: var(--siq-fill-4);
+}
+.siq-workspace input[type="range"]:not(.siq-color-hue)::-moz-range-track,
+.siq-range::-moz-range-track {
+  height: 4px;
+  border-radius: 999px;
+  background: var(--siq-fill-4);
+}
+.siq-workspace input[type="range"]:not(.siq-color-hue)::-moz-range-progress,
+.siq-range::-moz-range-progress {
+  height: 4px;
+  border-radius: 999px;
+  background: var(--color-emerald-500);
+}
+.siq-workspace input[type="range"]:not(.siq-color-hue)::-webkit-slider-thumb,
+.siq-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 14px;
+  height: 14px;
+  margin-top: -5px;
+  border: 0;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 4px rgb(0 0 0 / 0.5);
+  transition: box-shadow 160ms ease;
+}
+.siq-workspace input[type="range"]:not(.siq-color-hue)::-moz-range-thumb,
+.siq-range::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border: 0;
+  border-radius: 50%;
+  background: #fff;
+}
+.siq-workspace input[type="range"]:not(.siq-color-hue):hover::-webkit-slider-thumb,
+.siq-range:hover::-webkit-slider-thumb {
+  box-shadow: 0 0 0 5px rgb(var(--siq-accent-rgb) / 0.2), 0 1px 4px rgb(0 0 0 / 0.5);
+}
+
+/* hue slider (colour picker) */
 .siq-color-hue {
   --hue-spectrum: linear-gradient(to right in srgb, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00);
   appearance: none;
   background: transparent;
 }
-
 .siq-color-hue::-webkit-slider-runnable-track {
   height: 8px;
   border-radius: 999px;
   background: var(--hue-spectrum);
 }
-
 .siq-color-hue::-moz-range-track {
   height: 8px;
   border-radius: 999px;
   background: var(--hue-spectrum);
 }
-
 .siq-color-hue::-webkit-slider-thumb {
   appearance: none;
   width: 16px;
   height: 16px;
   margin-top: -4px;
-  border: 2px solid #14151a;
+  border: 2px solid #141417;
   border-radius: 50%;
   background: white;
 }
-
 .siq-color-hue::-moz-range-thumb {
   width: 12px;
   height: 12px;
-  border: 2px solid #14151a;
+  border: 2px solid #141417;
   border-radius: 50%;
   background: white;
 }
 
-.siq-header-trigger[aria-expanded="true"] {
-  color: var(--color-emerald-300);
-}
-
-.siq-header-panel {
-  --header-panel-width: 320px;
-  position: absolute;
-  z-index: 1;
-  top: 100%;
-  right: var(--header-gutter);
-  display: flex;
-  width: var(--header-panel-width);
-  max-width: calc(100% - var(--header-gutter) - var(--header-gutter));
-  max-height: calc(100dvh - 76px);
-  flex-direction: column;
+/* ============================================================================
+ * Skeleton
+ * ========================================================================== */
+.siq-skeleton {
+  position: relative;
   overflow: hidden;
-  border: 1px solid var(--workspace-outline);
-  border-radius: 12px 0 14px 14px;
-  background: var(--header-panel-surface);
-  box-shadow: 0 12px 28px rgb(0 0 0 / 0.42);
+  background: var(--siq-fill-1);
+}
+.siq-skeleton::after {
+  position: absolute;
+  inset: 0;
+  content: "";
+  background: linear-gradient(90deg, transparent, rgb(255 255 255 / 0.05), transparent);
+  transform: translateX(-100%);
+  animation: siq-shimmer 1.4s ease-in-out infinite;
+}
+@keyframes siq-shimmer {
+  to { transform: translateX(100%); }
 }
 
-.siq-header-panel[data-header-panel="search"] {
-  --header-panel-width: 460px;
+/* ============================================================================
+ * Focus — one ring for controls; fields brighten their fill
+ * ========================================================================== */
+:is(.siq-workspace, .siq-float, .siq-glass, .siq-glass-liquid) :is(button, a, [role="button"], [role="switch"], [role="tab"]):focus-visible {
+  outline: 2px solid rgb(var(--siq-accent-rgb) / 0.7);
+  outline-offset: 2px;
+}
+:where(input:not([type="range"], [type="checkbox"], [type="radio"]), textarea, select) {
+  caret-color: var(--color-emerald-400);
+}
+:where(input:not([type="range"], [type="checkbox"], [type="radio"]), textarea, select):focus-visible {
+  outline: none;
 }
 
-.siq-header-panel[data-header-panel="pins"] {
-  --header-panel-width: 340px;
+/* ============================================================================
+ * Toasts (Sileo)
+ * ========================================================================== */
+[data-sileo-viewport] {
+  z-index: 120 !important;
+  font-family: var(--siq-font-sans), ui-sans-serif, system-ui, sans-serif !important;
+}
+[data-sileo-toast] {
+  font-family: var(--siq-font-sans), ui-sans-serif, system-ui, sans-serif !important;
 }
 
-.siq-header-panel[data-header-panel="invite"] {
-  --header-panel-width: 370px;
+/* ============================================================================
+ * Glass-safe motion: floating layers enter with transform only; their content
+ * fades. (opacity < 1 on a glass element switches its blur off for a frame.)
+ * ========================================================================== */
+@keyframes siq-float-in-down {
+  from { transform: translateY(-4px) scale(0.98); }
+  to { transform: none; }
+}
+@keyframes siq-float-in-up {
+  from { transform: translateY(4px) scale(0.98); }
+  to { transform: none; }
+}
+@keyframes siq-content-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+.siq-float-enter {
+  animation: siq-float-in-down 180ms var(--siq-ease-out) both;
+}
+.siq-float-enter-up {
+  animation: siq-float-in-up 180ms var(--siq-ease-out) both;
+}
+.siq-float-enter > *,
+.siq-float-enter-up > * {
+  animation: siq-content-in 160ms ease-out both;
 }
 
-.siq-header-panel[data-header-panel="voice"] {
-  position: fixed;
-  z-index: 85;
-  inset: auto auto 132px 12px;
-  width: 306px;
-  max-width: calc(100vw - 24px);
-  border-radius: 12px;
-}
-
-@media (width >= 48rem) {
-  .siq-workspace-header {
-    --header-gutter: 24px;
-    container-type: inline-size;
-  }
-
-  .siq-header-slot {
-    position: relative;
-  }
-
-
-  .siq-header-panel {
-    --header-panel-right-space: 0px;
-    top: calc(100% - 1px);
-    right: 0;
-    max-width: calc(100cqw - 2 * var(--header-gutter) - var(--header-panel-right-space));
-  }
-
-  .siq-header-panel[data-header-panel="search"] {
-    --header-panel-right-space: 40px;
-  }
-
-  .siq-header-panel[data-header-panel="pins"] {
-    --header-panel-right-space: 240px;
-  }
-
-  .siq-header-panel[data-header-panel="invite"] {
-    --header-panel-right-space: 156px;
-  }
-
-
-  .siq-header-panel[data-header-panel="voice"] {
-    inset: auto auto calc(100dvh - var(--voice-anchor-top) - 1px) var(--voice-anchor-left);
-    max-width: calc(100vw - var(--voice-anchor-left) - 12px);
-    max-height: calc(var(--voice-anchor-top) - 8px);
-    border-bottom: 0;
-    border-radius: 14px 14px 12px 0;
-    box-shadow: 0 -12px 28px rgb(0 0 0 / 0.42);
-  }
-
-  .siq-header-panel[data-header-panel="voice"]::after {
-    position: absolute;
-    inset: auto 0 0 var(--voice-anchor-width);
-    border-bottom: 1px solid var(--workspace-outline);
-    pointer-events: none;
-    content: "";
-  }
-}
-
-@media (48rem <= width < 64rem) {
-  .siq-header-panel[data-header-panel="search"] {
-    --header-panel-right-space: 80px;
-  }
-
-  .siq-header-panel[data-header-panel="pins"] {
-    --header-panel-right-space: 280px;
-  }
-
-  .siq-header-panel[data-header-panel="invite"] {
-    --header-panel-right-space: 196px;
-  }
-}
-
-.siq-workspace-tab.siq-close-navigation {
-  display: none;
-}
-
+/* ============================================================================
+ * Responsive (web only — the desktop window never gets this narrow)
+ * ========================================================================== */
 @media (width < 64rem) {
   .siq-members-rail {
     position: fixed;
@@ -605,13 +1611,13 @@ body {
     display: flex !important;
     width: min(296px, calc(100vw - 44px));
     padding: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) 16px;
+    background: var(--siq-sidebar) !important;
     visibility: hidden;
     pointer-events: none;
     transform: translateX(100%);
-    transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1), visibility 240ms;
+    transition: transform 240ms var(--siq-ease-out), visibility 240ms;
     will-change: transform;
   }
-
   .siq-members-rail[data-open="true"] {
     visibility: visible;
     pointer-events: auto;
@@ -622,132 +1628,64 @@ body {
 
 @media (width < 48rem) {
   .siq-workspace-content {
-    border: 0;
+    margin: 0;
     border-radius: 0;
+    box-shadow: none;
     padding-top: env(safe-area-inset-top);
   }
-
-  .siq-header-panel {
-    right: 10px;
-    max-width: calc(100vw - 20px);
-    max-height: calc(100dvh - 84px - env(safe-area-inset-bottom));
-    border-radius: 14px;
-  }
-
   .siq-workspace-navigation {
     position: fixed;
     z-index: 40;
     inset: 0 auto 0 0;
     width: min(332px, calc(100vw - 44px));
     height: 100dvh;
-    background: var(--workspace-sidebar);
+    background: var(--siq-frame);
     visibility: hidden;
     pointer-events: none;
     transform: translateX(-100%);
-    transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1), visibility 240ms;
+    transition: transform 240ms var(--siq-ease-out), visibility 240ms;
     will-change: transform;
   }
-
   .siq-workspace-navigation[data-open="true"] {
     visibility: visible;
     pointer-events: auto;
     transform: none;
     box-shadow: 16px 0 44px rgb(0 0 0 / 0.72);
   }
-
   .siq-workspace-sidebar {
     width: auto;
     flex: 1;
     min-width: 0;
+    margin: 0;
     padding-top: env(safe-area-inset-top);
-    border-width: 0 1px 0 0;
     border-radius: 0;
   }
-
   .siq-profile-dock {
     padding-bottom: max(12px, env(safe-area-inset-bottom));
   }
-
   .siq-workspace-tabs {
     flex-basis: 62px;
-    margin-right: 0;
     padding-top: max(12px, env(safe-area-inset-top));
     padding-bottom: max(12px, env(safe-area-inset-bottom));
     padding-left: env(safe-area-inset-left);
-    border-right: 1px solid var(--workspace-outline);
-    background: var(--siq-shell-surface);
-    gap: 8px;
   }
-
   .siq-workspace-tab {
-    width: 100%;
-    height: 44px;
-    margin-inline: auto;
+    height: 46px;
   }
-
-  .siq-workspace-tab::before {
-    inset: 2px 9px;
-    border: 1px solid transparent;
-    border-radius: 13px;
-    background: transparent;
-    transition: background-color 160ms ease, border-color 160ms ease;
-  }
-
-  .siq-workspace-tab:hover::before {
-    background: rgb(255 255 255 / 0.05);
-  }
-
-  .siq-workspace-tab[aria-current="page"]::before {
-    border-color: rgb(var(--siq-accent-rgb) / 0.42);
-    background: rgb(var(--siq-accent-rgb) / 0.14);
-  }
-
-  .siq-workspace-tab[aria-current="page"]::after {
-    position: absolute;
-    left: 0;
-    top: 50%;
-    width: 3px;
-    height: 22px;
-    border-radius: 0 4px 4px 0;
-    background: var(--color-emerald-400);
-    transform: translateY(-50%);
-    content: "";
-  }
-
-  .siq-workspace-tab.siq-close-navigation {
-    display: none;
-  }
-
   .siq-settings-dialog {
     padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
   }
-
   .siq-auth-form :is(input, textarea) {
     font-size: 16px;
   }
-
   .siq-voice-stage-dock {
     max-width: calc(100vw - 16px);
-    gap: 6px;
-    padding: 6px 8px;
   }
-
-  .siq-voice-stage-dock button {
-    min-width: 40px;
-    min-height: 40px;
-    padding-inline: 10px;
-  }
-
-  .siq-voice-stage-dock button > span:last-child:not(:only-child) {
-    display: none;
-  }
-
-  .siq-voice-dock-button {
-    min-height: 40px;
-  }
-
   .siq-workspace :is(input:not([type]), input[type="text"], input[type="email"], input[type="password"], textarea) {
     font-size: 16px;
+  }
+  .siq-header-panel {
+    max-width: calc(100vw - 20px);
   }
 }
 
@@ -761,890 +1699,17 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .siq-workspace-navigation,
   .siq-workspace-tab,
-  .siq-workspace-active-edge {
+  .siq-workspace-tab::before,
+  .siq-rail-icon {
     transition: none;
   }
-}
-
-/* Crisp custom scrollbars for obsidian studio workspace */
-::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
-}
-
-::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.09);
-  border-radius: 9999px;
-}
-
-::-webkit-scrollbar-thumb:hover {
-  background: rgba(255, 255, 255, 0.18);
-}
-
-/* Tactile architectural dot + hairline backdrop */
-.siq-grid-bg {
-  background-image:
-    radial-gradient(rgba(255, 255, 255, 0.06) 1px, transparent 1px),
-    linear-gradient(to right, rgba(255, 255, 255, 0.022) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(255, 255, 255, 0.022) 1px, transparent 1px);
-  background-size: 24px 24px, 72px 72px, 72px 72px;
-}
-
-/* Ultra-subtle hardware surface micro-grain */
-.siq-grain {
-  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.032'/%3E%3C/svg%3E");
-}
-
-/* Top-lit hardware bezel highlight */
-.siq-bezel {
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.055),
-    0 12px 32px -12px rgba(0, 0, 0, 0.72);
-}
-
-.siq-bezel-sm {
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.045),
-    0 4px 14px -6px rgba(0, 0, 0, 0.6);
-}
-
-/* Sileo liquid toast Obsidian Studio typography & layering */
-[data-sileo-viewport] {
-  z-index: 120 !important;
-  font-family: var(--siq-font-sans), ui-sans-serif, system-ui, sans-serif !important;
-}
-
-[data-sileo-toast] {
-  font-family: var(--siq-font-sans), ui-sans-serif, system-ui, sans-serif !important;
-}
-
-@media (width >= 48rem) {
-  .siq-workspace [data-sileo-svg] {
-    filter: url(#siq-toast-outline);
-  }
-}
-
-/* ============================================================================
- * SIQ Nocturne — living ambient light, depth, motion & micro-interactions
- * (evolves Obsidian Studio: accent-tinted light instead of neon blobs, glass
- *  only on floating surfaces, every state change animated)
- * ============================================================================ */
-
-::selection {
-  background: rgb(var(--siq-accent-rgb) / 0.32);
-  color: #fff;
-}
-
-/* Ambient light field drifting behind every panel (tinted by the active theme) */
-.siq-workspace::before,
-.siq-ambient::before {
-  position: absolute;
-  z-index: -1;
-  inset: -25%;
-  pointer-events: none;
-  content: "";
-  background:
-    radial-gradient(34% 30% at 14% 10%, rgb(var(--siq-accent-rgb) / 0.24), transparent 70%),
-    radial-gradient(30% 34% at 88% 92%, rgb(var(--siq-accent-rgb) / 0.16), transparent 72%),
-    radial-gradient(26% 22% at 62% 4%, rgb(var(--siq-accent-rgb) / 0.07), transparent 70%),
-    radial-gradient(40% 40% at 40% 60%, rgb(255 255 255 / 0.018), transparent 70%);
-  animation: siq-aurora 42s var(--siq-ease-out) infinite alternate;
-  will-change: transform;
-}
-
-/* Film grain for tactile depth */
-.siq-workspace::after,
-.siq-ambient::after {
-  position: absolute;
-  z-index: -1;
-  inset: 0;
-  pointer-events: none;
-  content: "";
-  opacity: 0.55;
-  mix-blend-mode: overlay;
-  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 220 220' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.09'/%3E%3C/svg%3E");
-}
-
-.siq-ambient {
-  position: relative;
-  isolation: isolate;
-  overflow: clip;
-}
-
-/* clip (not hidden): the oversized ambient layer must never make the shell
-   programmatically scrollable (focus/scrollIntoView would shift the whole app) */
-.siq-workspace {
-  overflow: clip;
-}
-
-@keyframes siq-aurora {
-  0% { transform: translate3d(0, 0, 0) scale(1) rotate(0deg); }
-  50% { transform: translate3d(3%, 2%, 0) scale(1.06) rotate(2deg); }
-  100% { transform: translate3d(-2%, 3%, 0) scale(1.02) rotate(-1.5deg); }
-}
-
-/* Panel chrome: top-lit hairlines so panels read as layered hardware */
-.siq-workspace-sidebar,
-.siq-workspace-content {
-  border-color: var(--siq-hairline);
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.04);
-}
-
-.siq-workspace-header > header {
-  position: relative;
-  background: linear-gradient(180deg, rgb(255 255 255 / 0.025), transparent);
-}
-
-.siq-workspace-header > header::after {
-  position: absolute;
-  inset: auto 0 -1px;
-  height: 1px;
-  pointer-events: none;
-  content: "";
-  background: linear-gradient(90deg, transparent, rgb(var(--siq-accent-rgb) / 0.28) 18%, rgb(255 255 255 / 0.08) 50%, transparent);
-}
-
-/* ---------------------------------------------------------------- Glass */
-.siq-glass {
-  border: 1px solid rgb(255 255 255 / 0.085);
-  background: linear-gradient(180deg, rgb(30 31 39 / 0.86), rgb(15 16 21 / 0.94));
-  box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 0.07),
-    0 0 0 1px rgb(0 0 0 / 0.35),
-    0 28px 64px -24px rgb(0 0 0 / 0.85),
-    0 10px 24px -12px rgb(0 0 0 / 0.6);
-  backdrop-filter: blur(20px) saturate(150%);
-  -webkit-backdrop-filter: blur(20px) saturate(150%);
-}
-
-/* Liquid glass for floating menus: translucent enough that the strong blur behind it reads */
-.siq-glass-liquid {
-  border: 1px solid rgb(255 255 255 / 0.15);
-  background:
-    linear-gradient(180deg, rgb(255 255 255 / 0.11), rgb(255 255 255 / 0.035) 45%, rgb(255 255 255 / 0.02)),
-    rgb(30 32 44 / 0.4);
-  box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 0.18),
-    inset 0 -1px 0 rgb(255 255 255 / 0.04),
-    0 0 0 1px rgb(0 0 0 / 0.2),
-    0 24px 60px -20px rgb(0 0 0 / 0.7),
-    0 8px 22px -10px rgb(0 0 0 / 0.45);
-  backdrop-filter: blur(24px) saturate(210%) brightness(1.12);
-  -webkit-backdrop-filter: blur(24px) saturate(210%) brightness(1.12);
-}
-
-/* Accent edge light: gradient hairline that catches the theme colour */
-/* Accent edge light — the host sets its own position (relative/absolute/fixed) */
-.siq-edge-light::before {
-  position: absolute;
-  inset: 0;
-  padding: 1px;
-  border-radius: inherit;
-  pointer-events: none;
-  content: "";
-  background: linear-gradient(140deg, rgb(var(--siq-accent-rgb) / 0.55), rgb(255 255 255 / 0.06) 32%, transparent 60%, rgb(var(--siq-accent-rgb) / 0.22));
-  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
-  -webkit-mask-composite: xor;
-  mask-composite: exclude;
-}
-
-.siq-backdrop {
-  background:
-    radial-gradient(60% 50% at 50% 40%, rgb(var(--siq-accent-rgb) / 0.08), transparent 70%),
-    rgb(3 3 6 / 0.72);
-  backdrop-filter: blur(10px) saturate(120%);
-  -webkit-backdrop-filter: blur(10px) saturate(120%);
-}
-
-/* ---------------------------------------------------------------- Nav items */
-.siq-nav-item {
-  position: relative;
-  isolation: isolate;
-  display: flex;
-  min-width: 0;
-  flex: 1;
-  align-items: center;
-  gap: 0.6rem;
-  border-radius: 10px;
-  padding: 0.42rem 0.65rem;
-  color: rgb(161 161 170);
-  font-size: 0.875rem;
-  text-align: left;
-  transition: color 160ms ease, transform 220ms var(--siq-ease-out);
-}
-
-.siq-nav-item::before {
-  position: absolute;
-  z-index: -1;
-  inset: 0;
-  border-radius: inherit;
-  content: "";
-  background: rgb(255 255 255 / 0);
-  transition: background-color 160ms ease;
-}
-
-.siq-nav-item:hover {
-  color: rgb(228 228 231);
-}
-
-.siq-nav-item:hover::before {
-  background: rgb(255 255 255 / 0.045);
-}
-
-.siq-nav-item:active {
-  filter: brightness(0.9);
-}
-
-.siq-nav-item[data-unread="true"] {
-  color: rgb(244 244 245);
-  font-weight: 600;
-}
-
-.siq-nav-item[data-selected="true"] {
-  color: #fff;
-  font-weight: 600;
-}
-
-.siq-nav-item[data-selected="true"]::before {
-  background: transparent;
-}
-
-.siq-nav-icon {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: 22px;
-  height: 22px;
-  border-radius: 7px;
-  color: rgb(113 113 122);
-  transition: color 160ms ease, background-color 160ms ease, box-shadow 200ms ease;
-}
-
-.siq-nav-item:hover .siq-nav-icon {
-  color: rgb(212 212 216);
-}
-
-.siq-nav-item[data-selected="true"] .siq-nav-icon {
-  color: var(--color-emerald-300);
-  background: rgb(var(--siq-accent-rgb) / 0.16);
-  box-shadow: inset 0 0 0 1px rgb(var(--siq-accent-rgb) / 0.28), 0 0 18px -4px rgb(var(--siq-accent-rgb) / 0.55);
-}
-
-/* Shared animated highlight (rendered by motion with a layoutId) */
-.siq-nav-highlight {
-  position: absolute;
-  z-index: -1;
-  inset: 0;
-  border-radius: inherit;
-  background:
-    linear-gradient(90deg, rgb(var(--siq-accent-rgb) / 0.16), rgb(var(--siq-accent-rgb) / 0.05) 55%, rgb(255 255 255 / 0.03));
-  box-shadow:
-    inset 0 0 0 1px rgb(var(--siq-accent-rgb) / 0.2),
-    inset 0 1px 0 rgb(255 255 255 / 0.06);
-}
-
-.siq-nav-highlight::before {
-  position: absolute;
-  top: 22%;
-  bottom: 22%;
-  left: -10px;
-  width: 3px;
-  border-radius: 0 4px 4px 0;
-  content: "";
-  background: var(--color-emerald-400);
-  box-shadow: 0 0 12px rgb(var(--siq-accent-rgb) / 0.9);
-}
-
-.siq-section-label {
-  display: flex;
-  align-items: center;
-  gap: 0.4rem;
-  padding-inline: 0.4rem;
-  color: rgb(113 113 122);
-  font-size: 10.5px;
-  font-weight: 700;
-  letter-spacing: 0.09em;
-  text-transform: uppercase;
-  transition: color 160ms ease;
-}
-
-.siq-section-label:hover {
-  color: rgb(212 212 216);
-}
-
-/* ---------------------------------------------------------------- Rail tabs */
-.siq-rail-icon {
-  position: relative;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 40px;
-  height: 40px;
-  overflow: hidden;
-  border-radius: 14px;
-  font-size: 0.8rem;
-  font-weight: 800;
-  letter-spacing: -0.02em;
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.1), inset 0 0 0 1px rgb(255 255 255 / 0.06);
-  transition:
-    border-radius 260ms var(--siq-ease-spring),
-    transform 260ms var(--siq-ease-spring),
-    box-shadow 200ms ease,
-    filter 200ms ease;
-}
-
-.siq-workspace-tab:hover .siq-rail-icon {
-  border-radius: 12px;
-  filter: brightness(1.12);
-}
-
-.siq-workspace-tab:active .siq-rail-icon {
-  filter: brightness(0.88);
-}
-
-.siq-workspace-tab[aria-current="page"] .siq-rail-icon {
-  border-radius: 12px;
-  box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 0.16),
-    0 0 0 2px rgb(var(--siq-accent-rgb) / 0.55),
-    0 8px 22px -6px rgb(var(--siq-accent-rgb) / 0.6);
-}
-
-.siq-rail-home {
-  background: linear-gradient(145deg, rgb(255 255 255 / 0.08), rgb(255 255 255 / 0.02));
-  color: rgb(212 212 216);
-}
-
-.siq-workspace-tab[aria-current="page"] .siq-rail-home {
-  background: linear-gradient(145deg, rgb(var(--siq-accent-rgb) / 0.9), rgb(var(--siq-accent-rgb) / 0.55));
-  color: #0a0a0f;
-}
-
-.siq-rail-add {
-  border: 1px dashed rgb(255 255 255 / 0.16);
-  background: transparent;
-  color: rgb(161 161 170);
-  box-shadow: none;
-}
-
-.siq-workspace-tab:hover .siq-rail-add {
-  border-color: rgb(var(--siq-accent-rgb) / 0.6);
-  background: rgb(var(--siq-accent-rgb) / 0.12);
-  color: var(--color-emerald-300);
-}
-
-.siq-rail-badge {
-  position: absolute;
-  right: 6px;
-  bottom: 3px;
-  min-width: 18px;
-  height: 18px;
-  border: 3px solid var(--siq-canvas);
-  border-radius: 999px;
-  padding: 0 4px;
-  background: #f43f5e;
-  color: #fff;
-  font-size: 9.5px;
-  font-weight: 800;
-  line-height: 12px;
-  text-align: center;
-  animation: siq-pop 420ms var(--siq-ease-spring);
-}
-
-.siq-workspace-tab-dot {
-  top: 50%;
-  right: auto;
-  left: 0;
-  width: 4px;
-  height: 8px;
-  border-radius: 0 4px 4px 0;
-  background: #fafafa;
-  transform: translateY(-50%);
-  box-shadow: 0 0 8px rgb(255 255 255 / 0.7);
-}
-
-.siq-rail-divider {
-  width: 26px;
-  height: 2px;
-  margin: 2px auto 4px;
-  border-radius: 2px;
-  background: linear-gradient(90deg, transparent, rgb(255 255 255 / 0.14), transparent);
-}
-
-.siq-rail-tooltip {
-  pointer-events: none;
-  position: fixed;
-  z-index: 130;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  border-radius: 10px;
-  padding: 7px 11px;
-  color: #fafafa;
-  font-size: 12.5px;
-  font-weight: 650;
-  white-space: nowrap;
-}
-
-/* ---------------------------------------------------------------- Buttons */
-.siq-press {
-  transition: filter 120ms ease, background-color 160ms ease, color 160ms ease, border-color 160ms ease, box-shadow 200ms ease;
-}
-
-/* Press feedback without resizing the button */
-.siq-press:active {
-  filter: brightness(0.88);
-}
-
-.siq-icon-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 32px;
-  height: 32px;
-  border: 1px solid var(--siq-hairline);
-  border-radius: 10px;
-  background: linear-gradient(180deg, rgb(255 255 255 / 0.045), rgb(255 255 255 / 0.015));
-  color: rgb(161 161 170);
-  transition: transform 180ms var(--siq-ease-spring), background-color 160ms ease, color 160ms ease, border-color 160ms ease, box-shadow 200ms ease;
-}
-
-.siq-icon-btn:hover {
-  border-color: var(--siq-hairline-strong);
-  background: rgb(255 255 255 / 0.07);
-  color: #fafafa;
-}
-
-.siq-icon-btn:active {
-  filter: brightness(0.88);
-}
-
-.siq-icon-btn[aria-pressed="true"],
-.siq-icon-btn[aria-expanded="true"] {
-  border-color: rgb(var(--siq-accent-rgb) / 0.45);
-  background: rgb(var(--siq-accent-rgb) / 0.14);
-  color: var(--color-emerald-300);
-  box-shadow: 0 0 20px -6px rgb(var(--siq-accent-rgb) / 0.6);
-}
-
-.siq-cta {
-  position: relative;
-  overflow: hidden;
-  border-radius: 10px;
-  background: linear-gradient(135deg, var(--color-emerald-400), var(--color-emerald-600));
-  color: #09090b;
-  font-weight: 700;
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.35), 0 8px 24px -10px rgb(var(--siq-accent-rgb) / 0.85);
-  transition: transform 180ms var(--siq-ease-spring), box-shadow 200ms ease, filter 160ms ease;
-}
-
-.siq-cta::after {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  content: "";
-  background: linear-gradient(105deg, transparent 30%, rgb(255 255 255 / 0.35) 48%, transparent 66%);
-  transform: translateX(-120%);
-  transition: transform 700ms var(--siq-ease-out);
-}
-
-.siq-cta:hover {
-  filter: brightness(1.06);
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.4), 0 12px 30px -10px rgb(var(--siq-accent-rgb) / 0.95);
-}
-
-.siq-cta:hover::after {
-  transform: translateX(120%);
-}
-
-.siq-cta:active {
-  filter: brightness(0.9);
-}
-
-.siq-cta:disabled {
-  filter: grayscale(0.6) brightness(0.7);
-  box-shadow: none;
-}
-
-/* ---------------------------------------------------------------- Composer */
-.siq-composer {
-  position: relative;
-  border: 1px solid var(--siq-hairline-strong);
-  border-radius: 18px;
-  background: linear-gradient(180deg, rgb(28 29 36 / 0.88), rgb(18 19 24 / 0.94));
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.06), 0 18px 40px -22px rgb(0 0 0 / 0.9);
-  transition: border-color 200ms ease, box-shadow 260ms ease;
-}
-
-.siq-composer:focus-within {
-  border-color: rgb(var(--siq-accent-rgb) / 0.5);
-  box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 0.07),
-    0 0 0 4px rgb(var(--siq-accent-rgb) / 0.1),
-    0 18px 44px -18px rgb(var(--siq-accent-rgb) / 0.45);
-}
-
-/* ---------------------------------------------------------------- Messages */
-.siq-message {
-  transition: background-color 160ms ease;
-}
-
-.siq-message:hover {
-  background: linear-gradient(90deg, rgb(var(--siq-accent-rgb) / 0.045), rgb(255 255 255 / 0.018) 40%, transparent);
-}
-
-.siq-message::before {
-  position: absolute;
-  top: 6px;
-  bottom: 6px;
-  left: 0;
-  width: 2px;
-  border-radius: 2px;
-  content: "";
-  background: rgb(var(--siq-accent-rgb) / 0);
-  transition: background-color 200ms ease;
-}
-
-.siq-message:hover::before {
-  background: rgb(var(--siq-accent-rgb) / 0.7);
-}
-
-.siq-message-enter {
-  animation: siq-message-in 420ms var(--siq-ease-out) both;
-}
-
-.siq-toolbar {
-  animation: siq-toolbar-in 200ms var(--siq-ease-out);
-}
-
-@keyframes siq-toolbar-in {
-  from { opacity: 0; transform: translateY(4px) scale(0.97); }
-  to { opacity: 1; transform: none; }
-}
-
-@keyframes siq-message-in {
-  from { opacity: 0; transform: translateY(10px) scale(0.985); filter: blur(2px); }
-  to { opacity: 1; transform: none; filter: none; }
-}
-
-.siq-reaction {
-  transition: transform 200ms var(--siq-ease-spring), background-color 160ms ease, border-color 160ms ease;
-}
-
-.siq-reaction:hover {
-  filter: brightness(1.12);
-}
-
-.siq-reaction:active {
-  filter: brightness(0.88);
-}
-
-.siq-day-divider {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  border: 1px solid var(--siq-hairline);
-  border-radius: 999px;
-  padding: 3px 12px;
-  background: linear-gradient(180deg, rgb(255 255 255 / 0.05), rgb(255 255 255 / 0.015));
-  color: rgb(161 161 170);
-  font-size: 11px;
-  font-weight: 650;
-  letter-spacing: 0.02em;
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.05);
-}
-
-/* ---------------------------------------------------------------- Hero tiles */
-.siq-hero-tile {
-  position: relative;
-  display: grid;
-  place-items: center;
-  border-radius: 20px;
-  background:
-    radial-gradient(120% 120% at 30% 20%, rgb(var(--siq-accent-rgb) / 0.35), transparent 60%),
-    linear-gradient(160deg, rgb(255 255 255 / 0.08), rgb(255 255 255 / 0.01));
-  color: var(--color-emerald-300);
-  box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 0.14),
-    inset 0 0 0 1px rgb(var(--siq-accent-rgb) / 0.3),
-    0 18px 40px -16px rgb(var(--siq-accent-rgb) / 0.55);
-  animation: siq-float 6s ease-in-out infinite;
-}
-
-@keyframes siq-float {
-  0%, 100% { transform: translateY(0) rotate(-2deg); }
-  50% { transform: translateY(-6px) rotate(2deg); }
-}
-
-.siq-gradient-text {
-  background: linear-gradient(100deg, #fff 20%, var(--color-emerald-300) 60%, #fff 90%);
-  background-size: 200% 100%;
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-  animation: siq-gradient-pan 8s ease-in-out infinite;
-}
-
-@keyframes siq-gradient-pan {
-  0%, 100% { background-position: 0% 50%; }
-  50% { background-position: 100% 50%; }
-}
-
-/* ---------------------------------------------------------------- Live / presence */
-.siq-live-dot {
-  position: relative;
-  display: inline-block;
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--color-emerald-400);
-}
-
-.siq-live-dot::after {
-  position: absolute;
-  inset: 0;
-  border-radius: 50%;
-  content: "";
-  background: inherit;
-  animation: siq-ping 1.8s cubic-bezier(0, 0, 0.2, 1) infinite;
-}
-
-@keyframes siq-ping {
-  75%, 100% { transform: scale(2.6); opacity: 0; }
-}
-
-@keyframes siq-pop {
-  0% { transform: scale(0.4); opacity: 0; }
-  70% { transform: scale(1.15); opacity: 1; }
-  100% { transform: scale(1); }
-}
-
-.siq-speaking-ring {
-  box-shadow:
-    0 0 0 2px var(--color-emerald-400),
-    0 0 18px 2px rgb(var(--siq-accent-rgb) / 0.55);
-  animation: siq-speak 1.2s ease-in-out infinite;
-}
-
-@keyframes siq-speak {
-  0%, 100% { box-shadow: 0 0 0 2px var(--color-emerald-400), 0 0 14px 0 rgb(var(--siq-accent-rgb) / 0.45); }
-  50% { box-shadow: 0 0 0 3px var(--color-emerald-300), 0 0 26px 4px rgb(var(--siq-accent-rgb) / 0.65); }
-}
-
-/* ---------------------------------------------------------------- Range sliders */
-.siq-workspace input[type="range"]:not(.siq-color-hue),
-.siq-range {
-  appearance: none;
-  -webkit-appearance: none;
-  height: 18px;
-  background: transparent;
-  cursor: pointer;
-}
-
-.siq-workspace input[type="range"]:not(.siq-color-hue)::-webkit-slider-runnable-track,
-.siq-range::-webkit-slider-runnable-track {
-  height: 6px;
-  border-radius: 999px;
-  background: rgb(var(--siq-accent-rgb) / 0.22);
-  box-shadow: inset 0 1px 2px rgb(0 0 0 / 0.5), inset 0 0 0 1px rgb(255 255 255 / 0.04);
-}
-
-.siq-workspace input[type="range"]:not(.siq-color-hue)::-moz-range-track,
-.siq-range::-moz-range-track {
-  height: 6px;
-  border-radius: 999px;
-  background: rgb(255 255 255 / 0.09);
-}
-
-.siq-workspace input[type="range"]:not(.siq-color-hue)::-moz-range-progress,
-.siq-range::-moz-range-progress {
-  height: 6px;
-  border-radius: 999px;
-  background: var(--color-emerald-400);
-}
-
-.siq-workspace input[type="range"]:not(.siq-color-hue)::-webkit-slider-thumb,
-.siq-range::-webkit-slider-thumb {
-  -webkit-appearance: none;
-  width: 16px;
-  height: 16px;
-  margin-top: -5px;
-  border: 2px solid var(--color-emerald-300);
-  border-radius: 50%;
-  background: #fff;
-  box-shadow: 0 0 0 4px rgb(var(--siq-accent-rgb) / 0.18), 0 2px 8px rgb(0 0 0 / 0.6);
-  transition: transform 180ms var(--siq-ease-spring), box-shadow 180ms ease;
-}
-
-.siq-workspace input[type="range"]:not(.siq-color-hue)::-moz-range-thumb,
-.siq-range::-moz-range-thumb {
-  width: 12px;
-  height: 12px;
-  border: 2px solid var(--color-emerald-300);
-  border-radius: 50%;
-  background: #fff;
-  box-shadow: 0 0 0 4px rgb(var(--siq-accent-rgb) / 0.18);
-}
-
-.siq-workspace input[type="range"]:not(.siq-color-hue):hover::-webkit-slider-thumb,
-.siq-workspace input[type="range"]:not(.siq-color-hue):active::-webkit-slider-thumb,
-.siq-range:hover::-webkit-slider-thumb {
-  box-shadow: 0 0 0 6px rgb(var(--siq-accent-rgb) / 0.22), 0 0 18px rgb(var(--siq-accent-rgb) / 0.7);
-}
-
-/* ---------------------------------------------------------------- Skeleton */
-.siq-skeleton {
-  position: relative;
-  overflow: hidden;
-  background: rgb(255 255 255 / 0.05);
-}
-
-.siq-skeleton::after {
-  position: absolute;
-  inset: 0;
-  content: "";
-  background: linear-gradient(90deg, transparent, rgb(255 255 255 / 0.07), transparent);
-  transform: translateX(-100%);
-  animation: siq-shimmer 1.4s ease-in-out infinite;
-}
-
-@keyframes siq-shimmer {
-  to { transform: translateX(100%); }
-}
-
-/* ---------------------------------------------------------------- Profile dock */
-.siq-profile-dock {
-  border-top-color: var(--siq-hairline) !important;
-  background: linear-gradient(180deg, rgb(0 0 0 / 0.1), rgb(0 0 0 / 0.28)) !important;
-}
-
-.siq-profile-card {
-  position: relative;
-  border: 1px solid var(--siq-hairline);
-  border-radius: 14px;
-  background: linear-gradient(180deg, rgb(255 255 255 / 0.045), rgb(255 255 255 / 0.012));
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.05);
-}
-
-/* ---------------------------------------------------------------- Focus */
-/* Inputs carry their own focus glow (composer, fields); only controls get the ring */
-.siq-workspace :is(button, a, [role="button"], [role="switch"]):focus-visible {
-  outline: 2px solid rgb(var(--siq-accent-rgb) / 0.65);
-  outline-offset: 2px;
-}
-
-/* ---------------------------------------------------------------- Responsive overrides */
-@media (width < 64rem) {
-  .siq-members-rail {
-    background: var(--siq-panel-solid) !important;
-  }
-}
-
-@media (width < 48rem) {
-  .siq-workspace-navigation {
-    background: var(--siq-panel-solid);
-  }
-
-  .siq-rail-icon {
-    width: 38px;
-    height: 38px;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .siq-workspace::before,
-  .siq-ambient::before,
-  .siq-hero-tile,
-  .siq-gradient-text,
-  .siq-speaking-ring,
   .siq-live-dot::after,
   .siq-skeleton::after,
-  .siq-message-enter {
+  .siq-message-enter,
+  .siq-float-enter,
+  .siq-float-enter-up,
+  .siq-float-enter > *,
+  .siq-float-enter-up > * {
     animation: none !important;
-  }
-}
-
-/* ============================================================================
- * Liquid header panels — shape is drawn by HeaderPanel's gooey SVG (Sileo physics),
- * so the panel box itself is transparent and every corner stays rounded.
- * ============================================================================ */
-.siq-header-panel,
-.siq-header-panel[data-header-panel="voice"] {
-  overflow: visible;
-  border: 0 !important;
-  border-radius: 18px !important;
-  background: transparent !important;
-  box-shadow: none !important;
-}
-
-.siq-header-panel {
-  top: calc(100% + 10px);
-}
-
-.siq-header-panel[data-header-panel="voice"]::after {
-  display: none;
-}
-
-/* While its liquid panel is on screen the trigger melts into the pill drawn behind it */
-.siq-header-trigger[data-liquid="on"],
-.siq-voice-trigger[data-liquid="on"] {
-  border-color: transparent !important;
-  background: transparent !important;
-  box-shadow: none !important;
-  color: var(--color-emerald-300) !important;
-}
-
-/* Closing: the button only gets its own look back once the liquid has folded into it */
-.siq-header-trigger[data-liquid="returning"],
-.siq-voice-trigger[data-liquid="returning"] {
-  transition:
-    color 160ms ease,
-    background-color 260ms ease 300ms,
-    border-color 260ms ease 300ms,
-    box-shadow 260ms ease 300ms;
-}
-
-.siq-liquid-canvas {
-  position: absolute;
-  z-index: 0;
-  overflow: visible;
-  pointer-events: none;
-  filter:
-    drop-shadow(0 22px 36px rgb(0 0 0 / 0.55))
-    drop-shadow(0 4px 10px rgb(0 0 0 / 0.35));
-}
-
-.siq-liquid-content {
-  position: relative;
-  z-index: 1;
-  isolation: isolate;
-  display: flex;
-  flex: 1 1 auto;
-  flex-direction: column;
-  min-height: 0;
-  max-height: inherit;
-  overflow: hidden;
-  border-radius: 18px;
-}
-
-/* Reduced motion: no SVG shape, a plain rounded surface instead */
-.siq-liquid-content-static {
-  border: 1px solid var(--siq-hairline);
-  background: linear-gradient(180deg, #1b1c24, #121319);
-  box-shadow: 0 22px 36px rgb(0 0 0 / 0.55);
-}
-
-@media (width >= 48rem) {
-  .siq-header-panel {
-    top: calc(100% + 10px);
-  }
-
-  .siq-header-panel[data-header-panel="voice"] {
-    inset: auto auto calc(100dvh - var(--voice-anchor-top) + 10px) var(--voice-anchor-left);
-    max-height: calc(var(--voice-anchor-top) - 24px);
   }
 }

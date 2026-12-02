@@ -13,6 +13,7 @@ export interface EffectivePermissions {
   createInvites: boolean;
   kickMembers: boolean;
   muteMembers: boolean;
+  moveMembers: boolean;
   manageMessages: boolean;
   sendMessages: boolean;
   connectVoice: boolean;
@@ -27,6 +28,7 @@ export const ALL_PERMISSIONS_TRUE: EffectivePermissions = {
   createInvites: true,
   kickMembers: true,
   muteMembers: true,
+  moveMembers: true,
   manageMessages: true,
   sendMessages: true,
   connectVoice: true,
@@ -41,6 +43,7 @@ export const EMPTY_PERMISSIONS: EffectivePermissions = {
   createInvites: false,
   kickMembers: false,
   muteMembers: false,
+  moveMembers: false,
   manageMessages: false,
   sendMessages: true,
   connectVoice: true,
@@ -74,6 +77,7 @@ export function computeEffectivePermissions(params: {
     createInvites: false,
     kickMembers: false,
     muteMembers: false,
+    moveMembers: false,
     manageMessages: false,
     sendMessages: false,
     connectVoice: false,
@@ -88,6 +92,7 @@ export function computeEffectivePermissions(params: {
     if (p.createInvites) merged.createInvites = true;
     if (p.kickMembers) merged.kickMembers = true;
     if (p.muteMembers) merged.muteMembers = true;
+    if (p.moveMembers) merged.moveMembers = true;
     if (p.manageMessages) merged.manageMessages = true;
     if (p.sendMessages) merged.sendMessages = true;
     if (p.connectVoice) merged.connectVoice = true;
@@ -165,6 +170,11 @@ export const PERMISSION_DEFINITIONS: Array<{
     key: "muteMembers",
     label: "Server Mute Voice",
     description: "Server-mute members inside voice channels.",
+  },
+  {
+    key: "moveMembers",
+    label: "Move Members",
+    description: "Move members from one voice channel to another.",
   },
   {
     key: "manageMessages",

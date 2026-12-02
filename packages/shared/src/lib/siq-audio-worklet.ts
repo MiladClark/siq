@@ -461,7 +461,7 @@ class StudioMasteringChain {
     this.makeupSmooth = coef(sr, 0.25);
     // Speech-gated AGC
     this.agcEnabled = true;
-    this.agcPow = 0.0158; this.agcGain = 1;
+    this.agcPow = 0.0093; this.agcGain = 1;
     this.agcPowC = coef(sr, 0.4); this.agcUp = coef(sr, 2); this.agcDown = coef(sr, 0.3);
     // Look-ahead limiter: 1 ms look-ahead, −1 dBFS ceiling
     this.limLa = Math.max(1, Math.round(sr * 0.001));
@@ -527,7 +527,7 @@ class StudioMasteringChain {
     // which ran before denoising and could move the system mic volume.
     if (this.agcEnabled) {
       if (speechActive) this.agcPow += (y * y - this.agcPow) * this.agcPowC;
-      const tgt = clamp(0.1259 / Math.sqrt(this.agcPow + 1e-12), 0.5, 5.6);
+      const tgt = clamp(0.0965 / Math.sqrt(this.agcPow + 1e-12), 0.5, 5.6); // speech held at about -20 dBFS RMS
       this.agcGain += (tgt - this.agcGain) * (tgt > this.agcGain ? this.agcUp : this.agcDown);
       y *= this.agcGain;
     }

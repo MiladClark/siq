@@ -39,7 +39,7 @@ export const DEFAULT_VOICE_AUDIO_SETTINGS: VoiceAudioSettings = {
   siqDsp: DEFAULT_SIQ_DSP_CONFIG,
 };
 
-export type ScreenResolutionOption = "720p" | "1080p" | "1440p" | "source";
+export type ScreenResolutionOption = "720p" | "1080p" | "1440p" | "2160p" | "source";
 export type ScreenFpsOption = 15 | 30 | 60;
 export type ScreenModeOption = "motion" | "detail";
 export type ScreenCodecOption = "vp9" | "h264" | "vp8";
@@ -208,11 +208,11 @@ export const DEFAULT_SCREEN_SHARE_CONFIG: ScreenShareConfig = {
   fps: 60,
   mode: "motion",
   codec: "vp9",
-  bitrateMbps: 6,
+  bitrateMbps: 8,
   shareAudio: true,
 };
 
-export const DEFAULT_APP_THEME: AppThemeId = "violet";
+export const DEFAULT_APP_THEME: AppThemeId = "cobalt";
 
 export const DEFAULT_APP_PREFERENCES: AppPreferences = {
   noiseMode: "siq",
@@ -288,9 +288,16 @@ export function loadAppPreferences(): AppPreferences {
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (!raw) return DEFAULT_APP_PREFERENCES;
     const parsed = JSON.parse(raw) as Partial<AppPreferences>;
+    const knownModes: readonly string[] = [
+      "siq", "dfn3", "krisp", "gtcrn", "rnnoise", "rnnoise-gate", "speex", "gate", "standard", "off",
+    ];
     return {
       ...DEFAULT_APP_PREFERENCES,
       ...parsed,
+      noiseMode:
+        typeof parsed.noiseMode === "string" && knownModes.includes(parsed.noiseMode)
+          ? parsed.noiseMode
+          : DEFAULT_APP_PREFERENCES.noiseMode,
       voiceAudio: {
         ...DEFAULT_VOICE_AUDIO_SETTINGS,
         ...(parsed.voiceAudio ?? {}),

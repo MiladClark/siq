@@ -25,7 +25,7 @@ const CLOSE_BEHAVIOR_KEY = "siq_desktop_close_behavior";
 const CLOSE_BEHAVIORS: ReadonlyArray<{ value: CloseBehavior; label: string }> = [
   { value: "ask", label: "Ask every time" },
   { value: "tray", label: "Move to system tray" },
-  { value: "quit", label: "Quit SIQ" },
+  { value: "quit", label: "Quit siqord" },
 ];
 
 export function DesktopWindowChrome({ children }: { children: (chrome?: DesktopChrome) => ReactNode }) {
@@ -120,25 +120,25 @@ export function DesktopWindowChrome({ children }: { children: (chrome?: DesktopC
     controls: (
       <div role="group" aria-label="Window controls" className="siq-desktop-window-controls">
         <button type="button" title="Minimize" aria-label="Minimize window" onClick={() => void minimizeDesktopWindow()}>
-          <Minus aria-hidden="true" size={17} />
+          <Minus aria-hidden="true" size={16} />
         </button>
         <button type="button" title={maximized ? "Restore" : "Maximize"} aria-label={maximized ? "Restore window" : "Maximize window"}
           onClick={() => void toggleMaximizeDesktopWindow().then(setMaximized)}>
-          {maximized ? <Copy aria-hidden="true" size={15} /> : <Square aria-hidden="true" size={15} />}
+          {maximized ? <Copy aria-hidden="true" size={14} /> : <Square aria-hidden="true" size={14} />}
         </button>
-        <button type="button" className="siq-desktop-close" title="Close SIQ" aria-label="Close SIQ" onClick={requestClose}>
-          <X aria-hidden="true" size={18} />
+        <button type="button" className="siq-desktop-close" title="Close" aria-label="Close siqord" onClick={requestClose}>
+          <X aria-hidden="true" size={17} />
         </button>
       </div>
     ),
     settings: (
       <div className="space-y-4">
         <AppUpdatesCard />
-        <fieldset className="rounded-2xl border border-white/10 bg-[#0d0e12] px-4 pb-3">
-          <legend className="px-1 text-sm font-semibold text-zinc-100">When closing SIQ</legend>
+        <fieldset className="rounded-[var(--siq-r-md)] bg-white/[0.035] px-4 pt-3 pb-2">
+          <legend className="float-left mb-1 w-full text-[13px] font-semibold text-zinc-100">When closing siqord</legend>
           <div className="flex flex-wrap gap-x-4">
             {CLOSE_BEHAVIORS.map(({ value, label }) => (
-              <label key={value} className="flex min-h-11 cursor-pointer items-center gap-2 text-sm text-zinc-300">
+              <label key={value} className="flex min-h-10 cursor-pointer items-center gap-2 text-[13px] text-zinc-300">
                 <input type="radio" name="desktop-close-behavior" checked={behavior === value} onChange={() => updateBehavior(value)}
                   className="size-4 accent-emerald-400 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-400" />
                 {label}
@@ -157,27 +157,27 @@ export function DesktopWindowChrome({ children }: { children: (chrome?: DesktopC
       <dialog ref={dialogRef} className="siq-close-dialog" aria-labelledby="siq-close-title" aria-describedby="siq-close-details">
         <div className="flex items-start justify-between gap-4">
           <div>
-            <h2 id="siq-close-title" className="text-xl font-semibold tracking-tight text-zinc-100">Close SIQ?</h2>
-            <p id="siq-close-details" className="mt-1.5 text-sm leading-relaxed text-zinc-300">Move SIQ to the system tray to stay in voice, or quit the app to disconnect.</p>
+            <h2 id="siq-close-title" className="text-[16px] font-semibold tracking-tight text-zinc-100">Close siqord?</h2>
+            <p id="siq-close-details" className="mt-1.5 text-[13px] leading-relaxed text-zinc-400">Keep it in the system tray to stay in voice, or quit to disconnect.</p>
           </div>
-          <button type="button" autoFocus aria-label="Keep SIQ open" onClick={() => dialogRef.current?.close()}
-            className="grid size-11 shrink-0 place-items-center rounded-xl text-zinc-400 hover:bg-white/10 hover:text-white focus-visible:outline-2 focus-visible:outline-emerald-400">
-            <X aria-hidden="true" size={18} />
+          <button type="button" autoFocus aria-label="Keep siqord open" onClick={() => dialogRef.current?.close()}
+            className="siq-icon-btn shrink-0">
+            <X aria-hidden="true" size={16} />
           </button>
         </div>
         <button type="button" role="switch" aria-checked={askNextTime} onClick={() => setAskNextTime(!askNextTime)}
-          className="siq-switch mt-4 flex min-h-11 w-full cursor-pointer items-center justify-between gap-3 rounded-lg px-1 text-left text-sm font-medium text-zinc-200 focus-visible:outline-2 focus-visible:outline-emerald-400">
+          className="siq-switch mt-4 flex min-h-10 w-full cursor-pointer items-center justify-between gap-3 rounded-[var(--siq-r-sm)] px-1 text-left text-[13px] font-medium text-zinc-200 focus-visible:outline-2 focus-visible:outline-emerald-400">
           Ask every time <span aria-hidden="true" className="siq-switch-track" />
         </button>
-        {error && <p role="alert" className="mt-2 text-sm text-rose-200">SIQ couldn’t close. Try again.</p>}
+        {error && <p role="alert" className="mt-2 text-[13px] text-rose-300">siqord couldn’t close. Try again.</p>}
         <div className="mt-4 flex flex-wrap gap-2">
           <button type="button" onClick={() => void finishClose("tray", !askNextTime)}
-            className="flex min-h-11 flex-1 items-center justify-center gap-2 rounded-xl bg-emerald-400 px-3 text-sm font-semibold whitespace-nowrap text-zinc-950 hover:bg-emerald-300 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-400">
+            className="siq-btn siq-btn-lg siq-btn-primary flex-1">
             <AppWindow aria-hidden="true" size={16} /> Move to tray
           </button>
           <button type="button" onClick={() => void finishClose("quit", !askNextTime)}
-            className="flex min-h-11 flex-1 items-center justify-center gap-2 rounded-xl border border-white/15 px-3 text-sm font-semibold whitespace-nowrap text-zinc-100 hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-emerald-400">
-            <LogOut aria-hidden="true" size={16} /> Quit SIQ
+            className="siq-btn siq-btn-lg flex-1">
+            <LogOut aria-hidden="true" size={16} /> Quit siqordord
           </button>
         </div>
       </dialog>

@@ -230,7 +230,7 @@ export function EmojiPickerPopover({
       }}
       role="dialog"
       aria-label="Emoji picker"
-      className="siq-glass-liquid fixed z-[95] flex w-[292px] flex-col overflow-hidden rounded-2xl"
+      className="siq-float fixed z-[95] flex w-[300px] flex-col overflow-hidden rounded-[var(--siq-r-lg)]"
     >
       <div className="border-b border-white/[0.06] p-2.5">
         <div className="group relative">
@@ -241,7 +241,7 @@ export function EmojiPickerPopover({
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Search emoji..."
-            className="w-full rounded-[10px] border border-white/[0.08] bg-black/25 py-2 pl-8 pr-2.5 text-xs text-zinc-100 shadow-[inset_0_1px_2px_rgba(0,0,0,0.35)] transition-[border-color,background-color,box-shadow] duration-200 placeholder:text-zinc-500 focus:border-emerald-500/50 focus:bg-black/35 focus:shadow-[0_0_0_3px_rgb(var(--siq-accent-rgb)/0.12)] focus:outline-none"
+            className="w-full rounded-[var(--siq-r-sm)] border border-white/[0.08] bg-black/25 py-2 pl-8 pr-2.5 text-xs text-zinc-100 shadow-[inset_0_1px_2px_rgba(0,0,0,0.35)] transition-[border-color,background-color,box-shadow] duration-200 placeholder:text-zinc-500 focus:border-emerald-500/50 focus:bg-black/35 focus:shadow-[0_0_0_3px_rgb(var(--siq-accent-rgb)/0.12)] focus:outline-none"
           />
         </div>
       </div>
@@ -284,7 +284,7 @@ export function EmojiPickerPopover({
                       onSelect(item.emoji);
                       onClose();
                     }}
-                    className="flex h-9 w-full items-center justify-center rounded-[10px] text-lg outline-none transition-colors duration-150 hover:bg-white/[0.08] focus-visible:bg-white/[0.08] focus-visible:shadow-[inset_0_0_0_1px_rgb(var(--siq-accent-rgb)/0.45)]"
+                    className="flex h-9 w-full items-center justify-center rounded-[var(--siq-r-sm)] text-lg outline-none transition-colors duration-150 hover:bg-white/[0.08] focus-visible:bg-white/[0.08] focus-visible:shadow-[inset_0_0_0_1px_rgb(var(--siq-accent-rgb)/0.45)]"
                   >
                     {item.emoji}
                   </button>

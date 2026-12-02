@@ -53,12 +53,12 @@ export function AppUpdatesCard() {
   }
 
   return (
-    <div className="space-y-3 rounded-2xl border border-white/10 bg-[#0d0e12] p-4">
+    <div className="space-y-3 rounded-[var(--siq-r-md)] bg-white/[0.035] p-4">
       <div className="flex items-center justify-between gap-2">
         <div>
           <h4 className="text-sm font-semibold text-zinc-100">App Updates</h4>
           <p className="text-[11px] text-zinc-500">
-            In-place verified updates via {desktopServerOrigin || "SIQ"}
+            In-place verified updates via {desktopServerOrigin || "siqord"}
           </p>
         </div>
         <button

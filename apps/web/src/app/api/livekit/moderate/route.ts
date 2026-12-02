@@ -1,4 +1,5 @@
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
+import { DataPacket_Kind } from "livekit-server-sdk";
 import { NextResponse } from "next/server";
 import { getDb } from "@/db";
 import { channels } from "@/db/schema";
@@ -17,9 +18,11 @@ export async function POST(request: Request) {
 
   try {
     const body = (await request.json()) as {
-      action?: "kick" | "mute";
+      action?: "kick" | "mute" | "move";
       roomName?: string;
       targetIdentity?: string;
+      /** "move": the voice channel to send them to */
+      targetChannelId?: string;
     };
 
     if (!body.action || !body.roomName || !body.targetIdentity) {
@@ -46,7 +49,11 @@ export async function POST(request: Request) {
       if (isMember) {
         allowed =
           permissions.administrator ||
-          (body.action === "kick" ? permissions.kickMembers : permissions.muteMembers);
+          (body.action === "kick"
+            ? permissions.kickMembers
+            : body.action === "move"
+              ? permissions.moveMembers
+              : permissions.muteMembers);
       }
     }
 
@@ -58,6 +65,38 @@ export async function POST(request: Request) {
     }
 
     const client = getRoomServiceClient();
+
+    if (body.action === "move") {
+      if (!body.targetChannelId || !ch?.serverId) {
+        return NextResponse.json({ error: "Pick a voice channel in this server." }, { status: 400 });
+      }
+      const [target] = await db
+        .select({ id: channels.id, name: channels.name, slug: channels.slug, type: channels.type })
+        .from(channels)
+        .where(and(eq(channels.id, body.targetChannelId), eq(channels.serverId, ch.serverId)))
+        .limit(1);
+      if (!target || target.type !== "voice") {
+        return NextResponse.json({ error: "That voice channel isn't in this server." }, { status: 400 });
+      }
+      if (target.slug === body.roomName) {
+        return NextResponse.json({ ok: true, action: "move", unchanged: true });
+      }
+      // Make sure they are still in the room, then tell their client to switch channels.
+      await client.getParticipant(body.roomName, body.targetIdentity);
+      const payload = new TextEncoder().encode(
+        JSON.stringify({
+          type: "siq-move",
+          channelId: target.id,
+          serverId: ch.serverId,
+          channelName: target.name,
+          byDisplayName: user.displayName,
+        })
+      );
+      await client.sendData(body.roomName, payload, DataPacket_Kind.RELIABLE, {
+        destinationIdentities: [body.targetIdentity],
+      });
+      return NextResponse.json({ ok: true, action: "move" });
+    }
 
     if (body.action === "kick") {
       await client.removeParticipant(body.roomName, body.targetIdentity);

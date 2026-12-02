@@ -209,6 +209,10 @@ export const dmConversations = pgTable(
     lastMessageAt: timestamp("last_message_at", { withTimezone: true })
       .defaultNow()
       .notNull(),
+    /** set when user A deleted the conversation: older messages stay hidden for them */
+    userAClearedAt: timestamp("user_a_cleared_at", { withTimezone: true }),
+    /** same for user B */
+    userBClearedAt: timestamp("user_b_cleared_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   },
   (table) => [

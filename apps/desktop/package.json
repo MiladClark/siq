@@ -1,11 +1,12 @@
 {
   "name": "@siq/desktop",
-  "version": "0.7.1",
+  "version": "0.8.0",
   "private": true,
   "scripts": {
     "ui": "next build && siq-sync-assets out",
     "dev": "node scripts/tauri-runner.mjs dev --no-dev-server",
     "build": "node scripts/tauri-runner.mjs build",
+    "release:stage": "node scripts/stage-release.mjs",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

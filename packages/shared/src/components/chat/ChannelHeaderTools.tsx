@@ -147,7 +147,7 @@ export function ChannelHeaderTools({
               <div className="flex items-center gap-2.5">
                 <span
                   aria-hidden="true"
-                  className="grid h-7 w-7 place-items-center rounded-[9px] bg-emerald-500/10 shadow-[0_0_18px_-6px_rgb(var(--siq-accent-rgb)/0.75)] ring-1 ring-inset ring-emerald-500/25"
+                  className="grid h-7 w-7 place-items-center rounded-[var(--siq-r-sm)] bg-emerald-500/10 shadow-[0_0_18px_-6px_rgb(var(--siq-accent-rgb)/0.75)] ring-1 ring-inset ring-emerald-500/25"
                 >
                   <Pin className="h-3.5 w-3.5 -rotate-45 text-emerald-300" />
                 </span>

@@ -120,7 +120,11 @@ interface VoiceContextValue {
   isScreenSharing: boolean;
   screenShareConfig: ScreenShareConfig;
   updateScreenShareConfig: (patch: Partial<ScreenShareConfig>) => void;
-  startScreenShare: (override?: Partial<ScreenShareConfig>) => Promise<boolean>;
+  /** `surface` preselects the Screen or Window tab of the picker */
+  startScreenShare: (
+    override?: Partial<ScreenShareConfig>,
+    opts?: { surface?: "monitor" | "window" }
+  ) => Promise<boolean>;
   stopScreenShare: () => Promise<void>;
   noiseMode: NoiseCancellationMode;
   activeNoiseEngine: NoiseCancellationMode;
@@ -151,6 +155,8 @@ interface VoiceContextValue {
   setUserVolume: (identity: string, volume: number) => void;
   toggleLocalMuteUser: (identity: string) => void;
   kickParticipant: (targetIdentity: string, roomName?: string) => Promise<void>;
+  /** Moves someone to another voice channel of the same server (needs Move Members) */
+  moveParticipant: (targetIdentity: string, targetChannelId: string, roomName?: string) => Promise<boolean>;
   serverMuteParticipant: (targetIdentity: string, roomName?: string) => Promise<void>;
   watchTargetIdentity: string | null;
   setWatchTargetIdentity: (identity: string | null) => void;
@@ -273,6 +279,8 @@ function getResolutionDimensions(res: ScreenShareConfig["resolution"]): {
       return { width: 1920, height: 1080 };
     case "1440p":
       return { width: 2560, height: 1440 };
+    case "2160p":
+      return { width: 3840, height: 2160 };
     case "source":
       return undefined; // Native screen resolution
   }
@@ -719,7 +727,7 @@ export function VoiceProvider({
       const prefs = loadAppPreferences();
       saveAppPreferences({ ...prefs, noiseMode: mode });
       setNotice(null);
-      if (mode === "siq" && voiceAudioRef.current.siqDsp.aiEngine === "ultra") {
+      if ((mode === "siq" && voiceAudioRef.current.siqDsp.aiEngine === "ultra") || mode === "dfn3") {
         prewarmSiqNeural(voiceAudioRef.current.siqDsp);
       }
       // Only re-open the microphone when the browser's own WebRTC noise suppression flips
@@ -1077,6 +1085,31 @@ export function VoiceProvider({
     [activeChannel?.slug, onOccupancyChanged, setError]
   );
 
+  const moveParticipant = useCallback(
+    async (targetIdentity: string, targetChannelId: string, roomName?: string) => {
+      const targetRoom = roomName || activeChannel?.slug;
+      if (!targetRoom) return false;
+      try {
+        const res = await apiFetch("/api/livekit/moderate", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "move", roomName: targetRoom, targetIdentity, targetChannelId }),
+        });
+        if (!res.ok) {
+          const data = await res.json().catch(() => ({}));
+          setError(data.error ?? "Couldn't move that member.");
+          return false;
+        }
+        onOccupancyChanged?.();
+        return true;
+      } catch {
+        setError("Network error while moving the member.");
+        return false;
+      }
+    },
+    [activeChannel?.slug, onOccupancyChanged, setError]
+  );
+
   const serverMuteParticipant = useCallback(
     async (targetIdentity: string, roomName?: string) => {
       const targetRoom = roomName || activeChannel?.slug;
@@ -1360,7 +1393,10 @@ export function VoiceProvider({
       const attemptId = ++joinAttemptIdRef.current;
       joinRequestRef.current?.controller.abort();
       // Start fetching/compiling the neural model in parallel with token + connect
-      if (noiseModeRef.current === "siq" && voiceAudioRef.current.siqDsp.aiEngine === "ultra") {
+      if (
+        (noiseModeRef.current === "siq" && voiceAudioRef.current.siqDsp.aiEngine === "ultra") ||
+        noiseModeRef.current === "dfn3"
+      ) {
         prewarmSiqNeural(voiceAudioRef.current.siqDsp);
       }
       ensurePlaybackRunning();
@@ -1565,7 +1601,23 @@ export function VoiceProvider({
               const msg = JSON.parse(decoded) as {
                 type?: string;
                 byDisplayName?: string;
+                channelId?: string;
+                serverId?: string;
+                channelName?: string;
               };
+              if (msg.type === "siq-move" && msg.channelId) {
+                window.dispatchEvent(
+                  new CustomEvent("siq:voice-move", {
+                    detail: {
+                      channelId: msg.channelId,
+                      serverId: msg.serverId ?? null,
+                      channelName: msg.channelName ?? "",
+                      byDisplayName: msg.byDisplayName ?? "",
+                    },
+                  })
+                );
+                return;
+              }
               if (msg.type === "dm-call-declined") {
                 playCallDeclinedSound();
                 notify({
@@ -1914,7 +1966,10 @@ export function VoiceProvider({
 
   /** Start or seamlessly restart (change source / quality) screen share without dropping voice */
   const startScreenShare = useCallback(
-    async (override?: Partial<ScreenShareConfig>): Promise<boolean> => {
+    async (
+      override?: Partial<ScreenShareConfig>,
+      opts?: { surface?: "monitor" | "window" }
+    ): Promise<boolean> => {
       const room = roomRef.current;
       if (!room) return false;
 
@@ -1947,6 +2002,7 @@ export function VoiceProvider({
           screenShareEncoding: {
             maxBitrate: cfg.bitrateMbps * 1_000_000,
             maxFramerate: cfg.fps,
+            priority: "high" as const,
           },
         };
 
@@ -1957,6 +2013,7 @@ export function VoiceProvider({
             audio: cfg.shareAudio,
             resolution,
             contentHint: cfg.mode,
+            video: opts?.surface ? { displaySurface: opts.surface } : true,
             selfBrowserSurface: "exclude",
             systemAudio: cfg.shareAudio ? "include" : "exclude",
             suppressLocalAudioPlayback: true,
@@ -2151,6 +2208,7 @@ export function VoiceProvider({
       setUserVolume,
       toggleLocalMuteUser,
       kickParticipant,
+      moveParticipant,
       serverMuteParticipant,
       watchTargetIdentity,
       setWatchTargetIdentity,
@@ -2212,6 +2270,7 @@ export function VoiceProvider({
       setUserVolume,
       toggleLocalMuteUser,
       kickParticipant,
+      moveParticipant,
       serverMuteParticipant,
       watchTargetIdentity,
       previewTargetIdentity,

@@ -12,21 +12,38 @@ export type SoundEffectName =
   | "stream-start"
   | "stream-stop"
   | "notification"
+  | "message-sent"
   | "copy";
 
+/*
+ * Every UI sound is one of the recorded siq sound set in /sounds. Related
+ * actions share a file: someone else joining sounds like you joining, undeafen
+ * reuses the unmute cue, and copy reuses the short "sent" tick.
+ */
 const SOUND_PATHS: Record<SoundEffectName, string> = {
   join: "/sounds/join.wav",
   leave: "/sounds/leave.wav",
-  "peer-join": "/sounds/peer-join.wav",
-  "peer-leave": "/sounds/peer-leave.wav",
+  "peer-join": "/sounds/join.wav",
+  "peer-leave": "/sounds/leave.wav",
   mute: "/sounds/mute.wav",
   unmute: "/sounds/unmute.wav",
   deafen: "/sounds/deafen.wav",
-  undeafen: "/sounds/undeafen.wav",
+  undeafen: "/sounds/unmute.wav",
   "stream-start": "/sounds/stream-start.wav",
   "stream-stop": "/sounds/stream-stop.wav",
   notification: "/sounds/notification.wav",
-  copy: "/sounds/copy.wav",
+  "message-sent": "/sounds/message-sent.wav",
+  copy: "/sounds/message-sent.wav",
+};
+
+const RINGTONE_PATH = "/sounds/call-ringtone.wav";
+
+/** Others joining/leaving and the copy tick sit a little under the main cues */
+const RELATIVE_GAIN: Partial<Record<SoundEffectName, number>> = {
+  "peer-join": 0.8,
+  "peer-leave": 0.8,
+  copy: 0.6,
+  "message-sent": 0.75,
 };
 
 const STORAGE_KEY = "siq_ui_sounds_v1";
@@ -41,7 +58,7 @@ const DEFAULT_PREFS: SoundPrefs = {
   volume: 0.45,
 };
 
-const audioPool = new Map<SoundEffectName, HTMLAudioElement>();
+const audioPool = new Map<string, HTMLAudioElement>();
 
 export function getSoundPrefs(): SoundPrefs {
   if (typeof window === "undefined") return DEFAULT_PREFS;
@@ -73,48 +90,21 @@ export function setSoundPrefs(next: Partial<SoundPrefs>): SoundPrefs {
   return merged;
 }
 
-/** Gentle Web Audio sine fallback if MP3 playback fails or isn't cached yet */
-function playSoftSynthFallback(name: SoundEffectName, volume: number) {
-  try {
-    const AudioCtx =
-      window.AudioContext ||
-      (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-    const ctx = new AudioCtx();
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = "sine";
+function baseAudio(path: string): HTMLAudioElement {
+  let base = audioPool.get(path);
+  if (!base) {
+    base = new Audio(path);
+    base.preload = "auto";
+    audioPool.set(path, base);
+  }
+  return base;
+}
 
-    const freqMap: Record<SoundEffectName, [number, number]> = {
-      join: [440, 587],
-      leave: [440, 330],
-      "peer-join": [523, 659],
-      "peer-leave": [523, 392],
-      mute: [360, 280],
-      unmute: [320, 440],
-      deafen: [300, 220],
-      undeafen: [280, 420],
-      "stream-start": [494, 740],
-      "stream-stop": [523, 349],
-      notification: [587, 784],
-      copy: [620, 620],
-    };
-
-    const [f1, f2] = freqMap[name];
-    const now = ctx.currentTime;
-    osc.frequency.setValueAtTime(f1, now);
-    osc.frequency.exponentialRampToValueAtTime(f2, now + 0.09);
-
-    gain.gain.setValueAtTime(0.001, now);
-    gain.gain.exponentialRampToValueAtTime(Math.max(0.01, volume * 0.25), now + 0.015);
-    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.16);
-
-    osc.connect(gain);
-    gain.connect(ctx.destination);
-    osc.start(now);
-    osc.stop(now + 0.17);
-    setTimeout(() => void ctx.close().catch(() => {}), 260);
-  } catch {
-    // ignore if autoplay locked
+/** Warms the cache so the first click/join plays without a network delay */
+export function preloadSounds(): void {
+  if (typeof window === "undefined") return;
+  for (const path of new Set([...Object.values(SOUND_PATHS), RINGTONE_PATH])) {
+    baseAudio(path).load();
   }
 }
 
@@ -124,149 +114,68 @@ export function playSound(name: SoundEffectName): void {
   if (!prefs.enabled || prefs.volume <= 0) return;
 
   try {
-    let base = audioPool.get(name);
-    if (!base) {
-      base = new Audio(SOUND_PATHS[name]);
-      base.preload = "auto";
-      audioPool.set(name, base);
-    }
-
-    const instance = base.cloneNode(true) as HTMLAudioElement;
-    instance.volume = prefs.volume;
+    const instance = baseAudio(SOUND_PATHS[name]).cloneNode(true) as HTMLAudioElement;
+    instance.volume = Math.min(1, prefs.volume * (RELATIVE_GAIN[name] ?? 1));
     void instance.play().catch(() => {
-      playSoftSynthFallback(name, prefs.volume);
+      // autoplay locked before the first user gesture: stay silent
     });
   } catch {
-    playSoftSynthFallback(name, prefs.volume);
+    // ignore
   }
 }
 
 /* ============================================================================
- * Incoming Direct Call Ringtone & Call Declined Tone (Clean Web Audio Synth)
+ * Direct-call ringtone (call_ringtone.wav, looped)
+ * Incoming: plays while the incoming-call popup is up.
+ * Outgoing: plays, a little quieter, while you wait alone in a call you started.
  * ============================================================================ */
 
-let ringtoneTimer: ReturnType<typeof setInterval> | null = null;
-let ringtoneCtx: AudioContext | null = null;
+let incomingRing: HTMLAudioElement | null = null;
+let outgoingRing: HTMLAudioElement | null = null;
 
-function playRingtonePulse() {
-  if (typeof window === "undefined") return;
+function startLoop(gain: number): HTMLAudioElement | null {
   const prefs = getSoundPrefs();
-  if (!prefs.enabled || prefs.volume <= 0) return;
-
+  if (!prefs.enabled || prefs.volume <= 0) return null;
   try {
-    const AudioCtx =
-      window.AudioContext ||
-      (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-    if (!AudioCtx) return;
-
-    if (!ringtoneCtx || ringtoneCtx.state === "closed") {
-      ringtoneCtx = new AudioCtx();
-    }
-    if (ringtoneCtx.state === "suspended") {
-      void ringtoneCtx.resume().catch(() => {});
-    }
-
-    const ctx = ringtoneCtx;
-    const now = ctx.currentTime;
-    const peak = Math.max(0.02, Math.min(0.22, prefs.volume * 0.28));
-
-    // Warm 3-note rising studio bell motif (D5 -> F#5 -> A5, soft double cadence)
-    const notes: Array<{ freq: number; start: number; dur: number }> = [
-      { freq: 587.33, start: 0.0, dur: 0.18 },
-      { freq: 739.99, start: 0.14, dur: 0.18 },
-      { freq: 880.0, start: 0.28, dur: 0.34 },
-      { freq: 739.99, start: 0.68, dur: 0.16 },
-      { freq: 880.0, start: 0.82, dur: 0.36 },
-    ];
-
-    for (const note of notes) {
-      const osc = ctx.createOscillator();
-      const overtone = ctx.createOscillator();
-      const gain = ctx.createGain();
-      const overtoneGain = ctx.createGain();
-
-      osc.type = "sine";
-      osc.frequency.setValueAtTime(note.freq, now + note.start);
-
-      overtone.type = "sine";
-      overtone.frequency.setValueAtTime(note.freq * 2, now + note.start);
-      overtoneGain.gain.setValueAtTime(0.08, now + note.start);
-
-      gain.gain.setValueAtTime(0.0001, now + note.start);
-      gain.gain.exponentialRampToValueAtTime(peak, now + note.start + 0.025);
-      gain.gain.exponentialRampToValueAtTime(0.0001, now + note.start + note.dur);
-
-      osc.connect(gain);
-      overtone.connect(overtoneGain);
-      overtoneGain.connect(gain);
-      gain.connect(ctx.destination);
-
-      osc.start(now + note.start);
-      osc.stop(now + note.start + note.dur + 0.02);
-      overtone.start(now + note.start);
-      overtone.stop(now + note.start + note.dur + 0.02);
-    }
+    const el = baseAudio(RINGTONE_PATH).cloneNode(true) as HTMLAudioElement;
+    el.loop = true;
+    el.volume = Math.min(1, prefs.volume * gain);
+    void el.play().catch(() => {});
+    return el;
   } catch {
-    // ignore autoplay restriction
+    return null;
   }
+}
+
+function stopLoop(el: HTMLAudioElement | null) {
+  if (!el) return;
+  el.pause();
+  el.currentTime = 0;
+  el.removeAttribute("src");
+  el.load();
 }
 
 export function startIncomingRingtone(): void {
-  if (typeof window === "undefined") return;
-  if (ringtoneTimer !== null) return; // already ringing
-  playRingtonePulse();
-  ringtoneTimer = setInterval(playRingtonePulse, 2600);
+  if (typeof window === "undefined" || incomingRing) return;
+  incomingRing = startLoop(1);
 }
 
 export function stopIncomingRingtone(): void {
-  if (ringtoneTimer !== null) {
-    clearInterval(ringtoneTimer);
-    ringtoneTimer = null;
-  }
-  if (ringtoneCtx && ringtoneCtx.state !== "closed") {
-    const ctxToClose = ringtoneCtx;
-    ringtoneCtx = null;
-    void ctxToClose.close().catch(() => {});
-  }
+  stopLoop(incomingRing);
+  incomingRing = null;
 }
 
-/** Soft descending 2-tone chime played when a direct call is declined */
+export function startOutgoingRingtone(): void {
+  if (typeof window === "undefined" || outgoingRing) return;
+  outgoingRing = startLoop(0.6);
+}
+
+export function stopOutgoingRingtone(): void {
+  stopLoop(outgoingRing);
+  outgoingRing = null;
+}
+
+/** Played when a direct call is declined or nobody picks up */
 export function playCallDeclinedSound(): void {
-  if (typeof window === "undefined") return;
-  const prefs = getSoundPrefs();
-  if (!prefs.enabled || prefs.volume <= 0) return;
-
-  try {
-    const AudioCtx =
-      window.AudioContext ||
-      (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-    if (!AudioCtx) return;
-
-    const ctx = new AudioCtx();
-    const now = ctx.currentTime;
-    const peak = Math.max(0.02, Math.min(0.24, prefs.volume * 0.3));
-
-    const tones: Array<{ freq: number; start: number; dur: number }> = [
-      { freq: 440, start: 0, dur: 0.16 },
-      { freq: 329.63, start: 0.16, dur: 0.32 },
-    ];
-
-    for (const tone of tones) {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = "sine";
-      osc.frequency.setValueAtTime(tone.freq, now + tone.start);
-      gain.gain.setValueAtTime(0.0001, now + tone.start);
-      gain.gain.exponentialRampToValueAtTime(peak, now + tone.start + 0.015);
-      gain.gain.exponentialRampToValueAtTime(0.0001, now + tone.start + tone.dur);
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start(now + tone.start);
-      osc.stop(now + tone.start + tone.dur + 0.02);
-    }
-
-    setTimeout(() => void ctx.close().catch(() => {}), 600);
-  } catch {
-    // ignore
-  }
+  playSound("leave");
 }

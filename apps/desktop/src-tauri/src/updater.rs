@@ -253,7 +253,7 @@ fn part_file_path(app: &AppHandle, version: &str) -> PathBuf {
         .chars()
         .filter(|c| c.is_ascii_alphanumeric() || *c == '.' || *c == '-')
         .collect();
-    updates_dir(app).join(format!("siq-{safe_ver}.exe.part"))
+    updates_dir(app).join(format!("siqord-v{safe_ver}-windows-portable.exe.part"))
 }
 
 fn staged_file_path(app: &AppHandle, version: &str) -> PathBuf {
@@ -261,7 +261,7 @@ fn staged_file_path(app: &AppHandle, version: &str) -> PathBuf {
         .chars()
         .filter(|c| c.is_ascii_alphanumeric() || *c == '.' || *c == '-')
         .collect();
-    updates_dir(app).join(format!("siq-{safe_ver}.exe"))
+    updates_dir(app).join(format!("siqord-v{safe_ver}-windows-portable.exe"))
 }
 
 fn compute_sha256_sync(path: &Path) -> Result<String, String> {

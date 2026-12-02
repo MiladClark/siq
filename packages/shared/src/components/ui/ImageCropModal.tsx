@@ -333,7 +333,7 @@ export function ImageCropModal({
                   type="button"
                   onClick={() => updateZoom(zoom - 0.2)}
                   aria-label="Zoom out"
-                  className="siq-press inline-flex h-8 w-8 items-center justify-center rounded-[10px] text-zinc-400 hover:bg-white/[0.07] hover:text-white"
+                  className="siq-press inline-flex h-8 w-8 items-center justify-center rounded-[var(--siq-r-sm)] text-zinc-400 hover:bg-white/[0.07] hover:text-white"
                 >
                   <ZoomOut className="h-4 w-4" />
                 </button>
@@ -351,7 +351,7 @@ export function ImageCropModal({
                   type="button"
                   onClick={() => updateZoom(zoom + 0.2)}
                   aria-label="Zoom in"
-                  className="siq-press inline-flex h-8 w-8 items-center justify-center rounded-[10px] text-zinc-400 hover:bg-white/[0.07] hover:text-white"
+                  className="siq-press inline-flex h-8 w-8 items-center justify-center rounded-[var(--siq-r-sm)] text-zinc-400 hover:bg-white/[0.07] hover:text-white"
                 >
                   <ZoomIn className="h-4 w-4" />
                 </button>

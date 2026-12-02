@@ -1,7 +1,7 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "siq",
-  "version": "0.7.1",
+  "version": "0.8.0",
   "identifier": "app.siq.desktop",
   "build": {
     "beforeDevCommand": "pnpm run ui",
@@ -13,14 +13,15 @@
     "windows": [
       {
         "label": "main",
-        "title": "siq",
+        "title": "siqord",
         "width": 1320,
         "height": 840,
-        "minWidth": 390,
-        "minHeight": 580,
+        "minWidth": 1080,
+        "minHeight": 680,
         "center": true,
         "resizable": true,
         "decorations": false,
+        "dragDropEnabled": false,
         "shadow": true,
         "transparent": false,
         "useHttpsScheme": true,

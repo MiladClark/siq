@@ -79,7 +79,7 @@ const CARD_CUTOUT_RING = "ring-[#1b1c23]";
 export const USER_PROFILE_TRIGGER = "user-profile";
 
 const BANNER_ACTION_CLASS =
-  "siq-press grid h-7 w-7 place-items-center rounded-[9px] bg-black/45 text-zinc-200 ring-1 ring-inset ring-white/10 backdrop-blur-md";
+  "siq-press grid h-7 w-7 place-items-center rounded-[var(--siq-r-sm)] bg-black/45 text-zinc-200 ring-1 ring-inset ring-white/10 backdrop-blur-md";
 
 export interface ProfilePopoverTarget {
   id: string;
@@ -312,7 +312,7 @@ export function UserProfilePopover({
           style={{ top: coords.top, left: coords.left, transformOrigin: cardOrigin }}
           role="dialog"
           aria-label={`${target.displayName} profile`}
-          className="siq-glass-liquid fixed z-[85] w-[320px] overflow-visible rounded-[20px]"
+          className="siq-float fixed z-[85] w-[320px] overflow-visible rounded-[var(--siq-r-lg)]"
         >
           {/* Banner Image or Accent Gradient */}
           <div
@@ -360,7 +360,7 @@ export function UserProfilePopover({
                     onClick={() => onAcceptFriend(target.friendshipId!)}
                     title="Accept Friend Request"
                     aria-label="Accept Friend Request"
-                    className="siq-press grid h-7 w-7 place-items-center rounded-[9px] bg-emerald-500/90 text-zinc-950 shadow-[0_0_18px_-4px_rgb(var(--siq-accent-rgb)/0.8)] ring-1 ring-inset ring-white/25 backdrop-blur-md hover:bg-emerald-400"
+                    className="siq-press grid h-7 w-7 place-items-center rounded-[var(--siq-r-sm)] bg-emerald-500/90 text-zinc-950 shadow-[0_0_18px_-4px_rgb(var(--siq-accent-rgb)/0.8)] ring-1 ring-inset ring-white/25 backdrop-blur-md hover:bg-emerald-400"
                   >
                     <Check className="h-3.5 w-3.5" />
                   </button>
@@ -495,7 +495,7 @@ export function UserProfilePopover({
             {(target.isScreenSharing || target.inVoiceChannelName) && (
               <motion.div
                 variants={SECTION_VARIANTS}
-                className="overflow-hidden rounded-2xl border border-white/[0.07] bg-gradient-to-b from-white/[0.045] to-white/[0.015] p-3"
+                className="overflow-hidden rounded-[var(--siq-r-md)] bg-white/[0.04] p-3"
               >
                 {target.isScreenSharing && (
                   <div className="mb-2.5">
@@ -579,7 +579,7 @@ export function UserProfilePopover({
                       onJoinVoice(target.voiceChannelId!);
                       onClose();
                     }}
-                    className="siq-press mt-3 flex w-full items-center justify-center gap-2 rounded-[10px] border border-white/[0.1] bg-white/[0.05] px-3.5 py-2 text-xs font-semibold text-zinc-100 hover:border-emerald-500/40 hover:bg-emerald-500/10 hover:text-emerald-300"
+                    className="siq-press mt-3 flex w-full items-center justify-center gap-2 rounded-[var(--siq-r-sm)] border border-white/[0.1] bg-white/[0.05] px-3.5 py-2 text-xs font-semibold text-zinc-100 hover:border-emerald-500/40 hover:bg-emerald-500/10 hover:text-emerald-300"
                   >
                     <Headphones className="h-3.5 w-3.5" />
                     <span>Join Voice</span>
@@ -671,7 +671,7 @@ export function UserProfilePopover({
                           initial={{ opacity: 0, scale: 0.92, y: 6 }}
                           animate={{ opacity: 1, scale: 1, y: 0 }}
                           transition={{ type: "spring", stiffness: 520, damping: 32 }}
-                          className="siq-glass-liquid absolute bottom-8 left-0 z-30 w-44 origin-bottom-left rounded-xl p-1"
+                          className="siq-float absolute bottom-8 left-0 z-30 w-44 origin-bottom-left rounded-[var(--siq-r-md)] p-1"
                         >
                           {unassignedRoles.map((r, roleIndex) => (
                             <motion.button

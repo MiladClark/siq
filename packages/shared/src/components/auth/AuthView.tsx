@@ -4,6 +4,7 @@ import { AlertCircle, ArrowRight, AudioLines, Database, Eye, EyeOff, MonitorUp, 
 import { motion } from "motion/react";
 import { useRouter } from "next/navigation";
 import { type FormEvent, useEffect, useState } from "react";
+import { markAppReady } from "@siq/shared/components/ui/SplashScreen";
 import { ContextMenuProvider } from "@siq/shared/components/ui/ContextMenu";
 import { SiqMark } from "@siq/shared/components/ui/SiqMark";
 import { apiFetch } from "@/lib/client-api";
@@ -66,6 +67,11 @@ export function AuthView({
   const [error, setError] = useState<string | null>(null);
   const isLogin = mode === "login";
 
+  // the sign-in screen is a finished first screen: let the start-up screen lift
+  useEffect(() => {
+    markAppReady();
+  }, []);
+
   useEffect(() => {
     if (isBootstrap) {
       setMode("register");
@@ -122,7 +128,7 @@ export function AuthView({
   return (
     <ContextMenuProvider>
       <main className="siq-auth siq-ambient">
-        <section className="siq-auth-brand" aria-label="About SIQ" data-tauri-drag-region={windowDrag ? "deep" : undefined}>
+        <section className="siq-auth-brand" aria-label="About siqord" data-tauri-drag-region={windowDrag ? "deep" : undefined}>
           <motion.div initial="hidden" animate="show" custom={0} variants={rise}>
             <SiqMark className="siq-auth-wordmark" />
           </motion.div>
@@ -152,7 +158,7 @@ export function AuthView({
             initial={{ opacity: 0, y: 18, scale: 0.98 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             transition={{ type: "spring", stiffness: 260, damping: 28, delay: 0.12 }}
-            className="siq-glass siq-edge-light relative mx-auto w-full max-w-sm rounded-[28px] p-6 sm:p-8"
+            className="siq-glass siq-edge-light relative mx-auto w-full max-w-sm rounded-[var(--siq-r-lg)] p-6 sm:p-8"
           >
             <motion.h1 key={action} id="siq-auth-title"
               initial={{ opacity: 0, x: -10 }} animate={{ opacity: 1, x: 0 }} transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
@@ -253,7 +259,7 @@ export function AuthView({
             </form>
             {!isBootstrap && (
               <p className="mt-5 flex flex-wrap items-center justify-center gap-x-1.5 text-sm text-zinc-400">
-                {isLogin ? "New to SIQ?" : "Already have an account?"}
+                {isLogin ? "New to siqord?" : "Already have an account?"}
                 <button type="button" onClick={switchMode} disabled={submitting}
                   className="min-h-11 rounded-md px-1 font-medium text-emerald-300 hover:underline focus-visible:outline-2 focus-visible:outline-emerald-400">
                   {isLogin ? "Create account" : "Sign in"}

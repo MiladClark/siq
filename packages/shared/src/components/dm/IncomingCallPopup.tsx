@@ -44,7 +44,7 @@ export function IncomingCallPopup({
             transition={{ type: "spring", stiffness: 420, damping: 28 }}
             role="alertdialog"
             aria-label={`Incoming ${call.withVideo ? "video" : "voice"} call from ${call.caller.displayName}`}
-            className="siq-glass pointer-events-auto relative w-full origin-top-right rounded-[22px]"
+            className="siq-glass pointer-events-auto relative w-full origin-top-right rounded-[var(--siq-r-lg)]"
           >
             {/* Ambient accent light + scanning top hairline, clipped to the card */}
             <div
@@ -157,7 +157,7 @@ export function IncomingCallPopup({
                   {/* Breathing halo behind the primary action */}
                   <motion.span
                     aria-hidden="true"
-                    className="pointer-events-none absolute -inset-0.5 rounded-[14px] shadow-[0_0_20px_0_rgb(var(--siq-accent-rgb)/0.5)]"
+                    className="pointer-events-none absolute -inset-0.5 rounded-[var(--siq-r-lg)] shadow-[0_0_20px_0_rgb(var(--siq-accent-rgb)/0.5)]"
                     initial={{ opacity: 0.45 }}
                     animate={
                       ringing && !busy ? { opacity: [0.35, 1, 0.35] } : { opacity: busy ? 0 : 0.6 }

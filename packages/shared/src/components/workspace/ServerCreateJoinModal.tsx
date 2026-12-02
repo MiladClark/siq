@@ -273,7 +273,7 @@ export function ServerCreateJoinModal({
                   }}
                 >
                   <div
-                    className="flex h-14 w-14 shrink-0 items-center justify-center rounded-[18px] text-base font-extrabold tracking-tight text-zinc-950 transition-[background-color,box-shadow] duration-300"
+                    className="flex h-14 w-14 shrink-0 items-center justify-center rounded-[var(--siq-r-lg)] text-base font-extrabold tracking-tight text-zinc-950 transition-[background-color,box-shadow] duration-300"
                     style={{
                       backgroundColor: accentColor,
                       boxShadow: `inset 0 1px 0 rgb(255 255 255 / 0.35), 0 14px 30px -14px ${accentColor}`,

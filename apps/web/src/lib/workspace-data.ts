@@ -224,9 +224,16 @@ export async function loadUserDms(
     .where(or(eq(dmConversations.userAId, userId), eq(dmConversations.userBId, userId)))
     .orderBy(desc(dmConversations.lastMessageAt));
 
-  if (convRows.length === 0) return [];
+  const clearedAtOf = (c: (typeof convRows)[number]) =>
+    c.userAId === userId ? c.userAClearedAt : c.userBClearedAt;
+  const visibleRows = convRows.filter((c) => {
+    const cleared = clearedAtOf(c);
+    return !cleared || c.lastMessageAt.getTime() > cleared.getTime();
+  });
+  if (visibleRows.length === 0) return [];
+  const clearedById = new Map(visibleRows.map((c) => [c.id, clearedAtOf(c)]));
 
-  const convIds = convRows.map((c) => c.id);
+  const convIds = visibleRows.map((c) => c.id);
   const recentDmMsgs = await db
     .select({
       dmConversationId: messages.dmConversationId,
@@ -246,6 +253,8 @@ export async function loadUserDms(
   >();
   for (const m of recentDmMsgs) {
     if (!m.dmConversationId || lastMsgMap.has(m.dmConversationId)) continue;
+    const cleared = clearedById.get(m.dmConversationId);
+    if (cleared && m.createdAt.getTime() <= cleared.getTime()) continue;
     lastMsgMap.set(m.dmConversationId, {
       preview:
         m.content?.trim() ||

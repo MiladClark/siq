@@ -37,7 +37,7 @@ const TITLE: Record<UpdateProgress["phase"], string> = {
   verifying: "Verifying update…",
   ready: "Ready to install",
   applying: "Installing update…",
-  restarting: "Restarting SIQ…",
+  restarting: "Restarting siqord…",
   error: "Update failed",
   cancelled: "Update cancelled",
 };
@@ -268,7 +268,7 @@ export function UpdateWidget({
         {phase === "error" && (
           <>
             <p className="text-xs leading-relaxed text-rose-300">
-              {progress.error || "Something went wrong while updating SIQ."}
+              {progress.error || "Something went wrong while updating siqord."}
             </p>
             <div className="mt-3 flex justify-end gap-2">
               {!required && (

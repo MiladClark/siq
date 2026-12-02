@@ -23,7 +23,7 @@ next-env.d.ts
 public/uploads/
 /apps/web/public/audio-worklets/
 /apps/web/public/sounds/
-/apps/web/public/downloads/SIQ-Windows-Portable.exe
+/apps/web/public/downloads/
 .vercel/
 
 # Logs
@@ -51,3 +51,12 @@ dubai-waterfront-night-wide-2k.png
 gold-necklace-portrait-2k.png
 imam-reza-shrine-muqarnas-2k-enhanced.png
 imam-reza-shrine-muqarnas-2k.png
+.local-test-account.json
+
+# AI / editor tooling (not part of the app)
+.claude/
+.agents/
+.taste-skill/
+.mcp.json
+skills-lock.json
+components.json

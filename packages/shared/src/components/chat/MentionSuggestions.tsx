@@ -66,7 +66,7 @@ export function MentionSuggestions({
                 damping: 36,
                 delay: 0.03 + Math.min(index, 8) * 0.022,
               }}
-              className={`relative isolate flex w-full items-center gap-2.5 rounded-[10px] px-2 py-1.5 text-start transition-colors duration-150 ${
+              className={`relative isolate flex w-full items-center gap-2.5 rounded-[var(--siq-r-sm)] px-2 py-1.5 text-start transition-colors duration-150 ${
                 active ? "" : "hover:bg-white/[0.04]"
               }`}
             >

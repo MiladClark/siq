@@ -29,6 +29,8 @@ export interface RolePermissions {
   createInvites?: boolean;
   kickMembers?: boolean;
   muteMembers?: boolean;
+  /** move members between voice channels */
+  moveMembers?: boolean;
   manageMessages?: boolean;
   sendMessages?: boolean;
   connectVoice?: boolean;

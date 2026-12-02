@@ -5,7 +5,10 @@ use tauri::{
   AppHandle, Emitter, Manager, WindowEvent,
 };
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
+mod downloads;
 mod session;
+#[cfg(windows)]
+mod share_bar;
 mod updater;
 
 const TRAY_ID: &str = "siq-tray";
@@ -51,13 +54,13 @@ fn desktop_sync_voice_state(
     .unwrap_or("Voice");
 
   let tooltip = if !in_voice {
-    "siq — Private Voice & Chat".to_string()
+    "siqord — Private Voice & Chat".to_string()
   } else if deafened {
-    format!("siq — {channel} (Deafened)")
+    format!("siqord — {channel} (Deafened)")
   } else if muted {
-    format!("siq — {channel} (Muted)")
+    format!("siqord — {channel} (Muted)")
   } else {
-    format!("siq — {channel} (Voice Connected)")
+    format!("siqord — {channel} (Voice Connected)")
   };
 
   if let Some(tray) = app.tray_by_id(TRAY_ID) {
@@ -66,9 +69,9 @@ fn desktop_sync_voice_state(
 
   if let Some(window) = app.get_webview_window("main") {
     let win_title = if in_voice {
-      format!("siq — {channel}")
+      format!("siqord — {channel}")
     } else {
-      "siq".to_string()
+      "siqord".to_string()
     };
     let _ = window.set_title(&win_title);
   }
@@ -106,13 +109,19 @@ pub fn run() {
     .setup(move |app| {
       updater::cleanup_previous_binary(app.handle());
 
+      // siq shows its own LIVE state and Stop control; WebView2's bar would only duplicate it
+      #[cfg(windows)]
+      if let Some(window) = app.get_webview_window("main") {
+        share_bar::hide_on_capture(&window, "tauri.localhost".into());
+      }
+
       // Register global gaming voice shortcuts safely (don't crash if another app holds them)
       let gs = app.global_shortcut();
       let _ = gs.register(mute_shortcut);
       let _ = gs.register(deafen_shortcut);
 
       // Build Windows System Tray menu
-      let show_item = MenuItem::with_id(app, "show", "Open siq", true, None::<&str>)?;
+      let show_item = MenuItem::with_id(app, "show", "Open siqord", true, None::<&str>)?;
       let mute_item = MenuItem::with_id(
         app,
         "mute",
@@ -128,14 +137,14 @@ pub fn run() {
         None::<&str>,
       )?;
       let sep = PredefinedMenuItem::separator(app)?;
-      let quit_item = MenuItem::with_id(app, "quit", "Quit siq", true, None::<&str>)?;
+      let quit_item = MenuItem::with_id(app, "quit", "Quit siqord", true, None::<&str>)?;
 
       let tray_menu = Menu::with_items(app, &[&show_item, &mute_item, &deafen_item, &sep, &quit_item])?;
 
       let mut tray_builder = TrayIconBuilder::with_id(TRAY_ID)
         .menu(&tray_menu)
         .show_menu_on_left_click(false)
-        .tooltip("siq — Private Voice & Chat")
+        .tooltip("siqord — Private Voice & Chat")
         .on_menu_event(|app, event| match event.id.as_ref() {
           "show" => reveal_main_window(app),
           "mute" => {
@@ -178,6 +187,7 @@ pub fn run() {
     .invoke_handler(tauri::generate_handler![
       desktop_get_info,
       desktop_sync_voice_state,
+      downloads::desktop_save_download,
       session::desktop_load_session,
       session::desktop_save_session,
       updater::desktop_check_updates,

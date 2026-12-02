@@ -104,7 +104,7 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
               initial={{ opacity: 0, y: 8 }}
               animate={{ opacity: 1, y: 0, transition: { type: "spring", stiffness: 520, damping: 36 } }}
               exit={{ opacity: 0, y: 4, transition: { duration: 0.12 } }}
-              className="siq-glass-liquid w-full max-w-[380px] rounded-2xl p-5"
+              className="siq-float w-full max-w-[400px] rounded-[var(--siq-r-xl)] p-5"
             >
               <div className="flex items-start gap-3">
                 {pending.danger && (

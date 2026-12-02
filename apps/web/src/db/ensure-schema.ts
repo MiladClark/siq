@@ -189,6 +189,12 @@ export async function ensureAppSchema(): Promise<void> {
     await db.execute(
       sql`CREATE INDEX IF NOT EXISTS dm_conversations_last_msg_idx ON dm_conversations(last_message_at)`
     );
+    await db.execute(
+      sql`ALTER TABLE dm_conversations ADD COLUMN IF NOT EXISTS user_a_cleared_at TIMESTAMPTZ`
+    );
+    await db.execute(
+      sql`ALTER TABLE dm_conversations ADD COLUMN IF NOT EXISTS user_b_cleared_at TIMESTAMPTZ`
+    );
 
     // 5. Extend messages (pins + nullable channel_id + dm_conversation_id) & reactions
     await db.execute(

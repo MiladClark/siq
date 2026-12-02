@@ -3,21 +3,18 @@
 import {
   Copy,
   Expand,
-  Eye,
   Fullscreen,
+  HeadphoneOff,
   Headphones,
   Maximize2,
   Mic,
   MicOff,
   Minimize,
   Minimize2,
-  Monitor,
-  MonitorOff,
   PhoneOff,
   PictureInPicture2,
   Play,
-  Radio,
-  RotateCcw,
+  ScreenShare,
   Settings,
   Shrink,
   SlidersHorizontal,
@@ -47,22 +44,7 @@ import { Avatar } from "@siq/shared/components/ui/Avatar";
 import { BarVisualizer } from "@siq/shared/components/ui/BarVisualizer";
 import { type ContextMenuEntry, useContextMenu } from "@siq/shared/components/ui/ContextMenu";
 import { useConfirm } from "@siq/shared/components/ui/ConfirmDialog";
-import {
-  STREAM_BTN,
-  STREAM_BTN_ACTIVE,
-  STREAM_BTN_DANGER,
-  STREAM_BTN_IDLE,
-  STREAM_BTN_OVERLAY,
-  STREAM_GROUP,
-  STREAM_GROUP_BTN,
-  STREAM_ICON_BTN,
-} from "@siq/shared/lib/stream-controls";
-import {
-  DockItem,
-  FloatingDock,
-  SpotlightCard,
-  StatusPill,
-} from "@siq/shared/components/ui/MotionPrimitives";
+import { DockItem, FloatingDock } from "@siq/shared/components/ui/MotionPrimitives";
 import type { ProfilePopoverTarget } from "@siq/shared/components/ui/UserProfilePopover";
 import {
   useVoice,
@@ -123,6 +105,8 @@ interface VoiceStageProps {
   onOpenUserProfile: (target: ProfilePopoverTarget) => void;
   onJoinVoiceChannel: (channel: ChannelItem, watchIdentity?: string) => void;
   onLeaveVoiceChannel: () => void;
+  /** other voice channels of this server, given only when the viewer may move members */
+  moveTargets?: Array<{ id: string; name: string }>;
 }
 
 function clampZoom(val: number): number {
@@ -142,6 +126,7 @@ export function VoiceStage({
   onOpenUserProfile,
   onJoinVoiceChannel,
   onLeaveVoiceChannel,
+  moveTargets,
 }: VoiceStageProps) {
   const { openMenu } = useContextMenu();
   const confirm = useConfirm();
@@ -161,6 +146,7 @@ export function VoiceStage({
     userVolumes,
     setUserVolume,
     kickParticipant,
+    moveParticipant,
     serverMuteParticipant,
     watchTargetIdentity,
     setWatchTargetIdentity,
@@ -644,164 +630,128 @@ export function VoiceStage({
       );
     }
 
+    if (moveTargets && moveTargets.length > 0) {
+      entries.push(
+        { type: "divider", id: "d-move" },
+        { type: "header", id: "h-move", label: p.isLocal ? "Move yourself to" : "Move to" }
+      );
+      for (const target of moveTargets) {
+        entries.push({
+          type: "item",
+          id: `move-${target.id}`,
+          label: target.name,
+          icon: <Volume2 className="size-4" />,
+          onSelect: () => void moveParticipant(p.identity, target.id, channel.slug),
+        });
+      }
+    }
+
     openMenu(e, entries);
   }
 
-  // Spacious Discord-inspired Voice Lobby (Pre-Join Stage)
+  // Pre-join lobby
   if (!isInThisChannel) {
     const liveLobbyStreamer = previewOccupants.find((o) => o.isScreenSharing);
     const occupantSummary = (() => {
-      if (previewOccupants.length === 0) {
-        return "No one is currently in voice · Double-click channel or press Join";
-      }
+      if (previewOccupants.length === 0) return "No one is here yet";
       const names = previewOccupants.map((occ) => resolveMemberVisuals(occ.identity, occ).name);
-      if (names.length === 1) return `${names[0]} is currently in voice`;
-      if (names.length === 2) return `${names[0]} and ${names[1]} are currently in voice`;
-      return `${names[0]}, ${names[1]}, and ${names.length - 2} ${names.length - 2 === 1 ? "other" : "others"} are currently in voice`;
+      if (names.length === 1) return `${names[0]} is in voice`;
+      if (names.length === 2) return `${names[0]} and ${names[1]} are in voice`;
+      return `${names[0]}, ${names[1]} and ${names.length - 2} more are in voice`;
     })();
 
     return (
-      <div className="siq-grid-bg relative flex flex-1 flex-col items-center justify-center overflow-hidden bg-black/45 p-6">
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-0"
-          style={{
-            background:
-              "radial-gradient(58% 48% at 50% 42%, rgb(var(--siq-accent-rgb) / 0.09) 0%, rgba(8, 9, 12, 0) 72%)",
-          }}
-        />
-
+      <div className="relative flex flex-1 flex-col items-center justify-center overflow-hidden bg-[var(--siq-sunken)] p-8">
         <motion.div
-          initial={{ opacity: 0, y: 12 }}
+          initial={{ opacity: 0, y: 8 }}
           animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
-          className="relative z-10 flex w-full max-w-2xl flex-col items-center text-center"
+          transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
+          className="flex w-full max-w-xl flex-col items-center text-center"
         >
           {previewOccupants.length > 0 ? (
-            <div className="mb-7 flex flex-wrap items-center justify-center gap-3">
+            <div className="mb-8 flex flex-wrap items-start justify-center gap-5">
               {previewOccupants.slice(0, 6).map((occ) => {
                 const fresh = resolveMemberVisuals(occ.identity, occ);
                 return (
-                  <SpotlightCard
+                  <button
                     key={occ.identity}
-                    spotlightColor={`${fresh.avatarColor}28`}
-                    className="siq-bezel-sm rounded-2xl border border-white/[0.09] bg-white/[0.03]/90 transition-transform duration-150"
+                    type="button"
+                    data-popover-trigger="user-profile"
+                    onClick={(e) =>
+                      occ.isScreenSharing
+                        ? onJoinVoiceChannel(channel, occ.identity)
+                        : openParticipantProfile(e, occ)
+                    }
+                    className="group flex w-20 flex-col items-center gap-2 focus:outline-none"
                   >
-                    <button
-                      type="button"
-                      data-popover-trigger="user-profile"
-                      onClick={(e) =>
-                        occ.isScreenSharing
-                          ? onJoinVoiceChannel(channel, occ.identity)
-                          : openParticipantProfile(e, occ)
-                      }
-                      className="relative z-10 flex h-32 w-44 flex-col items-center justify-center px-3 focus:outline-none active:scale-[0.98]"
-                    >
-                      {occ.isScreenSharing && (
-                        <StatusPill
-                          label="LIVE"
-                          tone="rose"
-                          pulse
-                          className="absolute right-2.5 top-2.5"
-                        />
-                      )}
+                    <span className="relative">
                       <Avatar
                         name={fresh.name}
                         color={fresh.avatarColor}
                         avatarUrl={fresh.avatarUrl}
                         size="lg"
                       />
-                      <span
-                        dir="auto"
-                        className="mt-2.5 max-w-[140px] truncate text-xs font-semibold text-zinc-100"
-                      >
-                        {fresh.name}
-                      </span>
                       {occ.isScreenSharing && (
-                        <span className="mt-1 inline-flex items-center gap-1 text-[10px] font-medium text-emerald-400">
-                          <Play className="h-2.5 w-2.5 fill-current" />
-                          Click to watch
+                        <span className="siq-chip siq-chip-live absolute -bottom-1.5 left-1/2 !h-[18px] -translate-x-1/2 !px-1.5 !text-[9px] shadow-[0_0_0_3px_var(--siq-sunken)]">
+                          LIVE
                         </span>
                       )}
-                    </button>
-                  </SpotlightCard>
+                    </span>
+                    <span
+                      dir="auto"
+                      className="max-w-full truncate text-[12px] font-medium text-zinc-300 group-hover:text-zinc-100"
+                    >
+                      {fresh.name}
+                    </span>
+                  </button>
                 );
               })}
               {previewOccupants.length > 6 && (
-                <div className="siq-glass flex h-32 w-24 items-center justify-center rounded-2xl text-sm font-bold tabular-nums text-zinc-300">
+                <span className="grid size-14 place-items-center rounded-full bg-white/[0.06] text-sm font-semibold tabular-nums text-zinc-300">
                   +{previewOccupants.length - 6}
-                </div>
+                </span>
               )}
             </div>
           ) : (
-            <div className="siq-glass siq-edge-light relative mb-7 flex h-28 w-52 flex-col items-center justify-center gap-2.5 rounded-[28px]">
-              <span aria-hidden className="pointer-events-none absolute -inset-6 -z-10 rounded-[40px] bg-[radial-gradient(closest-side,rgb(var(--siq-accent-rgb)/0.28),transparent)] blur-xl" />
-              <BarVisualizer state="listening" barCount={13} size="md" />
-              <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-zinc-500">
-                Ready to join
-              </span>
-            </div>
+            <span className="mb-6 grid size-14 place-items-center rounded-[var(--siq-r-lg)] bg-white/[0.05] text-zinc-400">
+              <Volume2 className="size-6" />
+            </span>
           )}
 
-          <div className="mb-2">
-            <StatusPill
-              label={
-                previewOccupants.length > 0
-                  ? `${previewOccupants.length} active in room`
-                  : "Voice Room Ready"
-              }
-              tone={previewOccupants.length > 0 ? "emerald" : "zinc"}
-              pulse={previewOccupants.length > 0}
-            />
-          </div>
-
-          <h2
-            dir="auto"
-            className="siq-gradient-text text-balance text-3xl font-extrabold tracking-tight sm:text-4xl"
-          >
+          <h2 dir="auto" className="text-balance text-2xl font-semibold tracking-tight text-zinc-50">
             {channel.name}
           </h2>
-          <p className="mt-1.5 max-w-md text-xs text-zinc-400 sm:text-sm">
-            {occupantSummary}
-          </p>
+          <p className="mt-1.5 text-[13px] text-zinc-500">{occupantSummary}</p>
 
           {!livekitReady && (
-            <div className="mt-5 max-w-md rounded-xl border border-amber-500/25 bg-amber-500/[0.06] p-3.5 text-left text-xs leading-relaxed text-amber-200">
-              <p className="font-medium text-amber-300">Voice isn&apos;t available right now</p>
-              <p className="mt-1 text-amber-200/80">
-                The voice server isn&apos;t set up on this workspace yet. Please try again later
-                or ask the admin.
-              </p>
-            </div>
+            <p className="mt-5 max-w-sm rounded-[var(--siq-r-md)] bg-amber-500/[0.08] px-4 py-3 text-left text-[12.5px] leading-relaxed text-amber-200">
+              Voice isn&apos;t available on this workspace yet. Try again later or ask the admin.
+            </p>
           )}
 
-          <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
-            <motion.button
-
-              whileTap={{ scale: 0.97 }}
+          <div className="mt-7 flex flex-wrap items-center justify-center gap-2.5">
+            <button
               type="button"
               disabled={!livekitReady || isConnecting}
               onClick={() => onJoinVoiceChannel(channel)}
-              className="siq-cta inline-flex items-center justify-center gap-2.5 !rounded-2xl px-9 py-3.5 text-sm disabled:cursor-not-allowed disabled:opacity-45"
+              className="siq-btn siq-btn-lg siq-btn-primary min-w-36"
             >
-              <Headphones className="h-4 w-4" />
-              <span>{isConnecting ? "Connecting..." : "Join Voice"}</span>
-            </motion.button>
+              <Headphones className="size-4" />
+              <span>{isConnecting ? "Connecting…" : "Join voice"}</span>
+            </button>
 
             {liveLobbyStreamer && (
-              <motion.button
-  
-                whileTap={{ scale: 0.97 }}
+              <button
                 type="button"
                 disabled={!livekitReady || isConnecting}
                 onClick={() => onJoinVoiceChannel(channel, liveLobbyStreamer.identity)}
-                className="inline-flex items-center justify-center gap-2 rounded-2xl border border-emerald-500/40 bg-emerald-500/12 px-6 py-3 text-sm font-semibold text-emerald-200 transition-colors hover:bg-emerald-500/20 disabled:cursor-not-allowed disabled:opacity-45"
+                className="siq-btn siq-btn-lg"
               >
-                <Play className="h-4 w-4 fill-current" />
-                <span>
-                  Join &amp; watch {resolveMemberVisuals(liveLobbyStreamer.identity, liveLobbyStreamer).name}
+                <Play className="size-4 fill-current" />
+                <span dir="auto">
+                  Watch {resolveMemberVisuals(liveLobbyStreamer.identity, liveLobbyStreamer).name}
                 </span>
-              </motion.button>
+              </button>
             )}
           </div>
         </motion.div>
@@ -813,7 +763,8 @@ export function VoiceStage({
   const streamAudioVol = streamAudioKey ? (userVolumes[streamAudioKey] ?? 1) : 1;
   const isStreamAudioMuted = streamAudioVol === 0;
   const isCinemaLayout = Boolean(focusedSharer && (isStageMaximized || isBrowserFullscreen));
-  const shouldShowParticipantsGrid = !focusedSharer || showParticipantsStrip;
+  const focusedVisual = focusedSharer ? resolveMemberVisuals(focusedSharer.identity, focusedSharer) : null;
+  const toolbarVisible = hudVisible || isPanning;
 
   function handleToggleStreamAudioMute() {
     if (!streamAudioKey) return;
@@ -825,770 +776,473 @@ export function VoiceStage({
     }
   }
 
+  function renderParticipantTile(p: VoiceParticipantView, compact: boolean) {
+    const fresh = resolveMemberVisuals(p.identity, p);
+    const isBeingWatched = focusedSharer?.identity === p.identity;
+    const speaking = p.isSpeaking && !p.isMuted;
+
+    if (compact) {
+      return (
+        <button
+          key={p.identity}
+          type="button"
+          data-popover-trigger="user-profile"
+          onClick={(e) =>
+            p.isScreenSharing && !isBeingWatched
+              ? setWatchTargetIdentity(p.identity)
+              : openParticipantProfile(e, p)
+          }
+          onContextMenu={(e) => handleParticipantContextMenu(e, p)}
+          title={p.isScreenSharing && !isBeingWatched ? `Watch ${fresh.name}` : fresh.name}
+          className={`flex h-10 shrink-0 items-center gap-2 rounded-full py-1 pl-1 pr-3 transition-colors ${
+            isBeingWatched ? "bg-white/[0.1]" : "bg-white/[0.04] hover:bg-white/[0.08]"
+          }`}
+        >
+          <span className={`rounded-full ${speaking ? "siq-speaking-ring" : ""}`}>
+            <Avatar name={fresh.name} color={fresh.avatarColor} avatarUrl={fresh.avatarUrl} size="sm" />
+          </span>
+          <span dir="auto" className="max-w-28 truncate text-[12px] font-medium text-zinc-200">
+            {p.isLocal ? "You" : fresh.name}
+          </span>
+          {p.isScreenSharing && !isBeingWatched && (
+            <span className="siq-chip siq-chip-live !h-4 !px-1 !text-[8.5px]">LIVE</span>
+          )}
+          {p.isMuted && <MicOff className="size-3.5 text-rose-400" />}
+        </button>
+      );
+    }
+
+    return (
+      <div
+        key={p.identity}
+        onContextMenu={(e) => handleParticipantContextMenu(e, p)}
+        className={`group/tile relative isolate flex min-h-[180px] overflow-hidden rounded-[var(--siq-r-lg)] bg-white/[0.035] transition-shadow duration-150 ${
+          speaking ? "siq-keep-shadow shadow-[inset_0_0_0_2px_#22c55e]" : ""
+        }`}
+      >
+        <button
+          type="button"
+          data-popover-trigger="user-profile"
+          onClick={(e) =>
+            p.isScreenSharing && !isBeingWatched
+              ? setWatchTargetIdentity(p.identity)
+              : openParticipantProfile(e, p)
+          }
+          className="flex h-full w-full flex-col items-center justify-center focus:outline-none"
+        >
+          {p.isCameraOn && p.cameraTrack ? (
+            <VideoTrackCanvas
+              track={p.cameraTrack}
+              mirror={p.isLocal && cameraFacingMode === "user"}
+              className="absolute inset-0 -z-10 h-full w-full object-cover"
+            />
+          ) : (
+            <Avatar name={fresh.name} color={fresh.avatarColor} avatarUrl={fresh.avatarUrl} size="xl" />
+          )}
+        </button>
+
+        {p.isScreenSharing && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              if (isBeingWatched) handleCloseStream();
+              else setWatchTargetIdentity(p.identity);
+            }}
+            title={isBeingWatched ? "Stop watching" : "Watch stream"}
+            className={`absolute right-2.5 top-2.5 ${
+              isBeingWatched ? "siq-chip !bg-white/[0.12] !text-zinc-100" : "siq-chip siq-chip-live"
+            }`}
+          >
+            {isBeingWatched ? "Watching" : p.isLocal ? "LIVE · Preview" : "LIVE · Watch"}
+          </button>
+        )}
+
+        {p.isLocal && p.isCameraOn && canSwitchCamera && (
+          <button
+            type="button"
+            disabled={isSwitchingCamera}
+            onClick={() => void switchCameraFacingMode()}
+            title={cameraFacingMode === "user" ? "Switch to rear camera" : "Switch to front camera"}
+            aria-label={cameraFacingMode === "user" ? "Switch to rear camera" : "Switch to front camera"}
+            className="siq-glass-thin absolute left-2.5 top-2.5 grid size-8 place-items-center rounded-full text-zinc-100 disabled:opacity-50"
+          >
+            <SwitchCamera className={`size-4 ${isSwitchingCamera ? "animate-spin" : ""}`} />
+          </button>
+        )}
+
+        <div className="pointer-events-none absolute inset-x-2.5 bottom-2.5 flex items-center justify-between gap-2">
+          <span className="siq-glass-thin inline-flex min-w-0 items-center gap-1.5 rounded-[var(--siq-r-xs)] px-2 py-1">
+            {p.isMuted ? (
+              <MicOff className="size-3.5 shrink-0 text-rose-400" />
+            ) : (
+              <BarVisualizer
+                state={speaking ? "speaking" : "idle"}
+                barCount={3}
+                size="xs"
+                mediaStreamTrack={p.micAudioTrack?.mediaStreamTrack ?? null}
+              />
+            )}
+            <span dir="auto" className="truncate text-[12px] font-medium text-zinc-100">
+              {fresh.name}
+              {p.isLocal && <span className="text-zinc-400"> (you)</span>}
+            </span>
+          </span>
+        </div>
+      </div>
+    );
+  }
+
+  const gridCols =
+    participants.length <= 1
+      ? "grid-cols-1 max-w-xl"
+      : participants.length === 2
+        ? "grid-cols-2 max-w-4xl"
+        : participants.length <= 4
+          ? "grid-cols-2 max-w-4xl"
+          : "grid-cols-3 max-w-6xl";
+
   return (
     <div
       ref={stageRootRef}
       onMouseMove={wakeHud}
-      className="relative flex min-h-0 min-w-0 flex-1 flex-col bg-black/45"
+      className="relative flex min-h-0 min-w-0 flex-1 flex-col bg-[var(--siq-sunken)]"
     >
-      {/* Main Media Area */}
       <div
-        className={`flex min-h-0 flex-1 flex-col overflow-y-auto ${
-          isCinemaLayout
-            ? "gap-2 p-0"
-            : "gap-3 p-2.5 sm:gap-3.5 sm:p-4"
+        className={`flex min-h-0 flex-1 flex-col ${
+          isCinemaLayout ? "gap-0 p-0" : "gap-3 p-3"
         }`}
       >
-        {/* Live Broadcast Discovery Bar (shown when streams are active and none is currently opened) */}
+        {/* Live streams in this channel (only while none is open) */}
         <AnimatePresence>
           {!focusedSharer && screenSharers.length > 0 && (
             <motion.div
-              initial={{ opacity: 0, y: -8 }}
+              initial={{ opacity: 0, y: -6 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -6 }}
-              transition={{ duration: 0.18 }}
-              className="siq-bezel-sm flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-500/25 bg-white/[0.03] px-3.5 py-2.5 sm:px-4"
+              transition={{ duration: 0.16 }}
+              className="flex flex-wrap items-center justify-center gap-2"
             >
-              <div className="flex min-w-0 flex-wrap items-center gap-2.5">
-                <span className="inline-flex items-center gap-1.5 rounded-md bg-rose-500/20 px-2 py-0.5 text-[10px] font-bold tracking-wider text-rose-300 ring-1 ring-rose-500/35">
-                  <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-rose-400" />
-                  LIVE
-                </span>
-                {screenSharers.length === 1 ? (
-                  <span className="truncate text-xs font-medium text-zinc-200">
-                    {screenSharers[0].isLocal ? (
-                      <>
-                        You are sharing your screen{" "}
-                        <span className="font-mono text-[11px] text-zinc-400">
-                          ({screenShareConfig.resolution} · {screenShareConfig.fps}fps ·{" "}
-                          {screenShareConfig.codec.toUpperCase()})
-                        </span>
-                      </>
-                    ) : (
-                      <>
-                        <strong dir="auto" className="font-semibold text-white">
-                          {resolveMemberVisuals(screenSharers[0].identity, screenSharers[0]).name}
-                        </strong>{" "}
-                        is sharing their screen
-                      </>
-                    )}
-                  </span>
-                ) : (
-                  <span className="text-xs font-medium text-zinc-200">
-                    {screenSharers.length} live screen streams in this channel
-                  </span>
-                )}
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2">
-                {screenSharers.map((sharer) => {
-                  const sVisual = resolveMemberVisuals(sharer.identity, sharer);
-                  return (
-                    <button
-                      key={sharer.identity}
-                      type="button"
-                      onClick={() => setWatchTargetIdentity(sharer.identity)}
-                      className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-3 py-1.5 text-xs font-semibold text-zinc-950 transition-all hover:bg-emerald-400 active:scale-[0.98]"
-                    >
-                      {sharer.isLocal ? (
-                        <Eye className="h-3.5 w-3.5" />
-                      ) : (
-                        <Play className="h-3.5 w-3.5 fill-current" />
-                      )}
-                      <span>
-                        {sharer.isLocal
-                          ? "Preview Stream"
-                          : screenSharers.length > 1
-                            ? `Watch ${sVisual.name}`
-                            : "Watch Stream"}
-                      </span>
-                    </button>
-                  );
-                })}
-
-                {isScreenSharing && (
-                  <>
-                    <button
-                      type="button"
-                      onClick={onOpenScreenShareModal}
-                      className="inline-flex items-center gap-1.5 rounded-xl border border-white/[0.1] bg-white/[0.055] px-3 py-1.5 text-xs font-medium text-zinc-200 transition-colors hover:border-white/[0.18] hover:text-white"
-                    >
-                      <SlidersHorizontal className="h-3.5 w-3.5 text-zinc-400" />
-                      <span>Stream options</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void stopScreenShare()}
-                      className="inline-flex items-center gap-1.5 rounded-xl bg-rose-500/15 px-3 py-1.5 text-xs font-semibold text-rose-300 transition-colors hover:bg-rose-500 hover:text-white"
-                    >
-                      <MonitorOff className="h-3.5 w-3.5" />
-                      <span>Stop</span>
-                    </button>
-                  </>
-                )}
-              </div>
+              {screenSharers.map((sharer) => {
+                const v = resolveMemberVisuals(sharer.identity, sharer);
+                return (
+                  <button
+                    key={sharer.identity}
+                    type="button"
+                    onClick={() => setWatchTargetIdentity(sharer.identity)}
+                    className="flex h-9 items-center gap-2 rounded-full bg-white/[0.05] py-1 pl-1 pr-3.5 text-[12.5px] font-medium text-zinc-200 transition-colors hover:bg-white/[0.09]"
+                  >
+                    <Avatar name={v.name} color={v.avatarColor} avatarUrl={v.avatarUrl} size="xs" />
+                    <span className="siq-chip siq-chip-live !h-4 !px-1 !text-[8.5px]">LIVE</span>
+                    <span dir="auto">{sharer.isLocal ? "Preview your stream" : `Watch ${v.name}`}</span>
+                  </button>
+                );
+              })}
             </motion.div>
           )}
         </AnimatePresence>
 
-        {/* Focused Screen Share Theater */}
-        <AnimatePresence>
-          {focusedSharer && (
-            <motion.div
-              initial={{ opacity: 0, scale: 0.99 }}
-              animate={{ opacity: 1, scale: 1 }}
-              exit={{ opacity: 0, scale: 0.99 }}
-              transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-              className={`group/theater relative flex min-h-0 flex-1 flex-col overflow-hidden bg-black ${
-                isCinemaLayout
-                  ? "min-h-0 rounded-none border-0"
-                  : "min-h-[240px] rounded-2xl border border-white/[0.1] sm:min-h-[380px]"
-              }`}
-            >
-              {/* Video Surface (supports zoom, drag-to-pan, double-click fullscreen, idle cursor hide) */}
-              <div
-                ref={videoSurfaceRef}
-                onPointerDown={handleVideoPointerDown}
-                onPointerMove={handleVideoPointerMove}
-                onPointerUp={handleVideoPointerUp}
-                onPointerCancel={handleVideoPointerUp}
-                onClick={() => {
-                  if (!isPanning) setHudVisible((v) => !v);
-                }}
-                onDoubleClick={() => {
-                  if (streamZoom > 1) {
-                    resetZoomAndPan();
-                  } else {
-                    toggleBrowserFullscreen();
-                  }
-                }}
-                className={`relative flex min-h-0 flex-1 items-center justify-center overflow-hidden bg-[#050507] select-none ${
-                  isCinemaLayout && !hudVisible
-                    ? "cursor-none"
-                    : streamZoom > 1
-                      ? isPanning
-                        ? "cursor-grabbing"
-                        : "cursor-grab"
-                      : "cursor-default"
-                }`}
-              >
-                {focusedSharer.screenTrack ? (
-                  <VideoTrackCanvas
-                    track={focusedSharer.screenTrack}
-                    videoRefExternal={focusedVideoElRef}
-                    style={{
-                      transform:
-                        streamZoom > 1 || streamPan.x !== 0 || streamPan.y !== 0
-                          ? `translate3d(${streamPan.x}px, ${streamPan.y}px, 0) scale(${streamZoom})`
-                          : undefined,
-                      transformOrigin: "center center",
-                    }}
-                    className={`h-full w-full transition-transform ${
-                      isPanning ? "duration-0" : "duration-150 ease-out"
-                    } ${streamFit === "cover" ? "object-cover" : "object-contain"}`}
-                  />
-                ) : (
-                  <div className="flex flex-col items-center justify-center gap-3 px-4 py-12 text-center">
-                    <BarVisualizer state="connecting" barCount={7} size="sm" />
-                    <p className="text-xs font-medium text-zinc-400">
-                      Connecting to{" "}
-                      <span dir="auto" className="text-zinc-200">
-                        {resolveMemberVisuals(focusedSharer.identity, focusedSharer).name}
-                      </span>
-                      &apos;s stream…
-                    </p>
-                  </div>
-                )}
-
-                {/* Top Floating HUD */}
-                <div
-                  onClick={(e) => e.stopPropagation()}
-                  onDoubleClick={(e) => e.stopPropagation()}
-                  className={`pointer-events-none absolute inset-x-0 top-0 z-20 flex items-center justify-between gap-2 bg-gradient-to-b from-black/85 via-black/45 to-transparent px-3.5 py-3 transition-opacity duration-200 sm:gap-3 sm:px-5 ${
-                    hudVisible
-                      ? "opacity-100"
-                      : "opacity-0 group-hover/theater:opacity-100"
-                  }`}
-                >
-                  <div className="pointer-events-auto flex min-w-0 items-center gap-2.5">
-                    <span className="inline-flex shrink-0 items-center gap-1.5 rounded-md bg-rose-500/20 px-2 py-0.5 text-[10px] font-bold tracking-wider text-rose-300 ring-1 ring-rose-500/40">
-                      <span className="h-1.5 w-1.5 rounded-full bg-rose-400" />
-                      LIVE
-                    </span>
-                    <Avatar
-                      name={resolveMemberVisuals(focusedSharer.identity, focusedSharer).name}
-                      color={resolveMemberVisuals(focusedSharer.identity, focusedSharer).avatarColor}
-                      avatarUrl={
-                        resolveMemberVisuals(focusedSharer.identity, focusedSharer).avatarUrl
-                      }
-                      size="xs"
-                    />
-                    <span dir="auto" className="truncate text-xs font-semibold text-white">
-                      {focusedSharer.isLocal
-                        ? "Your Screen Preview"
-                        : `${resolveMemberVisuals(focusedSharer.identity, focusedSharer).name}'s screen`}
-                    </span>
-                    {liveVideoMeta && (
-                      <span className="hidden h-6 items-center rounded-lg border border-white/[0.12] bg-black/55 px-2 font-mono text-[11px] font-medium tabular-nums text-zinc-200 backdrop-blur-md sm:inline-flex">
-                        {liveVideoMeta.width}×{liveVideoMeta.height}
-                        {liveVideoMeta.fps > 0 ? ` · ${liveVideoMeta.fps} FPS` : ""}
-                      </span>
-                    )}
-                    {streamZoom > 1 && (
-                      <button
-                        type="button"
-                        onClick={resetZoomAndPan}
-                        title="Reset zoom to 100%"
-                        className="inline-flex h-6 items-center gap-1 rounded-lg border border-emerald-400/45 bg-emerald-500/[0.18] px-2 font-mono text-[11px] font-semibold tabular-nums text-emerald-200 backdrop-blur-md transition-colors duration-150 hover:bg-emerald-500/30"
-                      >
-                        <span>{Math.round(streamZoom * 100)}%</span>
-                        <RotateCcw className="h-3 w-3" />
-                      </button>
-                    )}
-                  </div>
-
-                  <div className="pointer-events-auto flex shrink-0 items-center gap-1.5">
-                    {screenSharers.length > 1 && (
-                      <div className={`${STREAM_GROUP} !bg-black/55 !border-white/[0.14]`}>
-                        {screenSharers.map((s) => {
-                          const active = s.identity === focusedSharer.identity;
-                          return (
-                            <button
-                              key={s.identity}
-                              type="button"
-                              onClick={() => setWatchTargetIdentity(s.identity)}
-                              className={`${STREAM_GROUP_BTN} px-2.5 text-[11px] font-medium ${
-                                active
-                                  ? "!bg-emerald-500/25 font-semibold !text-emerald-100"
-                                  : ""
-                              }`}
-                            >
-                              {s.isLocal
-                                ? "You"
-                                : resolveMemberVisuals(s.identity, s).name}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    )}
-
-                    <button
-                      type="button"
-                      onClick={handleCloseStream}
-                      title="Stop watching stream (stay in voice)"
-                      className={`${STREAM_BTN} ${STREAM_BTN_OVERLAY} hover:!border-rose-400/60 hover:!bg-rose-500/80`}
-                    >
-                      <X className="h-3.5 w-3.5" />
-                      <span className="hidden sm:inline">Close Stream</span>
-                    </button>
-                  </div>
-                </div>
-              </div>
-
-              {/* Precision Studio Theater Control Bar */}
-              <div
-                onMouseEnter={wakeHud}
-                className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-white/[0.08] bg-black/30 px-3 py-2 sm:gap-3 sm:px-4"
-              >
-                {/* Left: Stream Audio Mixer OR Broadcaster Quick Controls */}
-                <div className="flex min-w-0 items-center gap-2.5">
-                  {focusedSharer.isLocal ? (
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="inline-flex h-8 items-center gap-1.5 rounded-xl border border-emerald-500/25 bg-emerald-500/10 px-2.5 text-[11px] font-medium text-emerald-300">
-                        <Radio className="h-3.5 w-3.5" />
-                        <span className="hidden md:inline">Broadcasting</span>
-                        <span className="font-mono">
-                          {screenShareConfig.resolution} · {screenShareConfig.fps}fps
-                        </span>
-                      </span>
-                      <button
-                        type="button"
-                        onClick={onOpenScreenShareModal}
-                        className={`${STREAM_BTN} ${STREAM_BTN_IDLE}`}
-                      >
-                        <SlidersHorizontal className="h-3.5 w-3.5 text-zinc-400" />
-                        <span>Stream options</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => void stopScreenShare()}
-                        className={`${STREAM_BTN} ${STREAM_BTN_DANGER} font-semibold`}
-                      >
-                        <MonitorOff className="h-3.5 w-3.5" />
-                        <span className="hidden sm:inline">Stop Sharing</span>
-                      </button>
-                    </div>
-                  ) : focusedSharer.screenAudioTrack ? (
-                    <div className={`${STREAM_GROUP} gap-2 pr-2.5`}>
-                      <button
-                        type="button"
-                        onClick={handleToggleStreamAudioMute}
-                        title={isStreamAudioMuted ? "Unmute stream audio" : "Mute stream audio"}
-                        className={STREAM_GROUP_BTN}
-                      >
-                        {isStreamAudioMuted ? (
-                          <VolumeX className="h-4 w-4 text-rose-400" />
-                        ) : (
-                          <Volume2 className="h-4 w-4 text-emerald-400" />
-                        )}
-                      </button>
-                      <input
-                        type="range"
-                        min={0}
-                        max={2}
-                        step={0.05}
-                        aria-label="Stream audio volume"
-                        value={streamAudioVol}
-                        onChange={(e) => {
-                          const v = Number(e.target.value);
-                          if (v > 0) prevStreamVolRef.current = v;
-                          setUserVolume(streamAudioKey, v);
-                        }}
-                        className="h-1.5 w-20 cursor-pointer accent-emerald-500 sm:w-28"
-                      />
-                      <span className="w-9 text-right font-mono text-[11px] font-medium tabular-nums text-zinc-300">
-                        {Math.round(streamAudioVol * 100)}%
-                      </span>
-                    </div>
-                  ) : (
-                    <span className="inline-flex items-center gap-1.5 text-xs text-zinc-500">
-                      <VolumeX className="h-3.5 w-3.5" />
-                      <span>No stream audio shared</span>
-                    </span>
-                  )}
-                </div>
-
-                {/* Right: Zoom + Fit/Fill + Participants Toggle + PiP + Full App Width + OS Fullscreen */}
-                <div className="flex shrink-0 items-center gap-1.5">
-                  {/* Desktop Zoom Control Pill */}
-                  <div className={`${STREAM_GROUP} !hidden sm:!inline-flex`}>
-                    <button
-                      type="button"
-                      disabled={streamZoom <= 1}
-                      onClick={() => applyZoomDelta(-0.25)}
-                      title="Zoom out (-)"
-                      aria-label="Zoom out"
-                      className={STREAM_GROUP_BTN}
-                    >
-                      <ZoomOut className="h-3.5 w-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={resetZoomAndPan}
-                      title="Reset zoom (0)"
-                      className={`${STREAM_GROUP_BTN} min-w-[46px] font-mono text-[11px] font-semibold tabular-nums text-zinc-200`}
-                    >
-                      {Math.round(streamZoom * 100)}%
-                    </button>
-                    <button
-                      type="button"
-                      disabled={streamZoom >= 3}
-                      onClick={() => applyZoomDelta(0.25)}
-                      title="Zoom in (+)"
-                      aria-label="Zoom in"
-                      className={STREAM_GROUP_BTN}
-                    >
-                      <ZoomIn className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
-
-                  {/* Fit vs Fill */}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      resetZoomAndPan();
-                      setStreamFit((f) => (f === "contain" ? "cover" : "contain"));
-                    }}
-                    title={streamFit === "contain" ? "Fill frame (crop edges)" : "Fit entire screen"}
-                    aria-pressed={streamFit === "cover"}
-                    className={`${STREAM_BTN} ${
-                      streamFit === "cover" ? STREAM_BTN_ACTIVE : STREAM_BTN_IDLE
-                    }`}
-                  >
-                    {streamFit === "contain" ? (
-                      <Expand className="h-3.5 w-3.5" />
-                    ) : (
-                      <Shrink className="h-3.5 w-3.5" />
-                    )}
-                    <span className="hidden lg:inline">
-                      {streamFit === "contain" ? "Fill" : "Fit"}
-                    </span>
-                  </button>
-
-                  {/* Show / Hide Participant Tiles */}
-                  <button
-                    type="button"
-                    onClick={() => setShowParticipantsStrip((v) => !v)}
-                    title={
-                      showParticipantsStrip
-                        ? "Hide participant cards"
-                        : "Show participant cards"
-                    }
-                    aria-pressed={showParticipantsStrip}
-                    className={`${STREAM_BTN} ${STREAM_ICON_BTN} !hidden sm:!inline-flex ${
-                      showParticipantsStrip ? STREAM_BTN_ACTIVE : STREAM_BTN_IDLE
-                    }`}
-                  >
-                    <Users className="h-3.5 w-3.5" />
-                  </button>
-
-                  {/* Picture-in-Picture */}
-                  {pipSupported && (
-                    <button
-                      type="button"
-                      onClick={() => void togglePictureInPicture()}
-                      title={isPipActive ? "Exit Picture-in-Picture" : "Picture-in-Picture"}
-                      aria-pressed={isPipActive}
-                      className={`${STREAM_BTN} ${STREAM_ICON_BTN} !hidden sm:!inline-flex ${
-                        isPipActive ? STREAM_BTN_ACTIVE : STREAM_BTN_IDLE
-                      }`}
-                    >
-                      <PictureInPicture2 className="h-3.5 w-3.5" />
-                    </button>
-                  )}
-
-                  {/* Full-App Window Width (Theater Mode) */}
-                  {!isBrowserFullscreen && (
-                    <button
-                      type="button"
-                      onClick={onToggleMaximize}
-                      title={
-                        isStageMaximized
-                          ? "Restore sidebars (T / Esc)"
-                          : "Expand to full app width (T)"
-                      }
-                      aria-pressed={isStageMaximized}
-                      className={`${STREAM_BTN} ${
-                        isStageMaximized ? STREAM_BTN_ACTIVE : STREAM_BTN_IDLE
-                      }`}
-                    >
-                      {isStageMaximized ? (
-                        <Minimize2 className="h-3.5 w-3.5" />
-                      ) : (
-                        <Maximize2 className="h-3.5 w-3.5" />
-                      )}
-                      <span className="hidden md:inline">
-                        {isStageMaximized ? "Exit full width" : "Full width"}
-                      </span>
-                    </button>
-                  )}
-
-                  {/* True Monitor OS Fullscreen */}
-                  <button
-                    type="button"
-                    onClick={toggleBrowserFullscreen}
-                    title={
-                      isBrowserFullscreen
-                        ? "Exit Fullscreen (F / Esc)"
-                        : "Fullscreen (F / Double-click)"
-                    }
-                    aria-pressed={isBrowserFullscreen}
-                    className={`${STREAM_BTN} ${
-                      isBrowserFullscreen ? STREAM_BTN_ACTIVE : STREAM_BTN_IDLE
-                    }`}
-                  >
-                    {isBrowserFullscreen ? (
-                      <Minimize className="h-3.5 w-3.5" />
-                    ) : (
-                      <Fullscreen className="h-3.5 w-3.5" />
-                    )}
-                    <span className="hidden sm:inline">
-                      {isBrowserFullscreen ? "Exit Fullscreen" : "Fullscreen"}
-                    </span>
-                  </button>
-                </div>
-              </div>
-            </motion.div>
-          )}
-        </AnimatePresence>
-
-        {/* Participant Grid */}
-        {shouldShowParticipantsGrid && (
+        {/* Stream theater */}
+        {focusedSharer && focusedVisual && (
           <div
-            className={`grid shrink-0 gap-2.5 sm:gap-3.5 ${
-              focusedSharer
-                ? "grid-cols-2 px-2 pb-1 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6"
-                : participants.length === 1
-                  ? "mx-auto my-auto w-full max-w-md grid-cols-1"
-                  : participants.length === 2
-                    ? "my-auto grid-cols-1 sm:grid-cols-2"
-                    : "grid-cols-2 lg:grid-cols-3"
+            onMouseLeave={() => {
+              if (!isPanning) setHudVisible(false);
+            }}
+            className={`group/theater relative flex min-h-0 flex-1 overflow-hidden bg-black ${
+              isCinemaLayout ? "rounded-none" : "rounded-[var(--siq-r-lg)]"
             }`}
           >
-            {participants.map((p) => {
-              const fresh = resolveMemberVisuals(p.identity, p);
-              const barState = p.isMuted
-                ? "muted"
-                : p.isSpeaking
-                  ? "speaking"
-                  : "idle";
-              const isBeingWatched = focusedSharer?.identity === p.identity;
+            <div
+              ref={videoSurfaceRef}
+              onPointerDown={handleVideoPointerDown}
+              onPointerMove={handleVideoPointerMove}
+              onPointerUp={handleVideoPointerUp}
+              onPointerCancel={handleVideoPointerUp}
+              onDoubleClick={() => {
+                if (streamZoom > 1) resetZoomAndPan();
+                else toggleBrowserFullscreen();
+              }}
+              className={`relative flex min-h-0 flex-1 items-center justify-center overflow-hidden select-none ${
+                !toolbarVisible
+                  ? "cursor-none"
+                  : streamZoom > 1
+                    ? isPanning
+                      ? "cursor-grabbing"
+                      : "cursor-grab"
+                    : "cursor-default"
+              }`}
+            >
+              {focusedSharer.screenTrack ? (
+                <VideoTrackCanvas
+                  track={focusedSharer.screenTrack}
+                  videoRefExternal={focusedVideoElRef}
+                  style={{
+                    transform:
+                      streamZoom > 1 || streamPan.x !== 0 || streamPan.y !== 0
+                        ? `translate3d(${streamPan.x}px, ${streamPan.y}px, 0) scale(${streamZoom})`
+                        : undefined,
+                    transformOrigin: "center center",
+                  }}
+                  className={`h-full w-full transition-transform ${
+                    isPanning ? "duration-0" : "duration-150 ease-out"
+                  } ${streamFit === "cover" ? "object-cover" : "object-contain"}`}
+                />
+              ) : (
+                <div className="flex flex-col items-center justify-center gap-3 px-4 py-12 text-center">
+                  <BarVisualizer state="connecting" barCount={5} size="sm" />
+                  <p className="text-[12.5px] text-zinc-400">
+                    Connecting to <span dir="auto" className="text-zinc-200">{focusedVisual.name}</span>
+                    &apos;s stream…
+                  </p>
+                </div>
+              )}
+            </div>
 
-              return (
-                <SpotlightCard
-                  key={p.identity}
-                  active={p.isSpeaking || isBeingWatched}
-                  spotlightColor={`${fresh.avatarColor}22`}
-                  onContextMenu={(e) => handleParticipantContextMenu(e, p)}
-                  className={`isolate flex flex-col justify-between rounded-3xl border bg-white/[0.02] shadow-[inset_0_1px_0_rgba(255,255,255,0.05),0_20px_44px_-28px_rgba(0,0,0,0.95)] transition-all duration-300 ${
-                    isBeingWatched
-                      ? "border-emerald-500/55 ring-1 ring-emerald-500/25"
-                      : p.isSpeaking
-                        ? "border-emerald-400/70 shadow-[0_0_0_1px_rgb(var(--siq-accent-rgb)/0.35),0_0_42px_-10px_rgb(var(--siq-accent-rgb)/0.75)]"
-                        : "border-white/[0.07] hover:border-white/[0.14]"
-                  } ${
-                    focusedSharer
-                      ? "min-h-[104px] sm:min-h-[118px]"
-                      : "min-h-[168px] sm:min-h-[224px]"
-                  }`}
-                >
-                  {/* Video or Avatar Center */}
-                  <div
-                    className="relative z-10 flex flex-1 overflow-hidden rounded-t-[23px]"
-                    style={{
-                      background: `radial-gradient(90% 80% at 50% 38%, ${fresh.avatarColor}2e, transparent 70%), linear-gradient(180deg, rgb(255 255 255 / 0.02), rgb(0 0 0 / 0.25))`,
-                    }}
-                  >
-                    <button
-                      type="button"
-                      data-popover-trigger="user-profile"
-                      onClick={(e) =>
-                        p.isScreenSharing && !isBeingWatched
-                          ? setWatchTargetIdentity(p.identity)
-                          : openParticipantProfile(e, p)
-                      }
-                      className="flex h-full w-full flex-col items-center justify-center gap-2.5 text-left focus:outline-none"
-                    >
-                      {p.isCameraOn && p.cameraTrack ? (
-                        <VideoTrackCanvas
-                          track={p.cameraTrack}
-                          mirror={p.isLocal && cameraFacingMode === "user"}
-                          className="h-full w-full object-cover"
-                        />
-                      ) : (
-                        <>
-                          <span
-                            className={`relative rounded-full transition-transform duration-300 ${
-                              p.isSpeaking && !p.isMuted ? "siq-speaking-ring scale-105" : ""
-                            }`}
-                          >
-                            <Avatar
-                              name={fresh.name}
-                              color={fresh.avatarColor}
-                              avatarUrl={fresh.avatarUrl}
-                              size={focusedSharer ? "sm" : "xl"}
-                            />
-                          </span>
-                          {!focusedSharer && !p.isScreenSharing && (
-                            <BarVisualizer
-                              state={barState}
-                              barCount={9}
-                              size="sm"
-                              mediaStreamTrack={p.micAudioTrack?.mediaStreamTrack ?? null}
-                            />
-                          )}
-                          {!focusedSharer && p.isScreenSharing && (
-                            <span className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-3 py-1 text-xs font-semibold text-emerald-200 transition-colors hover:bg-emerald-500 hover:text-zinc-950">
-                              <Play className="h-3 w-3 fill-current" />
-                              <span>{p.isLocal ? "Preview Stream" : "Watch Stream"}</span>
-                            </span>
-                          )}
-                        </>
-                      )}
-                    </button>
-
-                    {p.isLocal && p.isCameraOn && canSwitchCamera && (
-                      <button
-                        type="button"
-                        disabled={isSwitchingCamera}
-                        onClick={() => void switchCameraFacingMode()}
-                        title={
-                          cameraFacingMode === "user"
-                            ? "Switch to rear camera"
-                            : "Switch to front camera"
-                        }
-                        aria-label={
-                          cameraFacingMode === "user"
-                            ? "Switch to rear camera"
-                            : "Switch to front camera"
-                        }
-                        className="absolute left-2.5 top-2.5 inline-flex h-8 items-center gap-1.5 rounded-full border border-white/[0.15] bg-black/75 px-2.5 text-[11px] font-medium text-zinc-100 transition-colors hover:border-emerald-500/50 hover:text-emerald-300 active:scale-95 disabled:opacity-50"
-                      >
-                        <SwitchCamera
-                          className={`h-3.5 w-3.5 ${isSwitchingCamera ? "animate-spin" : ""}`}
-                        />
-                        <span className="hidden sm:inline">
-                          {cameraFacingMode === "user" ? "Front" : "Rear"}
-                        </span>
-                      </button>
-                    )}
-
-                    {p.isScreenSharing && (
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          if (isBeingWatched) {
-                            handleCloseStream();
-                          } else {
-                            setWatchTargetIdentity(p.identity);
-                          }
-                        }}
-                        title={isBeingWatched ? "Watching now — click to close" : "Watch stream"}
-                        className={`absolute right-2.5 top-2.5 inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[10px] font-semibold tracking-wide transition-colors ${
-                          isBeingWatched
-                            ? "border-emerald-400/60 bg-emerald-500 text-zinc-950"
-                            : "border-rose-500/45 bg-black/80 text-rose-300 hover:border-emerald-500/50 hover:bg-emerald-500 hover:text-zinc-950"
-                        }`}
-                      >
-                        <span className="relative flex h-1.5 w-1.5">
-                          <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-current opacity-75" />
-                          <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-current" />
-                        </span>
-                        <span>{isBeingWatched ? "WATCHING" : "LIVE"}</span>
-                      </button>
-                    )}
-                  </div>
-
-                  {/* Clean Participant Footer */}
-                  <div className="relative z-10 flex items-center justify-between gap-2 rounded-b-[23px] border-t border-white/[0.05] bg-black/35 px-3 py-2">
-                    <button
-                      type="button"
-                      data-popover-trigger="user-profile"
-                      onClick={(e) => openParticipantProfile(e, p)}
-                      className="flex min-w-0 items-center gap-1.5 text-left hover:underline"
-                    >
-                      <span dir="auto" className="truncate text-xs font-semibold text-zinc-100">
-                        {fresh.name}
-                      </span>
-                      {p.isLocal && (
-                        <span className="rounded-md bg-emerald-500/15 px-1.5 py-0.5 text-[9.5px] font-bold uppercase tracking-wider text-emerald-300">
-                          you
-                        </span>
-                      )}
-                    </button>
-                    <div className="flex shrink-0 items-center gap-2 text-zinc-400">
-                      {focusedSharer && !p.isMuted && (
-                        <BarVisualizer
-                          state={barState}
-                          barCount={4}
-                          size="xs"
-                          mediaStreamTrack={p.micAudioTrack?.mediaStreamTrack ?? null}
-                        />
-                      )}
-                      {p.isMuted ? (
-                        <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-rose-500/15 text-rose-400">
-                          <MicOff className="h-3.5 w-3.5" />
-                        </span>
-                      ) : (
-                        <span
-                          className={`flex h-6 w-6 items-center justify-center rounded-lg transition-colors duration-100 ${
-                            p.isSpeaking
-                              ? "bg-emerald-500/15 text-emerald-400"
-                              : "bg-white/[0.04] text-zinc-400"
+            {/* Top overlay: who + quality, close */}
+            <div
+              className={`pointer-events-none absolute inset-x-0 top-0 flex items-start justify-between gap-3 bg-gradient-to-b from-black/60 to-transparent p-3 pb-10 transition-opacity duration-200 ${
+                toolbarVisible ? "opacity-100" : "opacity-0"
+              }`}
+            >
+              <div className="pointer-events-auto flex min-w-0 items-center gap-2">
+                <span className="siq-chip siq-chip-live">LIVE</span>
+                <span className="siq-glass-thin inline-flex h-7 min-w-0 items-center gap-2 rounded-full pl-1 pr-3">
+                  <Avatar
+                    name={focusedVisual.name}
+                    color={focusedVisual.avatarColor}
+                    avatarUrl={focusedVisual.avatarUrl}
+                    size="xs"
+                  />
+                  <span dir="auto" className="truncate text-[12.5px] font-medium text-zinc-100">
+                    {focusedSharer.isLocal ? "Your stream" : focusedVisual.name}
+                  </span>
+                </span>
+                {liveVideoMeta && (
+                  <span className="siq-glass-thin hidden h-7 items-center rounded-full px-2.5 font-mono text-[11px] tabular-nums text-zinc-300 sm:inline-flex">
+                    {liveVideoMeta.height >= 2100
+                      ? "4K"
+                      : liveVideoMeta.height >= 1400
+                        ? "1440p"
+                        : `${liveVideoMeta.height}p`}
+                    {liveVideoMeta.fps > 0 ? ` · ${liveVideoMeta.fps} fps` : ""}
+                  </span>
+                )}
+                {screenSharers.length > 1 && (
+                  <span className="siq-glass-thin inline-flex h-7 items-center gap-0.5 rounded-full p-0.5">
+                    {screenSharers.map((s) => {
+                      const active = s.identity === focusedSharer.identity;
+                      const sv = resolveMemberVisuals(s.identity, s);
+                      return (
+                        <button
+                          key={s.identity}
+                          type="button"
+                          onClick={() => setWatchTargetIdentity(s.identity)}
+                          className={`h-6 rounded-full px-2.5 text-[11.5px] font-medium transition-colors ${
+                            active ? "bg-white/[0.16] text-white" : "text-zinc-300 hover:text-white"
                           }`}
                         >
-                          <Mic className="h-3.5 w-3.5" />
-                        </span>
+                          {s.isLocal ? "You" : sv.name}
+                        </button>
+                      );
+                    })}
+                  </span>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={handleCloseStream}
+                title="Close stream"
+                aria-label="Close stream"
+                className="siq-glass-thin pointer-events-auto grid size-8 shrink-0 place-items-center rounded-full text-zinc-200 transition-colors hover:text-white"
+              >
+                <X className="size-4" />
+              </button>
+            </div>
+
+            {/* Bottom toolbar: icon only */}
+            <div
+              className={`pointer-events-none absolute inset-x-0 bottom-0 flex justify-center bg-gradient-to-t from-black/55 to-transparent px-3 pb-3 pt-12 transition-opacity duration-200 ${
+                toolbarVisible ? "opacity-100" : "opacity-0"
+              }`}
+            >
+              <div
+                onMouseEnter={wakeHud}
+                className="siq-float pointer-events-auto flex items-center gap-0.5 rounded-[var(--siq-r-lg)] p-1"
+              >
+                {focusedSharer.isLocal ? (
+                  <StageToolButton label="Stream settings" onClick={onOpenScreenShareModal}>
+                    <SlidersHorizontal className="size-4" />
+                  </StageToolButton>
+                ) : focusedSharer.screenAudioTrack ? (
+                  <div className="flex items-center gap-1 pr-2">
+                    <StageToolButton
+                      label={isStreamAudioMuted ? "Unmute stream" : "Mute stream"}
+                      onClick={handleToggleStreamAudioMute}
+                      active={isStreamAudioMuted}
+                    >
+                      {isStreamAudioMuted ? (
+                        <VolumeX className="size-4 text-rose-400" />
+                      ) : (
+                        <Volume2 className="size-4" />
                       )}
-                    </div>
+                    </StageToolButton>
+                    <input
+                      type="range"
+                      min={0}
+                      max={2}
+                      step={0.05}
+                      aria-label="Stream volume"
+                      value={streamAudioVol}
+                      onChange={(e) => {
+                        const v = Number(e.target.value);
+                        if (v > 0) prevStreamVolRef.current = v;
+                        setUserVolume(streamAudioKey, v);
+                      }}
+                      className="siq-range w-24"
+                    />
                   </div>
-                </SpotlightCard>
-              );
-            })}
+                ) : (
+                  <StageToolButton label="No stream audio" disabled>
+                    <VolumeX className="size-4" />
+                  </StageToolButton>
+                )}
+
+                <span aria-hidden="true" className="mx-1 h-5 w-px bg-white/[0.1]" />
+
+                <StageToolButton label="Zoom out (−)" onClick={() => applyZoomDelta(-0.25)} disabled={streamZoom <= 1}>
+                  <ZoomOut className="size-4" />
+                </StageToolButton>
+                <button
+                  type="button"
+                  onClick={resetZoomAndPan}
+                  title="Reset zoom (0)"
+                  className="h-8 min-w-12 rounded-[var(--siq-r-sm)] px-1.5 font-mono text-[11.5px] tabular-nums text-zinc-300 transition-colors hover:bg-white/[0.08] hover:text-white"
+                >
+                  {Math.round(streamZoom * 100)}%
+                </button>
+                <StageToolButton label="Zoom in (+)" onClick={() => applyZoomDelta(0.25)} disabled={streamZoom >= 3}>
+                  <ZoomIn className="size-4" />
+                </StageToolButton>
+
+                <span aria-hidden="true" className="mx-1 h-5 w-px bg-white/[0.1]" />
+
+                <StageToolButton
+                  label={streamFit === "contain" ? "Fill frame" : "Fit to frame"}
+                  active={streamFit === "cover"}
+                  onClick={() => {
+                    resetZoomAndPan();
+                    setStreamFit((f) => (f === "contain" ? "cover" : "contain"));
+                  }}
+                >
+                  {streamFit === "contain" ? <Expand className="size-4" /> : <Shrink className="size-4" />}
+                </StageToolButton>
+                <StageToolButton
+                  label={showParticipantsStrip ? "Hide participants" : "Show participants"}
+                  active={showParticipantsStrip}
+                  onClick={() => setShowParticipantsStrip((v) => !v)}
+                >
+                  <Users className="size-4" />
+                </StageToolButton>
+                {pipSupported && (
+                  <StageToolButton
+                    label={isPipActive ? "Exit picture-in-picture" : "Picture-in-picture"}
+                    active={isPipActive}
+                    onClick={() => void togglePictureInPicture()}
+                  >
+                    <PictureInPicture2 className="size-4" />
+                  </StageToolButton>
+                )}
+                {!isBrowserFullscreen && (
+                  <StageToolButton
+                    label={isStageMaximized ? "Exit theater (T)" : "Theater mode (T)"}
+                    active={isStageMaximized}
+                    onClick={onToggleMaximize}
+                  >
+                    {isStageMaximized ? <Minimize2 className="size-4" /> : <Maximize2 className="size-4" />}
+                  </StageToolButton>
+                )}
+                <StageToolButton
+                  label={isBrowserFullscreen ? "Exit fullscreen (F)" : "Fullscreen (F)"}
+                  active={isBrowserFullscreen}
+                  onClick={toggleBrowserFullscreen}
+                >
+                  {isBrowserFullscreen ? <Minimize className="size-4" /> : <Fullscreen className="size-4" />}
+                </StageToolButton>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Participants */}
+        {focusedSharer ? (
+          showParticipantsStrip &&
+          !isCinemaLayout && (
+            <div className="flex shrink-0 items-center gap-2 overflow-x-auto [scrollbar-width:none]">
+              {participants.map((p) => renderParticipantTile(p, true))}
+            </div>
+          )
+        ) : (
+          <div className="flex min-h-0 flex-1 items-center justify-center overflow-y-auto">
+            <div className={`grid w-full gap-3 ${gridCols}`}>
+              {participants.map((p) => renderParticipantTile(p, false))}
+            </div>
           </div>
         )}
       </div>
 
-      {/* Bottom Studio Control Deck (Stays accessible inside OS Fullscreen & Full-App Mode) */}
+      {/* Call dock */}
       <div
         onMouseEnter={wakeHud}
-        className={`relative flex shrink-0 items-center justify-center bg-gradient-to-t from-black/40 to-transparent px-2 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))] transition-opacity duration-200 sm:px-4 sm:pb-4 sm:pt-3 ${
-          isBrowserFullscreen && !hudVisible
-            ? "pointer-events-none opacity-0"
-            : "opacity-100"
-        }`}
+        className={`flex shrink-0 justify-center px-3 pb-3 transition-opacity duration-200 ${
+          isBrowserFullscreen && !hudVisible ? "pointer-events-none opacity-0" : "opacity-100"
+        } ${isCinemaLayout ? "absolute inset-x-0 bottom-16 z-10" : ""}`}
       >
         <FloatingDock className="siq-voice-stage-dock">
           <DockItem
-            label={isMuted ? "Unmute microphone" : "Mute microphone"}
+            label={isMuted ? "Unmute" : "Mute"}
             onClick={() => void toggleMute()}
             danger={isMuted}
           >
-            {isMuted ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
-            <span className="hidden lg:inline">{isMuted ? "Muted" : "Mute"}</span>
+            {isMuted ? <MicOff className="size-[18px]" /> : <Mic className="size-[18px]" />}
           </DockItem>
-
           <DockItem
-            label={isDeafened ? "Undeafen audio" : "Deafen audio"}
+            label={isDeafened ? "Undeafen" : "Deafen"}
             onClick={() => void toggleDeafen()}
             danger={isDeafened}
           >
-            {isDeafened ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
-            <span className="hidden lg:inline">{isDeafened ? "Deafened" : "Deafen"}</span>
+            {isDeafened ? <HeadphoneOff className="size-[18px]" /> : <Headphones className="size-[18px]" />}
           </DockItem>
-
           <DockItem
-            label={isCameraOn ? "Turn off camera" : "Turn on camera"}
+            label={isCameraOn ? "Turn camera off" : "Turn camera on"}
             onClick={() => void toggleCamera()}
             active={isCameraOn}
           >
-            {isCameraOn ? <Video className="h-4 w-4" /> : <VideoOff className="h-4 w-4" />}
-            <span className="hidden lg:inline">Camera</span>
+            {isCameraOn ? <Video className="size-[18px]" /> : <VideoOff className="size-[18px]" />}
           </DockItem>
-
           {isCameraOn && canSwitchCamera && (
             <DockItem
-              label={
-                cameraFacingMode === "user"
-                  ? "Switch to rear camera"
-                  : "Switch to front camera"
-              }
+              label={cameraFacingMode === "user" ? "Rear camera" : "Front camera"}
               onClick={() => void switchCameraFacingMode()}
             >
-              <SwitchCamera
-                className={`h-4 w-4 ${isSwitchingCamera ? "animate-spin" : ""}`}
-              />
-              <span className="hidden lg:inline">
-                {cameraFacingMode === "user" ? "Rear" : "Front"}
-              </span>
+              <SwitchCamera className={`size-[18px] ${isSwitchingCamera ? "animate-spin" : ""}`} />
             </DockItem>
           )}
-
           <DockItem
-            label={isScreenSharing ? "Stream options" : "Share screen"}
+            label={isScreenSharing ? "You're live — stream settings" : "Share screen"}
             onClick={onOpenScreenShareModal}
             active={isScreenSharing}
-            badge={isScreenSharing ? "LIVE" : undefined}
+            live={isScreenSharing}
           >
-            <Monitor className="h-4 w-4" />
-            <span className="hidden lg:inline">
-              {isScreenSharing ? "Streaming" : "Share"}
-            </span>
+            <ScreenShare className="size-[18px]" />
           </DockItem>
 
-          {!focusedSharer && (
-            <DockItem
-              label={isStageMaximized ? "Restore sidebars" : "Expand stage to full app width"}
-              onClick={onToggleMaximize}
-              active={isStageMaximized}
-            >
-              {isStageMaximized ? (
-                <Minimize2 className="h-4 w-4" />
-              ) : (
-                <Maximize2 className="h-4 w-4" />
-              )}
-            </DockItem>
-          )}
+          <span aria-hidden="true" className="mx-1 h-6 w-px bg-white/[0.08]" />
 
-          <div className="mx-0.5 h-6 w-px bg-white/[0.09]" />
-
-          <DockItem label="Voice & audio settings" onClick={onOpenVoiceSettings}>
-            <Settings className="h-4 w-4" />
+          <DockItem label="Voice settings" onClick={onOpenVoiceSettings}>
+            <Settings className="size-[18px]" />
           </DockItem>
-
           <DockItem
-            label="Disconnect from voice"
+            label="Leave"
             onClick={() => {
               if (document.fullscreenElement) {
                 void document.exitFullscreen().catch(() => {});
@@ -1597,11 +1251,40 @@ export function VoiceStage({
             }}
             solidDanger
           >
-            <PhoneOff className="h-4 w-4" />
-            <span className="hidden sm:inline">Leave</span>
+            <PhoneOff className="size-[18px]" />
           </DockItem>
         </FloatingDock>
       </div>
     </div>
+  );
+}
+
+function StageToolButton({
+  label,
+  onClick,
+  active = false,
+  disabled = false,
+  children,
+}: {
+  label: string;
+  onClick?: () => void;
+  active?: boolean;
+  disabled?: boolean;
+  children: React.ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      title={label}
+      aria-label={label}
+      aria-pressed={active || undefined}
+      disabled={disabled}
+      onClick={onClick}
+      className={`grid size-8 place-items-center rounded-[var(--siq-r-sm)] transition-colors disabled:pointer-events-none disabled:opacity-35 ${
+        active ? "bg-white/[0.14] text-white" : "text-zinc-300 hover:bg-white/[0.08] hover:text-white"
+      }`}
+    >
+      {children}
+    </button>
   );
 }

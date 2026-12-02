@@ -3,6 +3,7 @@
 import { apiFetch, downloadFile, mediaUrl, siteUrl } from "@/lib/client-api";
 import {
   ArrowDown,
+  CornerDownLeft,
   ExternalLink,
   File,
   FileArchive,
@@ -24,6 +25,7 @@ import {
   X,
   ZoomIn,
   ZoomOut,
+  Paperclip,
 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import {
@@ -46,7 +48,7 @@ import { AudioWaveformPlayer } from "@siq/shared/components/chat/AudioWaveformPl
 import { ChatCodeBlock } from "@siq/shared/components/chat/ChatCodeBlock";
 import { MentionSuggestions } from "@siq/shared/components/chat/MentionSuggestions";
 import { AnimatedIconButton } from "@siq/shared/components/ui/AnimatedIcon";
-import { AttachFileIcon, CheckIcon, CopyIcon, DownloadIcon, SendIcon } from "@siq/shared/components/ui/animated-icons";
+import { AttachFileIcon, CheckIcon, CopyIcon, DownloadIcon } from "@siq/shared/components/ui/animated-icons";
 import { Avatar } from "@siq/shared/components/ui/Avatar";
 import { useConfirm } from "@siq/shared/components/ui/ConfirmDialog";
 import { type ContextMenuEntry, useContextMenu } from "@siq/shared/components/ui/ContextMenu";
@@ -925,9 +927,21 @@ export function TextChannelView({
   const channelMessageCache = getMessageCache(currentUser.id);
 
   function triggerDirectDownload(att: MessageAttachment) {
-    void downloadAttachment(att).catch(() => {
-      notify({ kind: "error", title: "Download failed", message: "Could not download the attachment." });
-    });
+    void downloadAttachment(att).then(
+      (savedPath) => {
+        // The desktop app saves natively and reports where the file went
+        if (typeof savedPath === "string" && savedPath) {
+          notify({ kind: "success", title: "Saved to Downloads", message: att.name });
+        }
+      },
+      (err: unknown) => {
+        notify({
+          kind: "error",
+          title: "Download failed",
+          message: err instanceof Error && err.message ? err.message : "Could not download the attachment.",
+        });
+      }
+    );
   }
   const getMessagesBaseUrl = useCallback(
     (id: string) =>
@@ -1040,6 +1054,8 @@ export function TextChannelView({
     };
   } | null>(null);
   const [dragging, setDragging] = useState(false);
+  // enter/leave fire for every child element; count them so the overlay never flickers
+  const dragDepthRef = useRef(0);
   const [lightboxImage, setLightboxImage] = useState<MessageAttachment | null>(null);
   const [lightboxZoom, setLightboxZoom] = useState(1);
 
@@ -1598,6 +1614,7 @@ export function TextChannelView({
           setError(data.error ?? "Failed to send message.");
         }
       } else if (data.message) {
+        playSound("message-sent");
         const sentMsg: MessageItem = data.message;
         const entry = channelMessageCache.get(targetChannelId);
         const existing = entry?.messages ?? [];
@@ -1756,7 +1773,9 @@ export function TextChannelView({
 
   function handleDrop(e: DragEvent<HTMLDivElement>) {
     e.preventDefault();
+    dragDepthRef.current = 0;
     setDragging(false);
+    if (!canSendMessages) return;
     if (e.dataTransfer?.files?.length) {
       void uploadFiles(e.dataTransfer.files);
     }
@@ -2217,12 +2236,21 @@ export function TextChannelView({
   return (
     <div
       className="relative flex min-h-0 min-w-0 flex-1 flex-col bg-transparent"
-      onDragOver={(e) => {
+      onDragEnter={(e) => {
+        if (!e.dataTransfer?.types?.includes("Files")) return;
         e.preventDefault();
+        dragDepthRef.current += 1;
         setDragging(true);
       }}
+      onDragOver={(e) => {
+        if (!e.dataTransfer?.types?.includes("Files")) return;
+        e.preventDefault();
+        e.dataTransfer.dropEffect = blobReady && canSendMessages ? "copy" : "none";
+      }}
       onDragLeave={(e) => {
-        if (e.currentTarget === e.target) setDragging(false);
+        if (!e.dataTransfer?.types?.includes("Files")) return;
+        dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
+        if (dragDepthRef.current === 0) setDragging(false);
       }}
       onDrop={handleDrop}
     >
@@ -2233,12 +2261,17 @@ export function TextChannelView({
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             transition={{ duration: 0.14 }}
-            className={`pointer-events-none absolute inset-3 z-20 flex items-center justify-center rounded-xl border-2 border-dashed backdrop-blur-[2px] ${
-              blobReady ? "border-emerald-500/70 bg-emerald-500/10" : "border-white/20 bg-black/40"
-            }`}
+            className="siq-glass-thin pointer-events-none absolute inset-3 z-20 flex flex-col items-center justify-center gap-3 rounded-[var(--siq-r-lg)]"
           >
-            <p className={`text-sm font-medium ${blobReady ? "text-emerald-300" : "text-zinc-300"}`}>
-              {blobReady ? "Drop files or screenshots to attach" : UPLOADS_DISABLED_MESSAGE}
+            <span className="grid size-12 place-items-center rounded-[var(--siq-r-md)] bg-white/[0.08] text-zinc-100">
+              <Paperclip className="size-5" />
+            </span>
+            <p className="text-[13px] font-medium text-zinc-100">
+              {!canSendMessages
+                ? "You can't send messages here"
+                : blobReady
+                  ? "Drop to attach"
+                  : UPLOADS_DISABLED_MESSAGE}
             </p>
           </motion.div>
         )}
@@ -2531,18 +2564,19 @@ export function TextChannelView({
             <Smile className="h-[18px] w-[18px]" />
           </button>
 
-          <AnimatedIconButton
-            icon={SendIcon}
-            iconSize={16}
+          <button
             type="submit"
+            title="Send (Enter)"
             disabled={
               sending ||
               uploadingCount > 0 ||
               (!composerText.trim() && pendingAttachments.length === 0)
             }
             aria-label="Send message"
-            className="siq-cta flex h-9 w-9 shrink-0 items-center justify-center !rounded-xl disabled:cursor-not-allowed disabled:opacity-35"
-          />
+            className="siq-cta flex size-9 shrink-0 items-center justify-center !rounded-[var(--siq-r-sm)] disabled:cursor-not-allowed disabled:opacity-35"
+          >
+            <CornerDownLeft aria-hidden="true" className="size-4" />
+          </button>
         </form>
       </div>
 

@@ -18,7 +18,7 @@ export async function saveDesktopSession(token: string | null, rememberMe = fals
   try {
     await invoke("desktop_save_session", { origin: desktopServerOrigin, token: rememberMe ? token : null });
   } catch {
-    throw new Error("Windows Credential Manager could not update the siq session.");
+    throw new Error("Windows Credential Manager could not update the siqord session.");
   }
   setDesktopToken(token);
   currentSession = Promise.resolve(token);

@@ -401,7 +401,7 @@ export function FindConversationPanel({
         <HeaderPanel kind="search" label="Universal Smart Search">
             {/* Unified Search Input */}
             <div className="group/search flex shrink-0 items-center gap-3 border-b border-white/[0.07] px-3.5 py-3">
-              <span className="grid h-8 w-8 shrink-0 place-items-center rounded-[10px] bg-emerald-500/10 shadow-[0_0_20px_-6px_rgb(var(--siq-accent-rgb)/0.75)] ring-1 ring-inset ring-emerald-500/25 transition-shadow duration-300 group-focus-within/search:shadow-[0_0_26px_-4px_rgb(var(--siq-accent-rgb)/0.85)]">
+              <span className="grid h-8 w-8 shrink-0 place-items-center rounded-[var(--siq-r-sm)] bg-emerald-500/10 shadow-[0_0_20px_-6px_rgb(var(--siq-accent-rgb)/0.75)] ring-1 ring-inset ring-emerald-500/25 transition-shadow duration-300 group-focus-within/search:shadow-[0_0_26px_-4px_rgb(var(--siq-accent-rgb)/0.85)]">
                 {msgLoading ? (
                   <Loader2 className="h-4 w-4 shrink-0 animate-spin text-emerald-300" />
                 ) : (
@@ -741,7 +741,7 @@ export function FindConversationPanel({
                           )}
                           <div className="relative z-10 flex min-w-0 items-center gap-2.5">
                             <span
-                              className="flex h-7 w-7 shrink-0 items-center justify-center overflow-hidden rounded-[9px] text-[10px] font-bold text-zinc-950 shadow-[inset_0_1px_0_rgba(255,255,255,0.18)] ring-1 ring-inset ring-white/10"
+                              className="flex h-7 w-7 shrink-0 items-center justify-center overflow-hidden rounded-[var(--siq-r-sm)] text-[10px] font-bold text-zinc-950 shadow-[inset_0_1px_0_rgba(255,255,255,0.18)] ring-1 ring-inset ring-white/10"
                               style={!srv.iconUrl ? { backgroundColor: srv.accentColor } : undefined}
                             >
                               {srv.iconUrl ? (

@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gte, ilike, lt } from "drizzle-orm";
+import { and, asc, desc, eq, gt, gte, ilike, lt } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { getDb, isDatabaseConfigured } from "@/db";
 import { dmConversations, messages, users } from "@/db/schema";
@@ -43,6 +43,9 @@ export async function GET(
   if (!conv) {
     return NextResponse.json({ error: "Conversation not found." }, { status: 404 });
   }
+  // messages this user deleted (by deleting the conversation) stay hidden for them
+  const clearedAt = conv.userAId === user.id ? conv.userAClearedAt : conv.userBClearedAt;
+  const visibleAfter = clearedAt ? gt(messages.createdAt, clearedAt) : undefined;
 
   const { searchParams } = new URL(request.url);
   const afterParam = searchParams.get("after");
@@ -67,7 +70,7 @@ export async function GET(
         .select({ message: messages, author: authorSelect })
         .from(messages)
         .innerJoin(users, eq(messages.authorId, users.id))
-        .where(and(eq(messages.dmConversationId, dmId), eq(messages.pinned, true)))
+        .where(and(eq(messages.dmConversationId, dmId), visibleAfter, eq(messages.pinned, true)))
         .orderBy(desc(messages.pinnedAt), desc(messages.createdAt))
         .limit(50);
 
@@ -87,6 +90,7 @@ export async function GET(
         .where(
           and(
             eq(messages.dmConversationId, dmId),
+            visibleAfter,
             ilike(messages.content, `%${escaped}%`)
           )
         )
@@ -111,7 +115,7 @@ export async function GET(
         .from(messages)
         .innerJoin(users, eq(messages.authorId, users.id))
         .where(
-          and(eq(messages.dmConversationId, dmId), gte(messages.createdAt, nextMillisecond(afterDate)))
+          and(eq(messages.dmConversationId, dmId), visibleAfter, gte(messages.createdAt, nextMillisecond(afterDate)))
         )
         .orderBy(asc(messages.createdAt))
         .limit(80);
@@ -135,7 +139,7 @@ export async function GET(
         .from(messages)
         .innerJoin(users, eq(messages.authorId, users.id))
         .where(
-          and(eq(messages.dmConversationId, dmId), lt(messages.createdAt, nextMillisecond(beforeDate)))
+          and(eq(messages.dmConversationId, dmId), visibleAfter, lt(messages.createdAt, nextMillisecond(beforeDate)))
         )
         .orderBy(desc(messages.createdAt))
         .limit(PAGE_SIZE + 1);
@@ -154,7 +158,7 @@ export async function GET(
       .select({ message: messages, author: authorSelect })
       .from(messages)
       .innerJoin(users, eq(messages.authorId, users.id))
-      .where(eq(messages.dmConversationId, dmId))
+      .where(and(eq(messages.dmConversationId, dmId), visibleAfter))
       .orderBy(desc(messages.createdAt))
       .limit(INITIAL_LIMIT + 1);
 

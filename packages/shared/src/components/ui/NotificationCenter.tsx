@@ -204,7 +204,7 @@ export function NotificationBell({
               <div className="flex items-center gap-2.5">
                 <span
                   aria-hidden="true"
-                  className="grid h-7 w-7 place-items-center rounded-[9px] bg-emerald-500/10 text-emerald-300 shadow-[0_0_18px_-6px_rgb(var(--siq-accent-rgb)/0.75)] ring-1 ring-inset ring-emerald-500/25"
+                  className="grid h-7 w-7 place-items-center rounded-[var(--siq-r-sm)] bg-emerald-500/10 text-emerald-300 shadow-[0_0_18px_-6px_rgb(var(--siq-accent-rgb)/0.75)] ring-1 ring-inset ring-emerald-500/25"
                 >
                   <Bell className="h-3.5 w-3.5" />
                 </span>
@@ -262,7 +262,7 @@ function NotificationPanelList({
   onMarkItemRead?: (id: string) => void;
 }) {
   return (
-    <div className="max-h-[min(440px,calc(100dvh-170px))] min-h-0 space-y-0.5 overflow-y-auto overscroll-contain p-1.5 [scrollbar-width:thin]">
+    <div className="max-h-[min(440px,calc(100dvh-170px))] min-h-0 space-y-0.5 overflow-y-auto overscroll-contain p-1.5">
       {items.length === 0 ? (
         <motion.div
           initial={{ opacity: 0, y: 6 }}

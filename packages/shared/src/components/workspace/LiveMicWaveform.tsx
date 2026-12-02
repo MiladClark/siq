@@ -3,6 +3,7 @@
 import { Track } from "livekit-client";
 import { Headphones, Mic, SplitSquareHorizontal, Volume2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { NOISE_ENGINE_NAME } from "@siq/shared/lib/noise-engines";
 import {
   createNoiseProcessor,
   type LiveConfigurableAudioProcessor,
@@ -30,15 +31,8 @@ function dbToPercent(db: number): number {
   return ((clamped + 70) / 70) * 100;
 }
 
-// Same user-facing names as Settings > Voice and the connection panel.
-const NOISE_MODE_LABEL: Record<NoiseCancellationMode, string> = {
-  siq: "SIQ AI",
-  krisp: "Krisp",
-  gtcrn: "Light AI",
-  rnnoise: "Classic AI",
-  standard: "Basic",
-  off: "Off",
-};
+// Same names as Settings > Voice and the connection panel.
+const NOISE_MODE_LABEL: Record<NoiseCancellationMode, string> = NOISE_ENGINE_NAME;
 
 const SIQ_ENGINE_LABEL: Record<SiqAiEngine, string> = {
   ultra: "Ultra",

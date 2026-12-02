@@ -3,6 +3,7 @@
 import { Headphones, WifiOff } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { AuthView } from "@siq/shared/components/auth/AuthView";
+import { markAppReady } from "@siq/shared/components/ui/SplashScreen";
 import { WorkspaceShell } from "@siq/shared/components/workspace/WorkspaceShell";
 import type { PrivateUser } from "@siq/shared/lib/types";
 import type { AuthBootstrapState, WorkspaceInitialData } from "@siq/shared/lib/workspace-types";
@@ -106,12 +107,13 @@ function DesktopWorkspaceContent({ chrome }: { chrome?: DesktopChrome }) {
               {state.view === "loading" ? (
                 <>
                   <Headphones className="mx-auto size-8 text-emerald-400" aria-hidden />
-                  <h1 className="text-xl font-semibold">Connecting to SIQ…</h1>
+                  <h1 className="text-xl font-semibold">Connecting to siqord…</h1>
                 </>
               ) : (
                 <>
+                  <ReadySignal />
                   <WifiOff className="mx-auto size-8 text-zinc-400" aria-hidden />
-                  <h1 className="text-xl font-semibold">Can&apos;t connect to SIQ</h1>
+                  <h1 className="text-xl font-semibold">Can&apos;t connect to siqord</h1>
                   <p className="text-sm text-zinc-400">The workspace is unavailable at {desktopServerOrigin}.</p>
                   <button type="button" onClick={reload} className="min-h-11 rounded-lg bg-emerald-400 px-4 text-sm font-semibold text-zinc-950">
                     Retry connection
@@ -124,4 +126,12 @@ function DesktopWorkspaceContent({ chrome }: { chrome?: DesktopChrome }) {
       </div>
     </div>
   );
+}
+
+/** Lets the start-up screen lift when the only thing to show is the connection error. */
+function ReadySignal() {
+  useEffect(() => {
+    markAppReady();
+  }, []);
+  return null;
 }

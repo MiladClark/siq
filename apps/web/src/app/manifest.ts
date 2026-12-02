@@ -2,7 +2,7 @@ import type { MetadataRoute } from "next";
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: "siq — Private Voice & Chat",
+    name: "siqord — Private Voice & Chat",
     short_name: "siq",
     description: "Lightweight voice channels, 60fps screen share, and chat for friends.",
     start_url: "/",

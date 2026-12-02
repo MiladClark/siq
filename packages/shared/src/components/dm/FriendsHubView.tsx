@@ -255,7 +255,7 @@ export function FriendsHubView({
                         type="button"
                         disabled={submitting}
                         onClick={() => void sendFriendRequest(person.username)}
-                        className="siq-press inline-flex shrink-0 items-center gap-1.5 rounded-[10px] border border-white/[0.1] bg-white/[0.04] px-3 py-1.5 text-xs font-semibold text-zinc-200 hover:border-emerald-500/45 hover:bg-emerald-500/10 hover:text-emerald-300"
+                        className="siq-press inline-flex shrink-0 items-center gap-1.5 rounded-[var(--siq-r-sm)] border border-white/[0.1] bg-white/[0.04] px-3 py-1.5 text-xs font-semibold text-zinc-200 hover:border-emerald-500/45 hover:bg-emerald-500/10 hover:text-emerald-300"
                       >
                         <UserPlus className="h-3.5 w-3.5" />
                         <span>Add</span>
@@ -537,7 +537,7 @@ export function FriendsHubView({
                                     setOpenMenuId(null);
                                     onStartDmCall(item.user.id, false);
                                   }}
-                                  className="flex w-full items-center gap-2 rounded-[10px] px-2.5 py-2 text-left text-xs font-medium text-zinc-200 transition-colors hover:bg-white/[0.08]"
+                                  className="flex w-full items-center gap-2 rounded-[var(--siq-r-sm)] px-2.5 py-2 text-left text-xs font-medium text-zinc-200 transition-colors hover:bg-white/[0.08]"
                                 >
                                   <Phone className="h-3.5 w-3.5 text-zinc-400" />
                                   <span>Start voice call</span>
@@ -548,7 +548,7 @@ export function FriendsHubView({
                                     setOpenMenuId(null);
                                     onStartDmCall(item.user.id, true);
                                   }}
-                                  className="flex w-full items-center gap-2 rounded-[10px] px-2.5 py-2 text-left text-xs font-medium text-zinc-200 transition-colors hover:bg-white/[0.08]"
+                                  className="flex w-full items-center gap-2 rounded-[var(--siq-r-sm)] px-2.5 py-2 text-left text-xs font-medium text-zinc-200 transition-colors hover:bg-white/[0.08]"
                                 >
                                   <Video className="h-3.5 w-3.5 text-zinc-400" />
                                   <span>Start video call</span>
@@ -568,7 +568,7 @@ export function FriendsHubView({
                                       if (ok) await handleFriendAction(item.friendshipId, "remove");
                                     })();
                                   }}
-                                  className="flex w-full items-center gap-2 rounded-[10px] px-2.5 py-2 text-left text-xs font-medium text-rose-400 transition-colors hover:bg-rose-500/15 hover:text-rose-300"
+                                  className="flex w-full items-center gap-2 rounded-[var(--siq-r-sm)] px-2.5 py-2 text-left text-xs font-medium text-rose-400 transition-colors hover:bg-rose-500/15 hover:text-rose-300"
                                 >
                                   <UserMinus className="h-3.5 w-3.5" />
                                   <span>Remove friend</span>

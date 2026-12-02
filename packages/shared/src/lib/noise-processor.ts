@@ -1,6 +1,10 @@
 "use client";
 
-import type { GtcrnWorkletNode, RnnoiseWorkletNode } from "@sapphi-red/web-noise-suppressor";
+import type {
+  GtcrnWorkletNode,
+  RnnoiseWorkletNode,
+  SpeexWorkletNode,
+} from "@sapphi-red/web-noise-suppressor";
 import type { AudioProcessorOptions, Room, Track, TrackProcessor } from "livekit-client";
 import {
   DEFAULT_SIQ_DSP_CONFIG,
@@ -14,12 +18,59 @@ import {
   type SiqEngineRole,
   type SiqNeuralState,
 } from "./siq-audio-worklet";
+import {
+  DEFAULT_GATE_OPTIONS,
+  POST_DENOISE_GATE_OPTIONS,
+  SIQ_GATE_PROCESSOR_ID,
+  SIQ_GATE_WORKLET_SOURCE,
+  type SiqGateOptions,
+} from "./siq-gate-worklet";
 import { SIQ_NEURAL_WORKER_SOURCE } from "./siq-neural-worker";
 
-export type NoiseCancellationMode = "siq" | "krisp" | "gtcrn" | "rnnoise" | "standard" | "off";
+/**
+ * Microphone clean-up engines.
+ *  siq          SIQ AI: DeepFilterNet3 + SIQ voice polish (gate, EQ, de-esser, leveler)
+ *  dfn3         DeepFilterNet 3 on its own, polish off
+ *  krisp        Krisp (LiveKit Cloud servers only)
+ *  gtcrn        GTCRN neural denoiser
+ *  rnnoise      RNNoise neural denoiser
+ *  rnnoise-gate RNNoise followed by the SIQ smooth gate
+ *  speex        Speex DSP preprocessor (classic spectral subtraction)
+ *  gate         SIQ smooth noise gate only
+ *  standard     the browser's built-in WebRTC noise suppression
+ *  off          nothing
+ */
+export type NoiseCancellationMode =
+  | "siq"
+  | "dfn3"
+  | "krisp"
+  | "gtcrn"
+  | "rnnoise"
+  | "rnnoise-gate"
+  | "speex"
+  | "gate"
+  | "standard"
+  | "off";
 
-type WebWasmMode = "rnnoise" | "gtcrn";
-type WorkletKey = WebWasmMode | "siq";
+export const NOISE_CANCELLATION_MODES: readonly NoiseCancellationMode[] = [
+  "siq",
+  "dfn3",
+  "krisp",
+  "gtcrn",
+  "rnnoise",
+  "rnnoise-gate",
+  "speex",
+  "gate",
+  "standard",
+  "off",
+];
+
+export function isNoiseCancellationMode(value: unknown): value is NoiseCancellationMode {
+  return typeof value === "string" && (NOISE_CANCELLATION_MODES as readonly string[]).includes(value);
+}
+
+type WebWasmMode = "rnnoise" | "gtcrn" | "speex";
+type WorkletKey = WebWasmMode | "siq" | "siq-gate";
 
 /** Live state of the SIQ engine, pushed to the UI whenever it changes. */
 export interface SiqEngineStatus {
@@ -54,6 +105,7 @@ const pendingWorkletLoads = new WeakMap<AudioContext, Map<WorkletKey, Promise<vo
 const workletSourceCache = new Map<WebWasmMode, string>();
 let cachedRnnoiseWasm: ArrayBuffer | null = null;
 let cachedGtcrnWasm: ArrayBuffer | null = null;
+let cachedSpeexWasm: ArrayBuffer | null = null;
 
 function absoluteUrl(path: string): string {
   return typeof window !== "undefined" ? new URL(path, window.location.origin).href : path;
@@ -146,8 +198,11 @@ async function ensureWorkletModule(ctx: AudioContext, key: WorkletKey): Promise<
       await addWorkletModuleFromBlob(ctx, SIQ_WORKLET_SOURCE);
       return;
     }
-    const path =
-      key === "rnnoise" ? "/audio-worklets/rnnoise-worklet.js" : "/audio-worklets/gtcrn-worklet.js";
+    if (key === "siq-gate") {
+      await addWorkletModuleFromBlob(ctx, SIQ_GATE_WORKLET_SOURCE);
+      return;
+    }
+    const path = `/audio-worklets/${key}-worklet.js`;
     // Blob loading makes the worklet inherit the document CSP ('wasm-unsafe-eval') on Tauri WebView2.
     try {
       let source = workletSourceCache.get(key);
@@ -186,6 +241,10 @@ async function getWasmBinary(mode: WebWasmMode): Promise<ArrayBuffer> {
       }
     }
     return cachedRnnoiseWasm;
+  }
+  if (mode === "speex") {
+    if (!cachedSpeexWasm) cachedSpeexWasm = await fetchWasmVerified("/audio-worklets/speex.wasm");
+    return cachedSpeexWasm;
   }
   if (!cachedGtcrnWasm) cachedGtcrnWasm = await fetchWasmVerified("/audio-worklets/gtcrn.wasm");
   return cachedGtcrnWasm;
@@ -701,13 +760,34 @@ export class SiqAiTrackProcessor implements LiveConfigurableAudioProcessor {
 /** Backward-compatible alias */
 export class SiqVoiceTrackProcessor extends SiqAiTrackProcessor {}
 
+/** Fresh copy of the smooth gate (see siq-gate-worklet.ts) */
+function createSmoothGate(ctx: AudioContext, options: SiqGateOptions): AudioWorkletNode {
+  return new AudioWorkletNode(ctx, SIQ_GATE_PROCESSOR_ID, {
+    numberOfInputs: 1,
+    numberOfOutputs: 1,
+    outputChannelCount: [1],
+    channelCount: 1,
+    channelCountMode: "explicit",
+    channelInterpretation: "speakers",
+    processorOptions: options,
+  });
+}
+
+export interface WorkletChainSpec {
+  /** neural / DSP denoiser from @sapphi-red/web-noise-suppressor, or none */
+  denoiser: WebWasmMode | null;
+  /** SIQ smooth gate after the denoiser */
+  gate: SiqGateOptions | null;
+}
+
 /**
- * LiveKit TrackProcessor wrapping @sapphi-red/web-noise-suppressor (RNNoise or GTCRN WASM)
- * with WebView2-safe Blob module loading, a 48 kHz context guarantee and live input gain.
+ * LiveKit TrackProcessor running a small worklet chain at 48 kHz:
+ *   mic → input gain → [RNNoise | GTCRN | Speex] → [smooth gate] → peak limiter
+ * WebView2-safe Blob module loading, mono down-mix and live input gain.
  */
 export class WasmNoiseTrackProcessor implements LiveConfigurableAudioProcessor {
   readonly name: string;
-  readonly mode: WebWasmMode;
+  readonly spec: WorkletChainSpec;
   processedTrack?: MediaStreamTrack;
 
   private inputGainPct: number;
@@ -715,13 +795,15 @@ export class WasmNoiseTrackProcessor implements LiveConfigurableAudioProcessor {
   private ownsAudioContext = false;
   private sourceNode: MediaStreamAudioSourceNode | null = null;
   private gainNode: GainNode | null = null;
-  private workletNode: RnnoiseWorkletNode | GtcrnWorkletNode | null = null;
+  private denoiserNode: RnnoiseWorkletNode | GtcrnWorkletNode | SpeexWorkletNode | null = null;
+  private gateNode: AudioWorkletNode | null = null;
+  private limiterNode: DynamicsCompressorNode | null = null;
   private destinationNode: MediaStreamAudioDestinationNode | null = null;
 
-  constructor(mode: WebWasmMode, inputGainPct = 100) {
-    this.mode = mode;
+  constructor(spec: WorkletChainSpec | WebWasmMode, inputGainPct = 100) {
+    this.spec = typeof spec === "string" ? { denoiser: spec, gate: null } : spec;
     this.inputGainPct = inputGainPct;
-    this.name = `siq-${mode}-noise-processor`;
+    this.name = `siq-${this.spec.denoiser ?? "gate"}${this.spec.denoiser && this.spec.gate ? "-gate" : ""}-processor`;
   }
 
   setInputGainPct(gainPct: number): void {
@@ -733,34 +815,52 @@ export class WasmNoiseTrackProcessor implements LiveConfigurableAudioProcessor {
   }
 
   async init(opts: AudioProcessorOptions): Promise<void> {
+    // RNNoise and GTCRN assume 48 kHz; Speex and the gate run at any rate but 48 kHz keeps one path
     const resolved = create48kAudioContextIfNeeded(opts.audioContext);
     const ctx = resolved.ctx;
     this.audioContext = ctx;
     this.ownsAudioContext = resolved.owned;
     if (ctx.state === "suspended") await ctx.resume().catch(() => {});
 
+    const { denoiser, gate } = this.spec;
     const [worklets, wasmBinary] = await Promise.all([
-      import("@sapphi-red/web-noise-suppressor"),
-      getWasmBinary(this.mode),
-      ensureWorkletModule(ctx, this.mode),
+      denoiser ? import("@sapphi-red/web-noise-suppressor") : Promise.resolve(null),
+      denoiser ? getWasmBinary(denoiser) : Promise.resolve(null),
+      denoiser ? ensureWorkletModule(ctx, denoiser) : Promise.resolve(),
+      gate ? ensureWorkletModule(ctx, "siq-gate") : Promise.resolve(),
     ]);
 
     this.sourceNode = ctx.createMediaStreamSource(new MediaStream([opts.track]));
     this.gainNode = ctx.createGain();
     this.gainNode.gain.value = Math.max(0, Math.min(2.5, this.inputGainPct / 100));
+    // every engine below is mono: fold stereo/array mics instead of keeping only the left channel
+    this.gainNode.channelCount = 1;
+    this.gainNode.channelCountMode = "explicit";
+    this.gainNode.channelInterpretation = "speakers";
     this.destinationNode = ctx.createMediaStreamDestination();
+    this.limiterNode = createPeakLimiter(ctx);
 
-    const binaryCopy = wasmBinary.slice(0);
-    this.workletNode =
-      this.mode === "rnnoise"
-        ? new worklets.RnnoiseWorkletNode(ctx, { maxChannels: 1, wasmBinary: binaryCopy })
-        : new worklets.GtcrnWorkletNode(ctx, { maxChannels: 1, wasmBinary: binaryCopy });
-
+    let tail: AudioNode = this.gainNode;
     this.sourceNode.connect(this.gainNode);
-    this.gainNode.connect(this.workletNode);
-    const limiter = createPeakLimiter(ctx);
-    this.workletNode.connect(limiter);
-    limiter.connect(this.destinationNode);
+
+    if (denoiser && worklets && wasmBinary) {
+      const binaryCopy = wasmBinary.slice(0);
+      this.denoiserNode =
+        denoiser === "rnnoise"
+          ? new worklets.RnnoiseWorkletNode(ctx, { maxChannels: 1, wasmBinary: binaryCopy })
+          : denoiser === "gtcrn"
+            ? new worklets.GtcrnWorkletNode(ctx, { maxChannels: 1, wasmBinary: binaryCopy })
+            : new worklets.SpeexWorkletNode(ctx, { maxChannels: 1, wasmBinary: binaryCopy });
+      tail.connect(this.denoiserNode);
+      tail = this.denoiserNode;
+    }
+    if (gate) {
+      this.gateNode = createSmoothGate(ctx, gate);
+      tail.connect(this.gateNode);
+      tail = this.gateNode;
+    }
+    tail.connect(this.limiterNode);
+    this.limiterNode.connect(this.destinationNode);
     this.processedTrack = this.destinationNode.stream.getAudioTracks()[0];
   }
 
@@ -783,8 +883,10 @@ export class WasmNoiseTrackProcessor implements LiveConfigurableAudioProcessor {
     try {
       this.sourceNode?.disconnect();
       this.gainNode?.disconnect();
-      this.workletNode?.disconnect();
-      this.workletNode?.destroy();
+      this.denoiserNode?.disconnect();
+      this.denoiserNode?.destroy();
+      this.gateNode?.disconnect();
+      this.limiterNode?.disconnect();
       this.destinationNode?.disconnect();
       if (this.ownsAudioContext && this.audioContext && this.audioContext.state !== "closed") {
         await this.audioContext.close().catch(() => {});
@@ -794,11 +896,43 @@ export class WasmNoiseTrackProcessor implements LiveConfigurableAudioProcessor {
     }
     this.sourceNode = null;
     this.gainNode = null;
-    this.workletNode = null;
+    this.denoiserNode = null;
+    this.gateNode = null;
+    this.limiterNode = null;
     this.destinationNode = null;
     this.processedTrack = undefined;
     this.audioContext = null;
     this.ownsAudioContext = false;
+  }
+}
+
+/** DeepFilterNet 3 with SIQ's polish stages switched off */
+function rawDeepFilterConfig(config: SiqDspConfig): SiqDspConfig {
+  return {
+    ...config,
+    aiEngine: "ultra",
+    autoGate: false,
+    gateThresholdDb: -65,
+    highPassHz: 0,
+    voiceTone: "natural",
+    deEsser: false,
+    compressor: false,
+    autoLevel: false,
+  };
+}
+
+/**
+ * DeepFilterNet 3 on its own: the SIQ engine's neural path with the gate, EQ,
+ * de-esser, compressor and leveler held off whatever the SIQ settings say.
+ * Only input gain and suppression strength follow the user.
+ */
+export class DeepFilterTrackProcessor extends SiqAiTrackProcessor {
+  constructor(initialConfig: SiqDspConfig = DEFAULT_SIQ_DSP_CONFIG) {
+    super(rawDeepFilterConfig(initialConfig));
+  }
+
+  override updateSiqConfig(config: SiqDspConfig): void {
+    super.updateSiqConfig(rawDeepFilterConfig(config));
   }
 }
 
@@ -987,6 +1121,31 @@ export async function createNoiseProcessor(
     return { processor: new SiqAiTrackProcessor(siqConfig), effectiveMode: "siq" };
   }
 
+  if (mode === "dfn3") {
+    if (!isSiqNeuralSupported()) {
+      return {
+        processor: new WasmNoiseTrackProcessor({ denoiser: "rnnoise", gate: null }, inputGainPct),
+        effectiveMode: "rnnoise",
+        notice: "DeepFilterNet 3 needs a desktop browser with WebAssembly SIMD; using RNNoise instead.",
+      };
+    }
+    return { processor: new DeepFilterTrackProcessor(siqConfig), effectiveMode: "dfn3" };
+  }
+
+  if (mode === "gate") {
+    return {
+      processor: new WasmNoiseTrackProcessor({ denoiser: null, gate: DEFAULT_GATE_OPTIONS }, inputGainPct),
+      effectiveMode: "gate",
+    };
+  }
+
+  if (mode === "rnnoise-gate") {
+    return {
+      processor: new WasmNoiseTrackProcessor({ denoiser: "rnnoise", gate: POST_DENOISE_GATE_OPTIONS }, inputGainPct),
+      effectiveMode: "rnnoise-gate",
+    };
+  }
+
   if (mode === "off" || mode === "standard") {
     return {
       processor: inputGainPct !== 100 ? new InputGainTrackProcessor(inputGainPct) : null,
@@ -999,7 +1158,7 @@ export async function createNoiseProcessor(
       return {
         processor: new SiqAiTrackProcessor(siqConfig),
         effectiveMode: "siq",
-        notice: "Krisp AI requires LiveKit Cloud; switched automatically to SIQ AI.",
+        notice: "Krisp only runs on LiveKit Cloud voice servers. This server is self-hosted, so SIQ AI is used instead.",
       };
     }
     try {
@@ -1028,5 +1187,9 @@ export async function createNoiseProcessor(
     }
   }
 
-  return { processor: new WasmNoiseTrackProcessor(mode, inputGainPct), effectiveMode: mode };
+  // rnnoise · gtcrn · speex
+  return {
+    processor: new WasmNoiseTrackProcessor({ denoiser: mode, gate: null }, inputGainPct),
+    effectiveMode: mode,
+  };
 }

@@ -4,6 +4,7 @@ import { apiFetch, mediaUrl } from "@/lib/client-api";
 import {
   Bell,
   Camera,
+  Pencil,
   Check,
   Headphones,
   ImagePlus,
@@ -41,6 +42,7 @@ import { useDialogEscape } from "@siq/shared/lib/use-dialog-escape";
 import { useVoice } from "@siq/shared/components/voice/VoiceProvider";
 import { LiveMicWaveform } from "@siq/shared/components/workspace/LiveMicWaveform";
 import type { NoiseCancellationMode } from "@siq/shared/lib/noise-processor";
+import { NOISE_ENGINE_NAME, NOISE_ENGINES } from "@siq/shared/lib/noise-engines";
 import {
   APP_FONT_PRESETS,
   APP_THEME_PRESETS,
@@ -84,59 +86,6 @@ interface SettingsModalProps {
   onSignOut: () => void;
 }
 
-// User-facing names. Keep in sync with ConnectionStatusPopover and LiveMicWaveform.
-// Technical details live in `spec` and only surface as a tooltip on the badge.
-const NOISE_MODES: Array<{
-  id: NoiseCancellationMode;
-  title: string;
-  badge: string;
-  spec: string;
-  desc: string;
-}> = [
-  {
-    id: "siq",
-    title: "SIQ AI",
-    badge: "Recommended",
-    spec: "DeepFilterNet3 48 kHz on its own thread, spectral fallback, look-ahead gate, tone EQ, de-esser and limiter",
-    desc: "Our best noise removal, running entirely on your device. Adds a smart voice gate, tone shaping and leveling so you sound clean and even.",
-  },
-  {
-    id: "krisp",
-    title: "Krisp",
-    badge: "Server feature",
-    spec: "Krisp neural voice isolation, licensed through LiveKit Cloud",
-    desc: "Krisp's AI voice isolation. Only works on servers whose voice service includes it.",
-  },
-  {
-    id: "gtcrn",
-    title: "Light AI",
-    badge: "Lighter",
-    spec: "GTCRN neural denoiser (WASM), without the SIQ voice polish",
-    desc: "A lighter AI noise filter on its own, without SIQ's voice polish. A good middle ground for older PCs.",
-  },
-  {
-    id: "rnnoise",
-    title: "Classic AI",
-    badge: "Lowest CPU",
-    spec: "RNNoise neural filter (WASM), about 1% CPU",
-    desc: "A tiny, efficient AI filter for steady noise like fans and hum. Ideal for older laptops.",
-  },
-  {
-    id: "standard",
-    title: "Basic",
-    badge: "Built-in",
-    spec: "WebRTC noise suppression",
-    desc: "Simple built-in noise suppression. Light touch, works everywhere.",
-  },
-  {
-    id: "off",
-    title: "Off",
-    badge: "No processing",
-    spec: "Raw microphone signal",
-    desc: "Your microphone exactly as it is. For studio mics or music.",
-  },
-];
-
 const SIQ_AI_ENGINE_OPTIONS: Array<{
   id: SiqAiEngine;
   label: string;
@@ -167,14 +116,7 @@ const SIQ_AI_ENGINE_OPTIONS: Array<{
   },
 ];
 
-const NOISE_MODE_LABEL: Record<NoiseCancellationMode, string> = {
-  siq: "SIQ AI",
-  krisp: "Krisp",
-  gtcrn: "Light AI",
-  rnnoise: "Classic AI",
-  standard: "Basic",
-  off: "Off",
-};
+const NOISE_MODE_LABEL: Record<NoiseCancellationMode, string> = NOISE_ENGINE_NAME;
 
 const SIQ_ENGINE_LABEL: Record<SiqAiEngine, string> = {
   ultra: "Ultra",
@@ -248,35 +190,26 @@ function formatKeybindCode(code: string): string {
 }
 
 // --- SIQ Nocturne visual vocabulary (presentation only) ---------------------
-const CARD =
-  "rounded-2xl border border-white/[0.07] bg-white/[0.03] shadow-[inset_0_1px_0_rgb(255_255_255/0.04)]";
-const SUBCARD = "rounded-xl border border-white/[0.06] bg-black/20";
+// One family for every control in Settings: fills, never outlines or glows.
+// Radii nest: card 12 (padding 16) → option 10 → control 8 → pill inside a 2px track 6.
+const CARD = "rounded-[var(--siq-r-lg)] bg-white/[0.03]";
+const SUBCARD = "rounded-[var(--siq-r-md)] bg-black/20";
 const FIELD =
-  "w-full rounded-xl border border-white/[0.09] bg-black/25 px-3.5 py-2.5 text-sm text-zinc-100 placeholder:text-zinc-600 shadow-[inset_0_1px_2px_rgb(0_0_0/0.35)] transition-[border-color,box-shadow,background-color] duration-200 hover:border-white/[0.14] focus:border-emerald-500/50 focus:bg-black/35 focus:outline-none focus:ring-4 focus:ring-emerald-500/10";
-const LABEL = "block text-xs font-semibold text-zinc-300";
-const OPTION =
-  "rounded-2xl border text-left transition-[scale,border-color,background-color,box-shadow,color] duration-200 active:scale-[0.985]";
-const OPTION_ON =
-  "border-emerald-500/50 bg-emerald-500/[0.09] ring-4 ring-emerald-500/10 shadow-[0_14px_32px_-18px_rgb(var(--siq-accent-rgb)/0.95)]";
-const OPTION_OFF =
-  "border-white/[0.07] bg-white/[0.025] hover:border-white/[0.14] hover:bg-white/[0.045]";
-const CHIP =
-  "rounded-xl border transition-[border-color,background-color,color,box-shadow] duration-200";
-const CHIP_ON =
-  "border-emerald-500/50 bg-emerald-500/15 text-emerald-200 shadow-[0_0_18px_-8px_rgb(var(--siq-accent-rgb)/0.9)]";
-const CHIP_OFF =
-  "border-white/[0.07] bg-white/[0.03] text-zinc-400 hover:border-white/[0.14] hover:text-zinc-200";
+  "block w-full min-h-9 rounded-[var(--siq-r-sm)] bg-white/[0.05] px-3 py-2 text-[13px] leading-5 text-zinc-100 placeholder:text-zinc-500 transition-colors duration-150 hover:bg-white/[0.07] focus:bg-white/[0.08] focus:outline-none";
+const LABEL = "block text-[12px] font-medium text-zinc-400";
+const OPTION = "rounded-[var(--siq-r-md)] text-left transition-colors duration-150";
+const OPTION_ON = "bg-white/[0.09] text-zinc-50";
+const OPTION_OFF = "bg-white/[0.035] hover:bg-white/[0.06]";
+const CHIP = "rounded-[var(--siq-r-sm)] transition-colors duration-150";
+const CHIP_ON = "bg-white/[0.1] text-zinc-50";
+const CHIP_OFF = "bg-white/[0.035] text-zinc-400 hover:bg-white/[0.06] hover:text-zinc-200";
 const GHOST_BUTTON =
-  "siq-press inline-flex items-center gap-1.5 rounded-xl border border-white/[0.09] bg-white/[0.03] font-semibold text-zinc-300 hover:border-white/[0.16] hover:bg-white/[0.06] hover:text-zinc-100 disabled:opacity-50";
-const SECTION_ICON =
-  "flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-emerald-500/[0.12] text-emerald-300 ring-1 ring-inset ring-emerald-500/25";
-const SECTION_TITLE = "text-[11px] font-bold uppercase tracking-[0.09em] text-zinc-300";
-const VALUE_CHIP =
-  "rounded-full bg-emerald-500/10 px-2 py-0.5 font-mono text-[11px] tabular-nums text-emerald-300 ring-1 ring-inset ring-emerald-500/20";
-const SEGMENT_TRACK =
-  "inline-flex rounded-xl border border-white/[0.07] bg-black/30 p-0.5 shadow-[inset_0_1px_2px_rgb(0_0_0/0.35)]";
-const SEGMENT_PILL =
-  "absolute inset-0 -z-10 rounded-[9px] bg-emerald-500/20 shadow-[inset_0_0_0_1px_rgb(var(--siq-accent-rgb)/0.35),0_4px_14px_-6px_rgb(var(--siq-accent-rgb)/0.8)]";
+  "siq-press inline-flex items-center gap-1.5 rounded-[var(--siq-r-sm)] bg-white/[0.06] font-medium text-zinc-200 hover:bg-white/[0.1] hover:text-zinc-50 disabled:opacity-50";
+const SECTION_ICON = "flex size-5 shrink-0 items-center justify-center text-zinc-400";
+const SECTION_TITLE = "text-[13px] font-semibold text-zinc-100";
+const VALUE_CHIP = "rounded-[var(--siq-r-xs)] bg-white/[0.06] px-2 py-0.5 font-mono text-[11px] tabular-nums text-zinc-200";
+const SEGMENT_TRACK = "inline-flex rounded-[var(--siq-r-sm)] bg-black/30 p-0.5";
+const SEGMENT_PILL = "absolute inset-0 -z-10 rounded-[6px] bg-white/[0.12]";
 const SEGMENT_SPRING = { type: "spring", stiffness: 520, damping: 40 } as const;
 
 function togglePillClass(on: boolean) {
@@ -450,7 +383,7 @@ export function SettingsModal({
 
   async function handleLogOut() {
     const ok = await confirm({
-      title: "Log out of SIQ?",
+      title: "Log out of siqord?",
       message: "You'll leave any voice channel you're in and need to sign in again on this device.",
       confirmLabel: "Log Out",
       danger: true,
@@ -695,7 +628,7 @@ export function SettingsModal({
                   </button>
                 </div>
 
-                <div className="flex gap-1 overflow-x-auto [scrollbar-width:thin] md:block md:space-y-6 md:overflow-visible">
+                <div className="flex gap-1 overflow-x-auto md:block md:space-y-6 md:overflow-visible">
                 {navGroups.map((group) => (
                   <div key={group.title} className="shrink-0 space-y-1.5">
                     <p className="siq-section-label !hidden !px-2.5 md:!flex">
@@ -737,7 +670,7 @@ export function SettingsModal({
                 <button
                   type="button"
                   onClick={() => void handleLogOut()}
-                  className="siq-press flex w-full items-center gap-2.5 rounded-[10px] px-2.5 py-2 text-[13px] font-medium text-rose-400 hover:bg-rose-500/10 hover:text-rose-300"
+                  className="siq-press flex w-full items-center gap-2.5 rounded-[var(--siq-r-sm)] px-2.5 py-2 text-[13px] font-medium text-rose-400 hover:bg-rose-500/10 hover:text-rose-300"
                 >
                   <LogOut className="h-4 w-4" />
                   <span>Log Out</span>
@@ -806,7 +739,23 @@ export function SettingsModal({
                           {/* Profile Card Preview with Banner + Avatar Croppers */}
                           <div className={`${CARD} overflow-hidden`}>
                             <div
-                              className="group/banner relative h-32 w-full overflow-hidden"
+                              role="button"
+                              tabIndex={uploadBlockedReason ? -1 : 0}
+                              aria-label={bannerUrl ? "Change banner" : "Add banner"}
+                              aria-disabled={uploadBlockedReason !== null}
+                              title={uploadBlockedReason ?? (bannerUrl ? "Change banner" : "Add banner")}
+                              onClick={() => {
+                                if (!uploadBlockedReason) bannerInputRef.current?.click();
+                              }}
+                              onKeyDown={(e) => {
+                                if ((e.key === "Enter" || e.key === " ") && !uploadBlockedReason) {
+                                  e.preventDefault();
+                                  bannerInputRef.current?.click();
+                                }
+                              }}
+                              className={`group/banner relative h-32 w-full overflow-hidden ${
+                                uploadBlockedReason ? "" : "cursor-pointer"
+                              }`}
                               style={
                                 !bannerUrl
                                   ? {
@@ -840,50 +789,70 @@ export function SettingsModal({
                                 }}
                               />
 
-                              <div className="absolute right-2.5 top-2.5 flex items-center gap-1.5">
+                              {!uploadBlockedReason && (
+                                <span
+                                  aria-hidden="true"
+                                  className={`pointer-events-none absolute inset-0 grid place-items-center bg-black/35 transition-opacity duration-150 ${
+                                    uploadingMedia === "banner" ? "opacity-100" : "opacity-0 group-hover/banner:opacity-100"
+                                  }`}
+                                >
+                                  <span className="siq-glass-thin inline-flex h-8 items-center gap-2 rounded-[var(--siq-r-sm)] px-3 text-[12px] font-medium text-zinc-50">
+                                    <ImagePlus className="size-4" />
+                                    {uploadingMedia === "banner" ? "Saving…" : bannerUrl ? "Change banner" : "Add banner"}
+                                  </span>
+                                </span>
+                              )}
+                              {bannerUrl && (
                                 <button
                                   type="button"
-                                  disabled={uploadBlockedReason !== null}
-                                  onClick={() => bannerInputRef.current?.click()}
-                                  title={uploadBlockedReason ?? undefined}
-                                  aria-describedby={!blobReady ? "settings-upload-note" : undefined}
-                                  className="siq-press inline-flex items-center gap-1.5 rounded-xl border border-white/[0.15] bg-black/55 px-2.5 py-1.5 text-[11px] font-semibold text-zinc-100 backdrop-blur-md hover:border-emerald-500/50 hover:bg-black/75 hover:text-emerald-300 disabled:opacity-40"
+                                  disabled={uploadingMedia !== null || savingAccount}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    void handleRemoveMedia("banner");
+                                  }}
+                                  title="Remove banner"
+                                  aria-label="Remove banner"
+                                  className="siq-glass-thin absolute right-2.5 top-2.5 grid size-8 place-items-center rounded-[var(--siq-r-sm)] text-zinc-200 opacity-0 transition-opacity duration-150 hover:text-rose-300 focus-visible:opacity-100 group-hover/banner:opacity-100"
                                 >
-                                  <ImagePlus className="h-3.5 w-3.5" />
-                                  <span>
-                                    {uploadingMedia === "banner"
-                                      ? "Saving..."
-                                      : bannerUrl
-                                        ? "Change Banner"
-                                        : "Add Banner"}
-                                  </span>
+                                  <Trash2 className="size-4" />
                                 </button>
-                                {bannerUrl && (
-                                  <button
-                                    type="button"
-                                    disabled={uploadingMedia !== null || savingAccount}
-                                    onClick={() => void handleRemoveMedia("banner")}
-                                    title="Remove banner"
-                                    className="siq-press rounded-xl border border-white/[0.15] bg-black/55 p-1.5 text-zinc-300 backdrop-blur-md hover:border-rose-500/50 hover:text-rose-400"
-                                  >
-                                    <Trash2 className="h-3.5 w-3.5" />
-                                  </button>
-                                )}
-                              </div>
+                              )}
                             </div>
 
                             <div className="flex flex-wrap items-end justify-between gap-4 px-4 pb-4">
                               <div className="relative z-10 -mt-8 flex items-end gap-3.5">
-                                <div className="relative inline-flex rounded-full shadow-[0_12px_28px_-10px_rgb(0_0_0/0.8)] ring-4 ring-[#17181f]">
+                                <button
+                                  type="button"
+                                  disabled={uploadBlockedReason !== null}
+                                  onClick={() => avatarInputRef.current?.click()}
+                                  title={uploadBlockedReason ?? "Change photo"}
+                                  aria-label="Change photo"
+                                  aria-describedby={!blobReady ? "settings-upload-note" : undefined}
+                                  className="siq-keep-border group/avatar relative inline-flex rounded-full ring-4 ring-[#17171b] disabled:cursor-not-allowed"
+                                >
                                   <Avatar
                                     name={displayName || user.username}
                                     color={avatarColor}
                                     avatarUrl={avatarUrl}
                                     size="xl"
                                     online
-                                    ringClassName="ring-[#17181f]"
+                                    ringClassName="ring-[#17171b]"
                                   />
-                                </div>
+                                  {!uploadBlockedReason && (
+                                    <span
+                                      aria-hidden="true"
+                                      className={`absolute inset-0 grid place-items-center rounded-full bg-black/55 text-white transition-opacity duration-150 ${
+                                        uploadingMedia === "avatar" ? "opacity-100" : "opacity-0 group-hover/avatar:opacity-100"
+                                      }`}
+                                    >
+                                      {uploadingMedia === "avatar" ? (
+                                        <span className="text-[11px] font-medium">Saving…</span>
+                                      ) : (
+                                        <Pencil className="size-5" />
+                                      )}
+                                    </span>
+                                  )}
+                                </button>
                                 <div className="relative z-10 pb-1">
                                   <div className="flex items-center gap-2">
                                     <p
@@ -914,30 +883,16 @@ export function SettingsModal({
                                     e.target.value = "";
                                   }}
                                 />
-                                <button
-                                  type="button"
-                                  disabled={uploadBlockedReason !== null}
-                                  onClick={() => avatarInputRef.current?.click()}
-                                  title={uploadBlockedReason ?? undefined}
-                                  aria-describedby={!blobReady ? "settings-upload-note" : undefined}
-                                  className={`${GHOST_BUTTON} px-3 py-1.5 text-xs hover:!border-emerald-500/40 hover:!text-emerald-300 disabled:!opacity-40`}
-                                >
-                                  <Camera className="h-3.5 w-3.5" />
-                                  <span>
-                                    {uploadingMedia === "avatar"
-                                      ? "Saving..."
-                                      : "Change Photo"}
-                                  </span>
-                                </button>
                                 {avatarUrl && (
                                   <button
                                     type="button"
                                     disabled={uploadingMedia !== null || savingAccount}
                                     onClick={() => void handleRemoveMedia("avatar")}
                                     title="Remove photo"
-                                    className="siq-press rounded-xl border border-white/[0.09] bg-white/[0.03] p-1.5 text-zinc-400 hover:border-rose-500/40 hover:bg-rose-500/10 hover:text-rose-400"
+                                    className="siq-btn siq-btn-sm siq-btn-ghost hover:!text-rose-300"
                                   >
-                                    <Trash2 className="h-3.5 w-3.5" />
+                                    <Trash2 className="size-4" />
+                                    Remove photo
                                   </button>
                                 )}
                               </div>
@@ -1028,13 +983,13 @@ export function SettingsModal({
                             </label>
                             <textarea
                               id="settings-bio"
-                              rows={2}
+                              rows={4}
                               dir="auto"
                               maxLength={220}
                               value={bio}
                               onChange={(e) => setBio(e.target.value)}
                               placeholder="Tell your friends a bit about yourself..."
-                              className={`${FIELD} resize-none`}
+                              className={`${FIELD} min-h-[104px] resize-none !py-2.5`}
                             />
                           </div>
 
@@ -1349,79 +1304,54 @@ export function SettingsModal({
                             </span>
                           </div>
 
-                          <div className="grid grid-cols-1 gap-2">
-                            {NOISE_MODES.map((m, index) => {
+                          <div role="radiogroup" aria-label="Noise suppression engine" className="grid grid-cols-1 gap-2 md:grid-cols-2">
+                            {NOISE_ENGINES.map((m, index) => {
                               const selected = voice.noiseMode === m.id;
                               // Krisp is licensed through LiveKit Cloud only — say so instead of
                               // letting it look selectable and silently swapping in SIQ.
                               const unavailable = m.id === "krisp" && !voice.krispAvailable;
+                              const running = voice.activeNoiseEngine === m.id;
                               return (
                                 <motion.button
                                   key={m.id}
                                   type="button"
+                                  role="radio"
                                   {...staggerIn(index)}
                                   disabled={unavailable}
                                   aria-disabled={unavailable}
-                                  aria-pressed={selected}
-                                  title={
-                                    unavailable
-                                      ? "Krisp isn't available on this server. Use SIQ AI (Ultra) instead."
-                                      : undefined
-                                  }
+                                  aria-checked={selected}
+                                  title={unavailable ? "Krisp needs a LiveKit Cloud voice server." : m.tech}
                                   onClick={() => {
                                     if (!unavailable) void voice.setNoiseMode(m.id);
                                   }}
-                                  className={`${OPTION} flex items-start justify-between gap-3 p-3.5 ${
+                                  className={`relative flex flex-col items-start gap-1 rounded-[var(--siq-r-md)] p-3.5 text-left transition-colors ${
                                     unavailable
-                                      ? `${OPTION_OFF} cursor-not-allowed opacity-50`
+                                      ? "cursor-not-allowed bg-white/[0.025] opacity-55"
                                       : selected
-                                        ? OPTION_ON
-                                        : OPTION_OFF
+                                        ? "bg-white/[0.08] shadow-[inset_0_0_0_1.5px_rgb(var(--siq-accent-rgb)/0.8)]"
+                                        : "bg-white/[0.035] hover:bg-white/[0.06]"
                                   }`}
                                 >
-                                  <div className="min-w-0">
-                                    <div className="flex flex-wrap items-center gap-2">
-                                      <span className="text-xs font-bold text-zinc-100">
-                                        {m.title}
-                                      </span>
-                                      <span
-                                        title={unavailable ? undefined : m.spec}
-                                        className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ring-1 ring-inset ${
-                                          m.id === "siq"
-                                            ? "bg-emerald-500/20 text-emerald-300 ring-emerald-500/30"
-                                            : "bg-white/[0.06] text-zinc-400 ring-white/[0.06]"
-                                        }`}
-                                      >
-                                        {unavailable ? "Not on this server" : m.badge}
-                                      </span>
-                                    </div>
-                                    <p className="mt-1 text-[11px] leading-relaxed text-zinc-400">
-                                      {unavailable
-                                        ? "Krisp only works on servers whose voice service includes it, and this one doesn't. SIQ AI (Ultra) gives you the same kind of AI noise removal, running on your device."
-                                        : m.desc}
-                                    </p>
+                                  <div className="flex w-full items-center gap-2">
+                                    <span className="text-[13px] font-semibold text-zinc-100">{m.name}</span>
+                                    <span className={`siq-chip !h-5 !text-[10.5px] ${m.id === "siq" ? "siq-chip-accent" : ""}`}>
+                                      {unavailable ? "Not on this server" : m.badge}
+                                    </span>
+                                    {selected && (
+                                      <Check aria-hidden="true" className="ml-auto size-4 shrink-0 text-emerald-300" />
+                                    )}
                                   </div>
-                                  <span
-                                    className={`mt-0.5 flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-full border transition-[background-color,border-color,box-shadow] duration-200 ${
-                                      selected
-                                        ? "border-emerald-400 bg-emerald-400 text-zinc-950 shadow-[0_0_14px_-2px_rgb(var(--siq-accent-rgb)/0.9)]"
-                                        : "border-zinc-600"
-                                    }`}
-                                  >
-                                    <AnimatePresence initial={false}>
-                                      {selected && (
-                                        <motion.span
-                                          initial={{ opacity: 0, scale: 0.3 }}
-                                          animate={{ opacity: 1, scale: 1 }}
-                                          exit={{ opacity: 0, scale: 0.3 }}
-                                          transition={{ type: "spring", stiffness: 600, damping: 26 }}
-                                          className="flex"
-                                        >
-                                          <Check className="h-3 w-3" />
-                                        </motion.span>
-                                      )}
-                                    </AnimatePresence>
-                                  </span>
+                                  <p className="text-[12px] leading-relaxed text-zinc-400">
+                                    {unavailable
+                                      ? "Krisp is licensed through LiveKit Cloud. This server is self-hosted, so pick SIQ AI or DeepFilterNet 3 for the same kind of AI noise removal."
+                                      : m.desc}
+                                  </p>
+                                  <p className="mt-0.5 font-mono text-[10.5px] text-zinc-500">
+                                    {m.tech} · CPU {m.cpu} · ~{m.latencyMs} ms
+                                    {selected && !running && voice.activeNoiseEngine
+                                      ? ` · running ${NOISE_MODE_LABEL[voice.activeNoiseEngine]}`
+                                      : ""}
+                                  </p>
                                 </motion.button>
                               );
                             })}
@@ -1572,7 +1502,7 @@ export function SettingsModal({
                                     <button
                                       type="button"
                                       onClick={() => voice.updateSiqDsp({ autoGate: true })}
-                                      className={`relative isolate rounded-[9px] px-2.5 py-1 text-[11px] font-semibold transition-colors duration-200 ${
+                                      className={`relative isolate rounded-[var(--siq-r-sm)] px-2.5 py-1 text-[11px] font-semibold transition-colors duration-200 ${
                                         voice.voiceAudio.siqDsp.autoGate
                                           ? "text-emerald-300"
                                           : "text-zinc-400 hover:text-zinc-200"
@@ -1590,7 +1520,7 @@ export function SettingsModal({
                                     <button
                                       type="button"
                                       onClick={() => voice.updateSiqDsp({ autoGate: false })}
-                                      className={`relative isolate rounded-[9px] px-2.5 py-1 text-[11px] font-semibold transition-colors duration-200 ${
+                                      className={`relative isolate rounded-[var(--siq-r-sm)] px-2.5 py-1 text-[11px] font-semibold transition-colors duration-200 ${
                                         !voice.voiceAudio.siqDsp.autoGate
                                           ? "text-emerald-300"
                                           : "text-zinc-400 hover:text-zinc-200"
@@ -1667,7 +1597,7 @@ export function SettingsModal({
                                       key={opt.hz}
                                       type="button"
                                       onClick={() => voice.updateSiqDsp({ highPassHz: opt.hz })}
-                                      className={`relative isolate rounded-[9px] py-1.5 text-[11px] font-semibold tabular-nums transition-colors duration-200 ${
+                                      className={`relative isolate rounded-[var(--siq-r-sm)] py-1.5 text-[11px] font-semibold tabular-nums transition-colors duration-200 ${
                                         voice.voiceAudio.siqDsp.highPassHz === opt.hz
                                           ? "text-emerald-300"
                                           : "text-zinc-400 hover:text-zinc-200"
@@ -2090,7 +2020,7 @@ export function SettingsModal({
                             <button
                               type="button"
                               onClick={() => onUpdatePrefs({ toastStyle: "liquid" })}
-                              className={`relative isolate rounded-[9px] px-2.5 py-1 text-[11px] font-semibold transition-colors duration-200 ${
+                              className={`relative isolate rounded-[var(--siq-r-sm)] px-2.5 py-1 text-[11px] font-semibold transition-colors duration-200 ${
                                 appPrefs.toastStyle === "liquid"
                                   ? "text-emerald-300"
                                   : "text-zinc-400 hover:text-zinc-200"
@@ -2108,7 +2038,7 @@ export function SettingsModal({
                             <button
                               type="button"
                               onClick={() => onUpdatePrefs({ toastStyle: "classic" })}
-                              className={`relative isolate rounded-[9px] px-2.5 py-1 text-[11px] font-semibold transition-colors duration-200 ${
+                              className={`relative isolate rounded-[var(--siq-r-sm)] px-2.5 py-1 text-[11px] font-semibold transition-colors duration-200 ${
                                 appPrefs.toastStyle === "classic"
                                   ? "text-emerald-300"
                                   : "text-zinc-400 hover:text-zinc-200"
@@ -2197,10 +2127,15 @@ export function SettingsModal({
                               <div className="flex flex-wrap gap-2 border-t border-white/[0.06] pt-3">
                                 {(
                                   [
-                                    ["join", "Join Voice"],
+                                    ["join", "Join"],
+                                    ["leave", "Leave"],
                                     ["mute", "Mute"],
-                                    ["stream-start", "Go Live"],
+                                    ["unmute", "Unmute"],
+                                    ["deafen", "Deafen"],
+                                    ["stream-start", "Go live"],
+                                    ["stream-stop", "End live"],
                                     ["notification", "Message"],
+                                    ["message-sent", "Sent"],
                                   ] as const
                                 ).map(([key, label]) => (
                                   <button
@@ -2309,7 +2244,7 @@ export function SettingsModal({
                                   whileTap={{ scale: 0.97 }}
                                   aria-pressed={active}
                                   onClick={() => onUpdatePrefs({ theme: themeItem.id, customAccentHex: null })}
-                                  className={`group relative flex h-full w-full flex-col justify-between rounded-2xl border p-3 text-left transition-[border-color,background-color,box-shadow] duration-200 ${
+                                  className={`group relative flex h-full w-full flex-col justify-between rounded-[var(--siq-r-md)] p-3 text-left transition-colors duration-150 ${
                                     active
                                       ? OPTION_ON
                                       : OPTION_OFF
@@ -2338,7 +2273,7 @@ export function SettingsModal({
                                           animate={{ opacity: 1, scale: 1 }}
                                           exit={{ opacity: 0, scale: 0.3 }}
                                           transition={{ type: "spring", stiffness: 600, damping: 26 }}
-                                          className="flex h-4 w-4 items-center justify-center rounded-full bg-emerald-500 text-zinc-950 shadow-[0_0_12px_-2px_rgb(var(--siq-accent-rgb)/0.9)]"
+                                          className="flex size-4 items-center justify-center rounded-full bg-emerald-500 text-[var(--siq-accent-fg)]"
                                         >
                                           <Check className="h-2.5 w-2.5 stroke-[3]" />
                                         </motion.span>
@@ -2478,7 +2413,7 @@ export function SettingsModal({
                                   key={d}
                                   type="button"
                                   onClick={() => onUpdatePrefs({ messageDensity: d })}
-                                  className={`relative isolate rounded-[9px] px-3 py-2 text-xs font-semibold capitalize transition-colors duration-200 ${
+                                  className={`relative isolate rounded-[var(--siq-r-sm)] px-3 py-2 text-xs font-semibold capitalize transition-colors duration-200 ${
                                     appPrefs.messageDensity === d
                                       ? "text-emerald-300"
                                       : "text-zinc-400 hover:text-zinc-200"
@@ -2513,7 +2448,7 @@ export function SettingsModal({
                                   key={scale}
                                   type="button"
                                   onClick={() => onUpdatePrefs({ textScale: scale })}
-                                  className={`relative isolate rounded-[9px] px-2.5 py-2 text-xs font-semibold transition-colors duration-200 ${
+                                  className={`relative isolate rounded-[var(--siq-r-sm)] px-2.5 py-2 text-xs font-semibold transition-colors duration-200 ${
                                     appPrefs.textScale === scale
                                       ? "text-emerald-300"
                                       : "text-zinc-400 hover:text-zinc-200"

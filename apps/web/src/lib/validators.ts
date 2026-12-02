@@ -128,7 +128,7 @@ const attachmentUrlSchema = z
     } catch {
       return false;
     }
-  }, "Attachments must be uploaded through SIQ.");
+  }, "Attachments must be uploaded through siqord.");
 
 export const attachmentSchema = z.object({
   url: attachmentUrlSchema,

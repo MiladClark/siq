@@ -1,5 +1,19 @@
 export const GITHUB_REPO = "MiladClark/siq";
+/** asset name used by releases up to v0.7.x */
 export const PORTABLE_FILE_NAME = "SIQ-Windows-Portable.exe";
+
+/** what a downloaded build is called on disk: name + version, e.g. siqord-v0.8.0-windows-portable.exe */
+export function versionedFileName(version: string): string {
+  return `siqord-v${normalizeVersion(version)}-windows-portable.exe`;
+}
+
+/** release asset names to try for a version, newest naming first */
+export function releaseAssetCandidates(version: string, manifestFileName?: string | null): string[] {
+  const names = [manifestFileName, versionedFileName(version), PORTABLE_FILE_NAME].filter(
+    (n): n is string => typeof n === "string" && n.endsWith(".exe")
+  );
+  return [...new Set(names)];
+}
 export const LATEST_MANIFEST_FILE_NAME = "latest.json";
 
 export interface DesktopReleaseManifest {
@@ -128,7 +142,9 @@ export async function getLatestDesktopRelease(forceRefresh = false): Promise<Des
         }>;
       };
       const version = release.tag_name ? normalizeVersion(release.tag_name) : "";
-      const exeAsset = release.assets?.find((a) => a.name === PORTABLE_FILE_NAME);
+      const exeAsset =
+        release.assets?.find((a) => a.name === versionedFileName(release.tag_name ?? "")) ??
+        release.assets?.find((a) => a.name === PORTABLE_FILE_NAME);
       const rawDigest = exeAsset?.digest?.replace(/^sha256:/i, "").trim().toLowerCase() ?? "";
       const sha256 = SHA256_RE.test(rawDigest)
         ? rawDigest
@@ -139,7 +155,7 @@ export async function getLatestDesktopRelease(forceRefresh = false): Promise<Des
       if (isValidSemver(version) && exeAsset && sha256) {
         const manifest: DesktopReleaseManifest = {
           version,
-          fileName: PORTABLE_FILE_NAME,
+          fileName: exeAsset.name ?? PORTABLE_FILE_NAME,
           sha256,
           sizeBytes: typeof exeAsset.size === "number" ? exeAsset.size : null,
           required: false,

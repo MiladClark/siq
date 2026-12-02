@@ -8,10 +8,11 @@ const nextConfig: NextConfig = {
   async headers() {
     return [
       {
-        source: "/downloads/SIQ-Windows-Portable.exe",
+        // mirrored builds keep their versioned file name (siqord-v<version>-windows-portable.exe)
+        source: "/downloads/:file(.*\\.exe)",
         headers: [
           { key: "Content-Type", value: "application/octet-stream" },
-          { key: "Content-Disposition", value: 'attachment; filename="SIQ-Windows-Portable.exe"' },
+          { key: "Content-Disposition", value: "attachment" },
           { key: "X-Content-Type-Options", value: "nosniff" },
         ],
       },

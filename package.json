@@ -21,6 +21,7 @@
     "@types/react": "^19.1.6",
     "@types/react-dom": "^19.1.5",
     "eslint": "^9.39.5",
-    "eslint-config-next": "15.5.29"
+    "eslint-config-next": "15.5.29",
+    "shadcn": "^4.23.1"
   }
 }

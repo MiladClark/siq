@@ -8,29 +8,35 @@ import {
   FolderPlus,
   Gamepad2,
   Hash,
+  HeadphoneOff,
   Headphones,
   KeyRound,
   Lock,
   LogOut,
   Menu,
   MessageSquare,
+  Mic,
   MicOff,
   Monitor,
   PanelRight,
   Pencil,
   Phone,
+  PhoneOff,
   Play,
   Plus,
   RefreshCw,
+  ScreenShare,
   Search,
   Settings,
   Shield,
+  SquarePen,
   Trash2,
   User,
   UserPlus,
   Users,
   UserX,
   Video,
+  VideoOff,
   Volume2,
   VolumeX,
   X,
@@ -54,13 +60,7 @@ import { IncomingCallPopup } from "@siq/shared/components/dm/IncomingCallPopup";
 import { AnimatedIconButton } from "@siq/shared/components/ui/AnimatedIcon";
 import type { HeaderPanelKind } from "@siq/shared/components/ui/HeaderPanel";
 import {
-  MicIcon,
-  MicOffIcon,
   PhoneIcon,
-  PhoneOffIcon,
-  PlusIcon,
-  SearchIcon,
-  SettingsIcon,
   UserPlusIcon,
   UsersIcon,
 } from "@siq/shared/components/ui/animated-icons";
@@ -105,6 +105,7 @@ import {
   type SettingsTab,
 } from "@siq/shared/components/workspace/SettingsModal";
 import { StatusPickerPopover } from "@siq/shared/components/workspace/StatusPickerPopover";
+import { markAppReady } from "@siq/shared/components/ui/SplashScreen";
 import {
   canUserAccessChannel,
   computeEffectivePermissions,
@@ -120,8 +121,11 @@ import {
 } from "@siq/shared/lib/preferences";
 import {
   playSound,
+  preloadSounds,
   startIncomingRingtone,
+  startOutgoingRingtone,
   stopIncomingRingtone,
+  stopOutgoingRingtone,
 } from "@siq/shared/lib/sounds";
 import type {
   CategoryItem,
@@ -836,6 +840,78 @@ function WorkspaceInner({
     };
   }, [activeIncomingCall, user.presenceStatus]);
 
+  const [desktopRelease, setDesktopRelease] = useState<{
+    version: string;
+    fileName: string;
+    sizeBytes: number | null;
+    downloadPath: string;
+  } | null>(null);
+  useEffect(() => {
+    if (!desktopDownloadHref) return;
+    let cancelled = false;
+    apiFetch("/api/desktop/latest")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!cancelled && data && typeof data.version === "string") setDesktopRelease(data);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [desktopDownloadHref]);
+
+  // set right after handleJoinVoiceChannel is declared (further down)
+  const handleJoinVoiceChannelRef = useRef<((channel: ChannelItem) => void) | null>(null);
+  useEffect(() => {
+    function onMoved(event: Event) {
+      const detail = (event as CustomEvent<{
+        channelId: string;
+        serverId: string | null;
+        channelName: string;
+        byDisplayName: string;
+      }>).detail;
+      if (!detail?.channelId) return;
+      const server = servers.find((s) => s.id === detail.serverId) ??
+        servers.find((s) => s.channels.some((c) => c.id === detail.channelId));
+      const target = server?.channels.find((c) => c.id === detail.channelId);
+      if (!server || !target || target.type !== "voice") return;
+      selectChannel(target.id, server.id);
+      handleJoinVoiceChannelRef.current?.(target);
+      pushSystemNotification({
+        kind: "info",
+        title: `Moved to ${target.name}`,
+        message: detail.byDisplayName ? `${detail.byDisplayName} moved you.` : "A moderator moved you.",
+      });
+    }
+    window.addEventListener("siq:voice-move", onMoved);
+    return () => window.removeEventListener("siq:voice-move", onMoved);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [servers]);
+
+  useEffect(() => {
+    preloadSounds();
+    // the workspace has its data and has rendered: the start-up screen can lift
+    markAppReady();
+  }, []);
+
+  // Outgoing direct call: ring back while you wait alone, for up to 45 s
+  const dmCallWaiting =
+    voice.connectionState === ConnectionState.Connected &&
+    Boolean(voice.activeChannel?.slug.startsWith("dm-")) &&
+    voice.participants.filter((p) => !p.isLocal).length === 0;
+  useEffect(() => {
+    if (!dmCallWaiting) {
+      stopOutgoingRingtone();
+      return;
+    }
+    startOutgoingRingtone();
+    const timeout = setTimeout(stopOutgoingRingtone, 45_000);
+    return () => {
+      clearTimeout(timeout);
+      stopOutgoingRingtone();
+    };
+  }, [dmCallWaiting]);
+
   const scheduleHideStreamPreview = useCallback(() => {
     if (streamPreviewTimerRef.current) clearTimeout(streamPreviewTimerRef.current);
     streamPreviewTimerRef.current = setTimeout(() => {
@@ -993,6 +1069,8 @@ function WorkspaceInner({
   async function ensureDmConversation(
     targetUserId: string
   ): Promise<DmConversationItem | null> {
+    // You can't message yourself
+    if (targetUserId === user.id) return null;
     const existing = dmConversations.find((c) => c.peer.id === targetUserId);
     if (existing) return existing;
 
@@ -1029,7 +1107,26 @@ function WorkspaceInner({
     }
   }
 
+  async function handleDeleteDm(conv: DmConversationItem) {
+    const ok = await confirm({
+      title: `Delete your conversation with ${conv.peer.displayName}?`,
+      message: "It disappears from your list and its history is hidden for you. They keep their copy, and a new message starts it again.",
+      confirmLabel: "Delete",
+      danger: true,
+    });
+    if (!ok) return;
+    try {
+      const res = await apiFetch(`/api/dms/${conv.id}`, { method: "DELETE" });
+      if (!res.ok) throw new Error();
+      setDmConversations((prev) => prev.filter((c) => c.id !== conv.id));
+      if (activeDmId === conv.id) selectHomeFriends();
+    } catch {
+      pushSystemNotification({ kind: "error", title: "Couldn't delete the conversation", message: "Check your connection and try again." });
+    }
+  }
+
   async function handleStartDm(targetUserId: string) {
+    if (targetUserId === user.id) return;
     const conv = await ensureDmConversation(targetUserId);
     if (conv) {
       selectDmConversation(conv.id);
@@ -1119,6 +1216,7 @@ function WorkspaceInner({
     },
     [user, voice, voiceOccupancy]
   );
+  handleJoinVoiceChannelRef.current = handleJoinVoiceChannel;
 
   async function handleStartDmCall(targetUserId: string, withVideo: boolean) {
     const conv = await ensureDmConversation(targetUserId);
@@ -2212,7 +2310,7 @@ function WorkspaceInner({
               />
             )}
             <span className="siq-nav-icon relative">
-              <Hash className="h-[15px] w-[15px]" strokeWidth={2.3} />
+              <Hash className="size-4" />
               {channel.isPrivate && (
                 <Lock className="absolute -right-1 -top-1 h-2.5 w-2.5 text-amber-400" />
               )}
@@ -2221,7 +2319,7 @@ function WorkspaceInner({
               {channel.name}
             </span>
             {hasUnread && !selected && (
-              <span className="ml-auto h-2 w-2 shrink-0 rounded-full bg-rose-500 shadow-[0_0_10px_rgba(244,63,94,0.8)]" />
+              <span className="ml-auto size-1.5 shrink-0 rounded-full bg-zinc-100" />
             )}
           </button>
 
@@ -2231,17 +2329,17 @@ function WorkspaceInner({
                 type="button"
                 onClick={() => openEditChannel(channel)}
                 title="Edit channel"
-                className="rounded p-1 text-zinc-500 hover:bg-white/[0.06] hover:text-zinc-200"
+                className="siq-icon-btn !size-6 !rounded-[var(--siq-r-xs)] !text-zinc-500 hover:!text-zinc-200"
               >
-                <Pencil className="h-3 w-3" />
+                <Pencil className="size-3.5" />
               </button>
               <button
                 type="button"
                 onClick={() => void handleDeleteChannel(channel)}
                 title="Delete channel"
-                className="rounded p-1 text-zinc-500 hover:bg-rose-500/15 hover:text-rose-400"
+                className="siq-icon-btn !size-6 !rounded-[var(--siq-r-xs)] !text-zinc-500 hover:!bg-rose-500/15 hover:!text-rose-400"
               >
-                <Trash2 className="h-3 w-3" />
+                <Trash2 className="size-3.5" />
               </button>
             </div>
           )}
@@ -2324,7 +2422,7 @@ function WorkspaceInner({
               />
             )}
             <span className={`siq-nav-icon relative ${isLiveHere ? "!text-emerald-300" : ""}`}>
-              <Volume2 className="h-[15px] w-[15px]" strokeWidth={2.2} />
+              <Volume2 className="size-4" />
               {channel.isPrivate && (
                 <Lock className="absolute -right-1 -top-1 h-2.5 w-2.5 text-amber-400" />
               )}
@@ -2353,24 +2451,24 @@ function WorkspaceInner({
                 type="button"
                 onClick={() => openEditChannel(channel)}
                 title="Edit channel"
-                className="rounded p-1 text-zinc-500 hover:bg-white/[0.06] hover:text-zinc-200"
+                className="siq-icon-btn !size-6 !rounded-[var(--siq-r-xs)] !text-zinc-500 hover:!text-zinc-200"
               >
-                <Pencil className="h-3 w-3" />
+                <Pencil className="size-3.5" />
               </button>
               <button
                 type="button"
                 onClick={() => void handleDeleteChannel(channel)}
                 title="Delete channel"
-                className="rounded p-1 text-zinc-500 hover:bg-rose-500/15 hover:text-rose-400"
+                className="siq-icon-btn !size-6 !rounded-[var(--siq-r-xs)] !text-zinc-500 hover:!bg-rose-500/15 hover:!text-rose-400"
               >
-                <Trash2 className="h-3 w-3" />
+                <Trash2 className="size-3.5" />
               </button>
             </div>
           )}
         </div>
 
         {occupants.length > 0 && (
-          <ul className="relative ml-[22px] space-y-0.5 border-l border-white/[0.07] pb-1 pl-2.5 pr-1 pt-0.5">
+          <ul className="relative ml-[26px] space-y-0.5 pb-1 pr-1 pt-0.5">
             {occupants.map((occ) => (
               <motion.li
                 key={occ.identity}
@@ -2475,7 +2573,7 @@ function WorkspaceInner({
                         void handleWatchUserStream(occ.identity, channel.id);
                       }}
                       title="Watch stream"
-                      className="inline-flex items-center gap-1 rounded-md bg-gradient-to-r from-rose-500 to-rose-600 px-1.5 py-0.5 text-[9px] font-extrabold tracking-wider text-white shadow-[0_0_12px_rgba(244,63,94,0.55)] outline-none focus-visible:ring-2 focus-visible:ring-white/70"
+                      className="siq-chip siq-chip-live !h-[18px] !px-1.5 !text-[9px] outline-none focus-visible:ring-2 focus-visible:ring-white/70"
                     >
                       <span className="h-1 w-1 animate-pulse rounded-full bg-white" />
                       LIVE
@@ -2567,16 +2665,25 @@ function WorkspaceInner({
   }, [voicePanelAvailable]);
 
   function renderDesktopDownload() {
-    return desktopDownloadHref && (
+    if (!desktopDownloadHref) return null;
+    const version = desktopRelease?.version;
+    const sizeMb = desktopRelease?.sizeBytes ? Math.round(desktopRelease.sizeBytes / 1_048_576) : null;
+    const label = version
+      ? `Download siqord v${version} for Windows${sizeMb ? ` (${sizeMb} MB)` : ""}`
+      : "Download siqord for Windows";
+    return (
       <a
-        href={desktopDownloadHref}
-        download
-        aria-label="Download SIQ for Windows"
-        title="Download SIQ for Windows"
-        className="flex h-8 min-w-8 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-emerald-500/25 bg-emerald-500/10 text-xs font-medium text-emerald-300 transition-colors hover:border-emerald-500/50 hover:bg-emerald-500/20 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-400 xl:pr-2.5 xl:pl-2"
+        href={desktopRelease?.downloadPath ?? desktopDownloadHref}
+        download={desktopRelease?.fileName ?? true}
+        aria-label={label}
+        title={label}
+        className="siq-btn siq-btn-sm siq-btn-ghost !px-2 xl:!px-2.5"
       >
-        <Download aria-hidden="true" className="size-3.5 shrink-0" />
-        <span className="hidden whitespace-nowrap xl:inline">Download app</span>
+        <Download aria-hidden="true" className="size-4 shrink-0" />
+        <span className="hidden whitespace-nowrap xl:inline">Get the app</span>
+        {version && (
+          <span className="siq-chip !h-5 !px-1.5 font-mono !text-[10.5px] tabular-nums">v{version}</span>
+        )}
       </a>
     );
   }
@@ -2584,22 +2691,20 @@ function WorkspaceInner({
   function renderHeaderSmartSearch() {
     return (
       <div className="siq-header-slot">
-        <AnimatedIconButton
-          icon={SearchIcon}
-          iconSize={14}
-          iconClassName="text-zinc-500 transition-colors group-hover:text-emerald-400"
+        <button
+          type="button"
           onClick={() => toggleHeaderPanel("search")}
-          title="Smart search (Ctrl + K)"
-          aria-label="Open smart search"
+          title="Search"
+          aria-label="Search"
           aria-expanded={headerPanel === "search"}
           aria-controls={headerPanel === "search" ? "workspace-header-search" : undefined}
           aria-haspopup="dialog"
           aria-keyshortcuts="Control+K Meta+K"
           data-header-trigger="search"
-          className="siq-header-trigger group flex h-8 w-8 items-center justify-center gap-2 rounded-lg border border-white/[0.09] bg-white/[0.05] text-xs text-zinc-400 transition-colors hover:border-white/[0.18] hover:text-zinc-200 md:w-[108px] md:justify-between md:px-2.5"
+          className="siq-header-trigger siq-icon-btn"
         >
-          <kbd className="hidden shrink-0 font-mono text-[10px] md:inline">Ctrl + K</kbd>
-        </AnimatedIconButton>
+          <Search aria-hidden="true" className="size-4" />
+        </button>
         {searchPanel}
       </div>
     );
@@ -2611,15 +2716,13 @@ function WorkspaceInner({
         type="button"
         onClick={() => void handleSyncWorkspace()}
         disabled={isSyncingWorkspace}
-        title="Sync workspace"
-        aria-label="Sync workspace"
-        className="group flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-white/[0.09] bg-white/[0.05] text-zinc-400 transition-colors hover:border-white/[0.18] hover:text-zinc-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-400 disabled:cursor-progress"
+        title="Refresh"
+        aria-label="Refresh workspace"
+        className="siq-icon-btn disabled:cursor-progress"
       >
         <RefreshCw
           aria-hidden="true"
-          className={`size-3.5 transition-colors group-hover:text-emerald-400 ${
-            isSyncingWorkspace ? "animate-spin text-emerald-400" : ""
-          }`}
+          className={`size-4 ${isSyncingWorkspace ? "animate-spin" : ""}`}
         />
       </button>
     );
@@ -2990,27 +3093,28 @@ function WorkspaceInner({
         <aside className="siq-workspace-sidebar flex w-[252px] min-w-0 flex-col md:shrink-0">
           {viewMode === "home" ? (
             <>
-              {/* Home Top Search Pill */}
-              <div className="flex h-14 shrink-0 items-center gap-2 border-b border-white/[0.07] px-3">
-                <button
-                  type="button"
-                  onClick={() => openSmartSearch("people")}
-                  className="siq-press group flex flex-1 items-center justify-between gap-2 rounded-xl border border-white/[0.08] bg-gradient-to-b from-white/[0.05] to-white/[0.015] px-3 py-2 text-left text-xs text-zinc-400 shadow-[inset_0_1px_0_rgba(255,255,255,0.05)] hover:border-emerald-500/35 hover:text-zinc-100"
-                >
-                  <span className="flex min-w-0 items-center gap-2">
-                    <Search className="h-3.5 w-3.5 shrink-0 text-emerald-400 transition-transform duration-300" />
-                    <span className="truncate">Find or start a conversation</span>
-                  </span>
-                  <kbd className="hidden rounded-md border border-white/[0.08] bg-black/30 px-1.5 py-0.5 font-mono text-[9px] text-zinc-500 md:inline">Ctrl + K</kbd>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setMobileMenuOpen(false)}
-                  aria-label="Close sidebar"
-                  className="rounded-lg p-1.5 text-zinc-400 hover:bg-white/[0.06] md:hidden"
-                >
-                  <X className="h-4 w-4" />
-                </button>
+              {/* Home header: title + new message */}
+              <div className="flex h-12 shrink-0 items-center justify-between gap-2 pl-4 pr-2">
+                <span className="text-[13px] font-semibold tracking-tight text-zinc-100">Home</span>
+                <div className="flex items-center gap-0.5">
+                  <button
+                    type="button"
+                    onClick={() => openSmartSearch("people")}
+                    title="New message"
+                    aria-label="New message"
+                    className="siq-icon-btn siq-icon-btn-sm"
+                  >
+                    <SquarePen aria-hidden="true" className="size-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setMobileMenuOpen(false)}
+                    aria-label="Close sidebar"
+                    className="siq-icon-btn siq-icon-btn-sm md:hidden"
+                  >
+                    <X className="size-4" />
+                  </button>
+                </div>
               </div>
 
               {/* Friends Nav + Direct Messages List */}
@@ -3042,34 +3146,26 @@ function WorkspaceInner({
                 </AnimatedIconButton>
 
                 <div>
-                  <div className="mb-1.5 flex items-center justify-between pr-1">
+                  <div className="mb-1 flex items-center justify-between">
                     <span className="siq-section-label">
-                      Direct Messages
+                      Direct messages
                     </span>
-                    <AnimatedIconButton
-                      icon={PlusIcon}
-                      iconSize={14}
-                      onClick={() => openSmartSearch("people")}
-                      title="Start a Direct Message"
-                      className="inline-flex items-center justify-center rounded p-0.5 text-zinc-500 transition-colors hover:bg-white/[0.06] hover:text-zinc-200"
-                    />
                   </div>
 
                   {dmConversations.length === 0 ? (
-                    <button
-                      type="button"
-                      onClick={() => openSmartSearch("people")}
-                      className="group flex w-full flex-col items-center gap-2 rounded-xl border border-dashed border-white/[0.09] px-3 py-6 text-center transition-colors hover:border-emerald-500/40 hover:bg-emerald-500/[0.04]"
-                    >
-                      <span className="grid h-9 w-9 place-items-center rounded-xl bg-white/[0.05] text-zinc-400 transition-all duration-300 group-hover:bg-emerald-500/15 group-hover:text-emerald-300">
-                        <Plus className="h-4 w-4" />
-                      </span>
-                      <span className="text-[11px] leading-relaxed text-zinc-500 group-hover:text-zinc-300">
+                    <div className="px-2 pt-1 pb-2">
+                      <p className="text-[12px] leading-relaxed text-zinc-500">
                         No conversations yet.
-                        <br />
-                        Start one with a friend.
-                      </span>
-                    </button>
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => openSmartSearch("people")}
+                        className="siq-btn siq-btn-sm mt-2.5"
+                      >
+                        <SquarePen aria-hidden="true" className="size-3.5" />
+                        New message
+                      </button>
+                    </div>
                   ) : (
                     <ul className="space-y-0.5">
                       {dmConversations.map((conv) => {
@@ -3105,7 +3201,7 @@ function WorkspaceInner({
                                     type: "item",
                                     id: "dm-call",
                                     label: "Start Voice Call",
-                                    icon: <Phone className="h-3.5 w-3.5" />,
+                                    icon: <Phone className="size-4" />,
                                     onSelect: () =>
                                       void handleStartDmCall(livePeer.id, false),
                                   },
@@ -3113,7 +3209,7 @@ function WorkspaceInner({
                                     type: "item",
                                     id: "dm-video",
                                     label: "Start Video Call",
-                                    icon: <Video className="h-3.5 w-3.5" />,
+                                    icon: <Video className="size-4" />,
                                     onSelect: () =>
                                       void handleStartDmCall(livePeer.id, true),
                                   },
@@ -3121,7 +3217,7 @@ function WorkspaceInner({
                                     type: "item",
                                     id: "dm-prof",
                                     label: "View Profile",
-                                    icon: <User className="h-3.5 w-3.5" />,
+                                    icon: <User className="size-4" />,
                                     onSelect: () =>
                                       openUserCard(e, {
                                         id: livePeer.id,
@@ -3132,6 +3228,15 @@ function WorkspaceInner({
                                         role: livePeer.role,
                                         online: isOnline,
                                       }),
+                                  },
+                                  { type: "divider", id: "dm-div" },
+                                  {
+                                    type: "item",
+                                    id: "dm-delete",
+                                    label: "Delete conversation",
+                                    icon: <Trash2 className="size-4" />,
+                                    danger: true,
+                                    onSelect: () => void handleDeleteDm(conv),
                                   },
                                 ])
                               }
@@ -3201,7 +3306,7 @@ function WorkspaceInner({
                                 </p>
                               </div>
                               {hasUnread && !isSelected && (
-                                <span className="h-2 w-2 shrink-0 rounded-full bg-rose-500 shadow-[0_0_10px_rgba(244,63,94,0.8)]" />
+                                <span className="size-1.5 shrink-0 rounded-full bg-zinc-100" />
                               )}
                             </button>
                           </li>
@@ -3334,7 +3439,7 @@ function WorkspaceInner({
                       exit={{ opacity: 0, y: -6, scale: 0.98 }}
                       transition={{ type: "spring", stiffness: 520, damping: 34 }}
                       style={{ transformOrigin: "top center" }}
-                      className="siq-glass-liquid absolute inset-x-2 top-[52px] z-50 rounded-2xl p-1.5"
+                      className="siq-float absolute inset-x-2 top-[52px] z-50 rounded-[var(--siq-r-lg)] p-1.5"
                     >
                       {canCreateInvites && (
                         <button
@@ -3343,7 +3448,7 @@ function WorkspaceInner({
                             setServerDropdownOpen(false);
                             openServerInvites(activeServer);
                           }}
-                          className="flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-xs font-medium text-emerald-300 transition-colors hover:bg-emerald-500/15"
+                          className="siq-menu-item justify-between"
                         >
                           <span>Invite people</span>
                           <UserPlus className="h-3.5 w-3.5" />
@@ -3357,7 +3462,7 @@ function WorkspaceInner({
                           setServerSettingsTab("overview");
                           setServerSettingsOpen(true);
                         }}
-                        className="flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-xs font-medium text-zinc-200 transition-colors hover:bg-white/[0.06]"
+                        className="siq-menu-item justify-between"
                       >
                         {/* Members without management rights only get a read-only view */}
                         <span>
@@ -3365,7 +3470,7 @@ function WorkspaceInner({
                             ? "Server settings"
                             : "Server info"}
                         </span>
-                        <Settings className="h-3.5 w-3.5 text-zinc-400" />
+                        <Settings className="size-4 text-zinc-400" />
                       </button>
 
                       {(myServerPermissions.administrator || myServerPermissions.manageRoles) && (
@@ -3376,26 +3481,26 @@ function WorkspaceInner({
                             setServerSettingsTab("roles");
                             setServerSettingsOpen(true);
                           }}
-                          className="flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-xs font-medium text-zinc-200 transition-colors hover:bg-white/[0.06]"
+                          className="siq-menu-item justify-between"
                         >
                           <span>Roles &amp; permissions</span>
-                          <Shield className="h-3.5 w-3.5 text-zinc-400" />
+                          <Shield className="size-4 text-zinc-400" />
                         </button>
                       )}
 
                       {canManageChannels && (
                         <>
-                          <div className="my-1 h-px bg-white/[0.07]" />
+                          <div className="siq-menu-sep" />
                           <button
                             type="button"
                             onClick={() => {
                               setServerDropdownOpen(false);
                               openCreateChannel("text", null);
                             }}
-                            className="flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-xs font-medium text-zinc-200 transition-colors hover:bg-white/[0.06]"
+                            className="siq-menu-item justify-between"
                           >
                             <span>Create Channel</span>
-                            <Plus className="h-3.5 w-3.5 text-zinc-400" />
+                            <Plus className="size-4 text-zinc-400" />
                           </button>
                           <button
                             type="button"
@@ -3404,24 +3509,24 @@ function WorkspaceInner({
                               setEditingCategory(null);
                               setCategoryModalOpen(true);
                             }}
-                            className="flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-xs font-medium text-zinc-200 transition-colors hover:bg-white/[0.06]"
+                            className="siq-menu-item justify-between"
                           >
                             <span>Create Category</span>
-                            <FolderPlus className="h-3.5 w-3.5 text-zinc-400" />
+                            <FolderPlus className="size-4 text-zinc-400" />
                           </button>
                         </>
                       )}
 
                       {activeServer.ownerId !== user.id && (
                         <>
-                          <div className="my-1 h-px bg-white/[0.07]" />
+                          <div className="siq-menu-sep" />
                           <button
                             type="button"
                             onClick={() => {
                               setServerDropdownOpen(false);
                               void handleLeaveServer(activeServer);
                             }}
-                            className="flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-xs font-medium text-rose-400 transition-colors hover:bg-rose-500/15 hover:text-rose-300"
+                            data-danger="true" className="siq-menu-item justify-between"
                           >
                             <span>Leave Server</span>
                             <LogOut className="h-3.5 w-3.5" />
@@ -3522,106 +3627,112 @@ function WorkspaceInner({
           <AnimatePresence>
             {isVoiceConnected && voice.activeChannel && (
               <motion.div
-                initial={{ opacity: 0, y: 12 }}
+                initial={{ opacity: 0, y: 8 }}
                 animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: 12 }}
+                exit={{ opacity: 0, y: 8 }}
                 transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-                className="relative mx-2.5 mb-2 overflow-hidden rounded-2xl border border-emerald-500/25 bg-gradient-to-b from-emerald-500/[0.12] via-emerald-500/[0.04] to-black/20 px-3 py-2.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.06),0_14px_30px_-18px_rgb(var(--siq-accent-rgb)/0.7)]"
+                className="relative mx-2 mb-1.5 rounded-[var(--siq-r-md)] bg-[var(--siq-fill-1)] p-1.5"
               >
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex min-w-0 flex-1 items-center gap-2.5">
-                    <ConnectionStatusButton
-                      stats={voice.networkStats}
-                      open={headerPanel === "voice"}
-                      onToggle={() => toggleHeaderPanel("voice")}
-                    />
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (voice.activeChannel!.slug.startsWith("dm-")) {
-                          selectDmConversation(voice.activeChannel!.id);
-                        } else {
-                          selectChannel(voice.activeChannel!.id);
-                        }
-                      }}
-                      className="min-w-0 flex-1 text-left"
-                    >
-                      <div className="flex items-center gap-1.5">
-                        <p className="flex items-center gap-1.5 text-[11px] font-bold tracking-tight text-emerald-300">
-                          {voice.connectionState !== ConnectionState.Connecting && (
-                            <span className="siq-live-dot" />
-                          )}
-                          {voice.connectionState === ConnectionState.Connecting
-                            ? "Connecting..."
-                            : "Voice Live"}
-                        </p>
-                        {voice.networkStats.lastPingMs !== null && (
-                          <span className="inline-flex items-center gap-0.5 font-mono text-[10px] text-zinc-400">
-                            <SlidingNumber value={voice.networkStats.lastPingMs} />
-                            <span>ms</span>
-                          </span>
-                        )}
-                      </div>
-                      <p dir="auto" className="truncate text-xs font-medium text-zinc-200">
-                        {voice.activeChannel.name}
-                      </p>
-                    </button>
-                  </div>
-
-                  <BarVisualizer
-                    state={
-                      voice.connectionState === ConnectionState.Connecting
-                        ? "connecting"
-                        : voice.participants.some((p) => p.isSpeaking)
-                          ? "speaking"
-                          : voice.isMuted
-                            ? "muted"
-                            : "listening"
-                    }
-                    barCount={4}
-                    size="xs"
+                <div className="flex items-center gap-2 py-0.5 pl-0.5">
+                  <ConnectionStatusButton
+                    stats={voice.networkStats}
+                    open={headerPanel === "voice"}
+                    onToggle={() => toggleHeaderPanel("voice")}
                   />
 
-                  <AnimatedIconButton
-                    icon={PhoneOffIcon}
-                    iconSize={14}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (voice.activeChannel!.slug.startsWith("dm-")) {
+                        selectDmConversation(voice.activeChannel!.id);
+                      } else {
+                        selectChannel(voice.activeChannel!.id);
+                      }
+                    }}
+                    title="Go to voice channel"
+                    className="min-w-0 flex-1 text-left"
+                  >
+                    <p
+                      className={`text-[12px] font-semibold leading-tight ${
+                        voice.connectionState === ConnectionState.Connecting
+                          ? "text-amber-300"
+                          : "text-green-400"
+                      }`}
+                    >
+                      {voice.connectionState === ConnectionState.Connecting
+                        ? "Connecting…"
+                        : "Voice connected"}
+                    </p>
+                    <p className="mt-0.5 flex min-w-0 items-center gap-1 text-[11.5px] leading-tight text-zinc-400">
+                      <span dir="auto" className="truncate">
+                        {voice.activeChannel.name}
+                      </span>
+                      {voice.networkStats.lastPingMs !== null && (
+                        <span className="inline-flex shrink-0 items-center font-mono text-[10.5px] text-zinc-500">
+                          ·&nbsp;
+                          <SlidingNumber value={voice.networkStats.lastPingMs} />
+                          &nbsp;ms
+                        </span>
+                      )}
+                    </p>
+                  </button>
+
+                  <button
+                    type="button"
                     onClick={handleLeaveVoiceChannel}
                     title="Disconnect"
-                    className="inline-flex items-center justify-center rounded-lg p-1.5 text-rose-400 transition-colors hover:bg-rose-500/15"
-                  />
+                    aria-label="Disconnect from voice"
+                    className="siq-icon-btn siq-icon-btn-sm !text-rose-400 hover:!bg-rose-500/15"
+                  >
+                    <PhoneOff aria-hidden="true" className="size-4" />
+                  </button>
                 </div>
 
-                <div className="mt-2 grid grid-cols-3 gap-1.5">
-                  <AnimatedIconButton
-                    icon={voice.isMuted ? MicOffIcon : MicIcon}
-                    iconSize={17}
+                <div className="mt-1.5 grid grid-cols-4 gap-1">
+                  <button
+                    type="button"
                     onClick={() => void voice.toggleMute()}
                     title={voice.isMuted ? "Unmute" : "Mute"}
+                    aria-label={voice.isMuted ? "Unmute microphone" : "Mute microphone"}
                     aria-pressed={voice.isMuted}
+                    data-danger="true"
                     className="siq-voice-dock-button"
-                  />
+                  >
+                    {voice.isMuted ? <MicOff className="size-4" /> : <Mic className="size-4" />}
+                  </button>
                   <button
                     type="button"
                     onClick={() => void voice.toggleDeafen()}
                     title={voice.isDeafened ? "Undeafen" : "Deafen"}
+                    aria-label={voice.isDeafened ? "Undeafen" : "Deafen"}
                     aria-pressed={voice.isDeafened}
+                    data-danger="true"
                     className="siq-voice-dock-button"
                   >
-                    {voice.isDeafened ? (
-                      <VolumeX className="size-[17px]" />
-                    ) : (
-                      <Volume2 className="size-[17px]" />
-                    )}
+                    {voice.isDeafened ? <HeadphoneOff className="size-4" /> : <Headphones className="size-4" />}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void voice.toggleCamera()}
+                    title={voice.isCameraOn ? "Turn camera off" : "Turn camera on"}
+                    aria-label={voice.isCameraOn ? "Turn camera off" : "Turn camera on"}
+                    aria-pressed={voice.isCameraOn}
+                    className="siq-voice-dock-button"
+                  >
+                    {voice.isCameraOn ? <Video className="size-4" /> : <VideoOff className="size-4" />}
                   </button>
                   <button
                     type="button"
                     onClick={() => setScreenShareModalOpen(true)}
-                    title={voice.isScreenSharing ? "Stream options & stop" : "Share screen"}
+                    title={voice.isScreenSharing ? "Stream settings" : "Share screen"}
+                    aria-label={voice.isScreenSharing ? "Stream settings" : "Share screen"}
                     aria-pressed={voice.isScreenSharing}
-                    className="siq-voice-dock-button"
+                    className="siq-voice-dock-button relative"
                   >
-                    <Monitor className="size-[17px]" />
+                    <ScreenShare className="size-4" />
+                    {voice.isScreenSharing && (
+                      <span aria-hidden="true" className="absolute right-1.5 top-1.5 size-1.5 rounded-full bg-red-500" />
+                    )}
                   </button>
                 </div>
               </motion.div>
@@ -3629,14 +3740,14 @@ function WorkspaceInner({
           </AnimatePresence>
 
           {/* Persistent Bottom Profile Dock */}
-          <div className="siq-profile-dock border-t p-2.5">
+          <div className="siq-profile-dock px-2 pb-2">
             <div className="siq-profile-card flex items-center justify-between gap-1 p-1">
               <button
                 type="button"
                 data-popover-trigger="status-picker"
                 onClick={() => setStatusPickerOpen((v) => !v)}
                 title="Set status & custom activity"
-                className="siq-press flex min-w-0 flex-1 items-center gap-2.5 rounded-[10px] px-2 py-1.5 text-left hover:bg-white/[0.05]"
+                className="siq-press flex min-w-0 flex-1 items-center gap-2.5 rounded-[var(--siq-r-sm)] px-1.5 py-1 text-left hover:bg-white/[0.05]"
               >
                 <Avatar
                   name={user.displayName}
@@ -3665,13 +3776,15 @@ function WorkspaceInner({
                 </div>
               </button>
 
-              <AnimatedIconButton
-                icon={SettingsIcon}
-                iconSize={16}
+              <button
+                type="button"
                 onClick={() => openSettings("account")}
-                title="User & App Settings"
-                className="siq-press inline-flex h-9 w-9 items-center justify-center rounded-[10px] text-zinc-400 hover:bg-white/[0.07] hover:text-zinc-100"
-              />
+                title="Settings"
+                aria-label="Settings"
+                className="siq-icon-btn"
+              >
+                <Settings aria-hidden="true" className="size-4" />
+              </button>
             </div>
           </div>
         </aside>
@@ -3691,7 +3804,7 @@ function WorkspaceInner({
         >
           {/* TOP BAR — Dynamic based on Home/Friends, Home/DM, or Server Channel */}
           {viewMode === "home" && homeView === "friends" ? (
-            <header className="flex h-14 shrink-0 items-center justify-between gap-1.5 border-b border-white/[0.07] px-2.5 md:gap-2 md:pl-6 md:pr-3">
+            <header className="flex h-12 shrink-0 items-center justify-between gap-2 px-2.5 md:pl-5 md:pr-2.5">
               <div className="flex min-w-0 items-center gap-2 overflow-x-auto [scrollbar-width:none]">
                 <button
                   type="button"
@@ -3708,10 +3821,10 @@ function WorkspaceInner({
                 </button>
 
                 <div ref={headerTitleRef} className="flex shrink-0 items-center gap-2.5 pr-2">
-                  <span className="siq-nav-icon !h-7 !w-7 !rounded-[9px] !bg-emerald-500/15 !text-emerald-300 shadow-[inset_0_0_0_1px_rgb(var(--siq-accent-rgb)/0.3)]">
+                  <span className="grid size-5 shrink-0 place-items-center text-zinc-400">
                     <Users className="h-4 w-4" />
                   </span>
-                  <h1 className="text-[15px] font-bold tracking-tight text-zinc-50">Friends</h1>
+                  <h1 className="text-[14px] font-semibold tracking-tight text-zinc-50">Friends</h1>
                 </div>
 
                 <span className="h-4 w-px shrink-0 bg-white/[0.1]" />
@@ -3730,7 +3843,7 @@ function WorkspaceInner({
                         key={t.id}
                         type="button"
                         onClick={() => setFriendsTab(t.id)}
-                        className={`relative inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors ${
+                        className={`relative inline-flex h-7 items-center gap-1.5 rounded-[var(--siq-r-sm)] px-2.5 text-[12.5px] font-medium transition-colors ${
                           isTabActive ? "text-zinc-50" : "text-zinc-400 hover:text-zinc-200"
                         }`}
                       >
@@ -3738,7 +3851,7 @@ function WorkspaceInner({
                           <motion.span
                             layoutId="friends-active-tab"
                             transition={{ type: "spring", stiffness: 440, damping: 32 }}
-                            className="absolute inset-0 rounded-lg border border-white/[0.1] bg-gradient-to-b from-white/[0.12] to-white/[0.05] shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]"
+                            className="absolute inset-0 rounded-[var(--siq-r-sm)] bg-white/[0.08]"
                           />
                         )}
                         <span className="relative z-10">{t.label}</span>
@@ -3754,10 +3867,10 @@ function WorkspaceInner({
                   <button
                     type="button"
                     onClick={() => setFriendsTab("add")}
-                    className={`ml-1 px-3 py-1.5 text-xs ${
+                    className={`siq-btn siq-btn-sm ml-1.5 ${
                       friendsTab === "add"
-                        ? "siq-press rounded-[10px] bg-emerald-500/20 font-semibold text-emerald-300 ring-1 ring-emerald-500/40"
-                        : "siq-cta"
+                        ? "!bg-emerald-500/15 !text-emerald-300"
+                        : "siq-btn-primary"
                     }`}
                   >
                     Add Friend
@@ -3773,7 +3886,7 @@ function WorkspaceInner({
               </div>
             </header>
           ) : viewMode === "home" && homeView === "dm" && activeDm && activeDmPeer ? (
-            <header className="flex h-14 shrink-0 items-center justify-between gap-1.5 border-b border-white/[0.07] px-2.5 md:gap-2 md:pl-6 md:pr-3">
+            <header className="flex h-12 shrink-0 items-center justify-between gap-2 px-2.5 md:pl-5 md:pr-2.5">
               <div className="flex min-w-0 items-center gap-1.5 md:gap-2.5">
                 <button
                   type="button"
@@ -3802,7 +3915,7 @@ function WorkspaceInner({
                     ringClassName="ring-[#141519]"
                   />
                   <div className="min-w-0 leading-tight">
-                    <h1 dir="auto" className="truncate text-[15px] font-bold tracking-tight text-zinc-50">
+                    <h1 dir="auto" className="truncate text-[14px] font-semibold tracking-tight text-zinc-50">
                       {activeDmPeer.displayName}
                     </h1>
                     <span className="hidden truncate text-[11px] text-zinc-500 sm:block">
@@ -3816,9 +3929,9 @@ function WorkspaceInner({
                 {inThisDmCall ? (
                   <span
                     title="You're in this call"
-                    className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-emerald-500/35 bg-emerald-500/15 px-2.5 text-[11px] font-semibold text-emerald-300"
+                    className="siq-chip !h-7 !bg-green-500/12 !text-green-400"
                   >
-                    <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+                    <span className="h-1.5 w-1.5 rounded-full bg-green-400" />
                     <span className="hidden sm:inline">In call</span>
                   </span>
                 ) : (
@@ -3828,7 +3941,7 @@ function WorkspaceInner({
                     onClick={() => void handleStartDmCall(activeDmPeer.id, false)}
                     title="Start voice call"
                     aria-label="Start voice call"
-                    className="siq-icon-btn hover:!border-emerald-500/40 hover:!text-emerald-300"
+                    className="siq-icon-btn"
                   />
                 )}
                 <button
@@ -3853,8 +3966,8 @@ function WorkspaceInner({
                       : "Start video call"
                   }
                   aria-pressed={inThisDmCall ? voice.isCameraOn : undefined}
-                  className={`siq-icon-btn hover:!border-emerald-500/40 hover:!text-emerald-300 ${
-                    inThisDmCall && voice.isCameraOn ? "!border-emerald-500/45 !text-emerald-300" : ""
+                  className={`siq-icon-btn ${
+                    inThisDmCall && voice.isCameraOn ? "!text-emerald-300" : ""
                   }`}
                 >
                   <Video className="h-4 w-4" />
@@ -3896,7 +4009,7 @@ function WorkspaceInner({
               </div>
             </header>
           ) : (
-            <header className="flex h-14 shrink-0 items-center justify-between gap-1.5 border-b border-white/[0.07] px-2.5 md:pl-6 md:pr-3">
+            <header className="flex h-12 shrink-0 items-center justify-between gap-2 px-2.5 md:pl-5 md:pr-2.5">
               <div className="flex min-w-0 items-center gap-1.5 md:gap-2.5">
                 <button
                   type="button"
@@ -3914,14 +4027,14 @@ function WorkspaceInner({
 
                 {activeChannel && (
                   <div ref={headerTitleRef} className="flex min-w-0 items-center gap-2.5">
-                    <span className="siq-nav-icon !h-7 !w-7 !rounded-[9px] !bg-emerald-500/12 !text-emerald-300 shadow-[inset_0_0_0_1px_rgb(var(--siq-accent-rgb)/0.28),0_0_18px_-6px_rgb(var(--siq-accent-rgb)/0.7)]">
+                    <span className="grid size-5 shrink-0 place-items-center text-zinc-400">
                       {activeChannel.type === "text" ? (
-                        <Hash className="h-4 w-4" strokeWidth={2.4} />
+                        <Hash className="size-[18px]" />
                       ) : (
-                        <Volume2 className="h-4 w-4" />
+                        <Volume2 className="size-[18px]" />
                       )}
                     </span>
-                    <h1 dir="auto" className="truncate text-[15px] font-bold tracking-tight text-zinc-50">
+                    <h1 dir="auto" className="truncate text-[14px] font-semibold tracking-tight text-zinc-50">
                       {activeChannel.name}
                     </h1>
                     {activeChannel.isPrivate && (
@@ -4078,6 +4191,13 @@ function WorkspaceInner({
                   handleJoinVoiceChannel(ch, watchIdentity)
                 }
                 onLeaveVoiceChannel={handleLeaveVoiceChannel}
+                moveTargets={
+                  myServerPermissions.administrator || myServerPermissions.moveMembers
+                    ? accessibleServerChannels
+                        .filter((c) => c.type === "voice" && c.id !== activeChannel.id)
+                        .map((c) => ({ id: c.id, name: c.name }))
+                    : undefined
+                }
               />
             )
           ) : (
@@ -4109,17 +4229,14 @@ function WorkspaceInner({
 
           {/* Right Server Members Rail */}
           {showMembersRail && (
-            <aside id="server-members" data-open={mobileMembersOpen} className="siq-members-rail hidden w-60 shrink-0 flex-col border-l border-white/[0.06] bg-black/[0.14] p-4 select-none lg:flex">
-              <div className="mb-4 flex items-center justify-between">
-                <div className="flex items-center gap-2 text-[13px] font-bold tracking-tight text-zinc-100">
-                  <span className="siq-nav-icon !h-6 !w-6 !bg-white/[0.06] !text-zinc-300">
-                    <Users className="h-3.5 w-3.5" />
-                  </span>
+            <aside id="server-members" data-open={mobileMembersOpen} className="siq-members-rail hidden w-60 shrink-0 flex-col p-3 select-none lg:flex">
+              <div className="mb-3 flex h-7 items-center justify-between pl-2">
+                <div className="flex items-center gap-2 text-[12.5px] font-semibold text-zinc-300">
                   <span>Members</span>
                 </div>
                 <div className="flex items-center gap-2">
-                  <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/25 bg-emerald-500/10 px-2 py-0.5 text-[10.5px] font-bold tabular-nums text-emerald-300">
-                    <span className="siq-live-dot !h-1.5 !w-1.5" />
+                  <span className="siq-chip tabular-nums">
+                    <span className="size-1.5 rounded-full bg-green-400" />
                     {onlineServerMembers.length}/{activeServerMembers.length}
                   </span>
                   <button type="button" aria-label="Close members" onClick={() => setMobileMembersOpen(false)} className="rounded-lg p-1.5 text-zinc-400 lg:hidden"><X className="size-4" /></button>
@@ -4168,7 +4285,7 @@ function WorkspaceInner({
                                 role: member.role,
                               })
                             }
-                            className="siq-press group/member flex w-full items-center gap-2.5 rounded-xl px-2 py-1.5 text-left text-xs hover:bg-white/[0.05] hover:shadow-[inset_0_0_0_1px_rgba(255,255,255,0.05)]"
+                            className="siq-press group/member flex w-full items-center gap-2.5 rounded-[var(--siq-r-sm)] px-2 py-1.5 text-left text-xs hover:bg-white/[0.045]"
                           >
                             <Avatar
                               name={member.displayName}
@@ -4196,7 +4313,7 @@ function WorkspaceInner({
                               </p>
                             </div>
                             {voiceInfo.isScreenSharing ? (
-                              <span className="inline-flex items-center gap-1 rounded-md bg-gradient-to-r from-rose-500 to-rose-600 px-1.5 py-0.5 text-[9px] font-extrabold tracking-wider text-white shadow-[0_0_12px_rgba(244,63,94,0.55)]">
+                              <span className="siq-chip siq-chip-live !h-[18px] !px-1.5 !text-[9px]">
                                 <span className="h-1 w-1 animate-pulse rounded-full bg-white" />
                                 LIVE
                               </span>

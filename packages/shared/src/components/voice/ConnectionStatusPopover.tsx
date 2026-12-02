@@ -6,6 +6,7 @@ import { type CSSProperties, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { HeaderPanel } from "@siq/shared/components/ui/HeaderPanel";
 import { useVoice } from "@siq/shared/components/voice/VoiceProvider";
+import { NOISE_ENGINE_NAME } from "@siq/shared/lib/noise-engines";
 import type { NoiseCancellationMode } from "@siq/shared/lib/noise-processor";
 import type { SiqAiEngine, SiqNeuralState } from "@siq/shared/lib/siq-audio-worklet";
 import type { VoiceNetworkStats } from "@siq/shared/lib/types";
@@ -59,16 +60,7 @@ function describeNoiseEngine(
     if (siq === "fast") return { label: "SIQ AI · Fast", tone: "text-emerald-300" };
     return { label: "SIQ AI · Low latency", tone: "text-emerald-300" };
   }
-  // Same user-facing names as Settings > Voice and the mic test.
-  const labels: Record<NoiseCancellationMode, string> = {
-    siq: "SIQ AI",
-    krisp: "Krisp",
-    gtcrn: "Light AI",
-    rnnoise: "Classic AI",
-    standard: "Basic",
-    off: "Off",
-  };
-  return { label: labels[mode], tone: mode === "off" ? "text-zinc-400" : "text-zinc-100" };
+  return { label: NOISE_ENGINE_NAME[mode], tone: mode === "off" ? "text-zinc-400" : "text-zinc-100" };
 }
 
 function formatTickTime(ts: number): string {

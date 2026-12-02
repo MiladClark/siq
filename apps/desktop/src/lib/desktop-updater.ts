@@ -16,7 +16,7 @@ export async function checkDesktopUpdates(refresh = false): Promise<UpdateCheckR
   if (!isTauriDesktop()) {
     return {
       ok: false,
-      error: "Updates are only available in the SIQ desktop app.",
+      error: "Updates are only available in the siqord desktop app.",
       currentVersion: "0.0.0",
     };
   }
@@ -29,7 +29,7 @@ export async function checkDesktopUpdates(refresh = false): Promise<UpdateCheckR
 
 export async function fetchDesktopUpdate(refresh = false): Promise<UpdateFetchResult> {
   if (!isTauriDesktop()) {
-    return { ok: false, error: "Updates are only available in the SIQ desktop app." };
+    return { ok: false, error: "Updates are only available in the siqord desktop app." };
   }
   const { invoke } = await import("@tauri-apps/api/core");
   return invoke<UpdateFetchResult>("desktop_fetch_update", {
@@ -51,7 +51,7 @@ export async function startDesktopUpdate(
   required?: boolean
 ): Promise<UpdateActionResult> {
   if (!isTauriDesktop()) {
-    return { ok: false, error: "Updates are only available in the SIQ desktop app." };
+    return { ok: false, error: "Updates are only available in the siqord desktop app." };
   }
   const { invoke } = await import("@tauri-apps/api/core");
   return invoke<UpdateActionResult>("desktop_start_update", {
