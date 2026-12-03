@@ -140,8 +140,3 @@ body:has(.siq-desktop-host) {
   background: rgb(4 4 6 / 0.5);
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .siq-desktop-window-controls button {
-    transition: none;
-  }
-}

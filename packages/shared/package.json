@@ -19,7 +19,6 @@
     "lucide-react": "^1.77.0",
     "motion": "^14.14.0",
     "shiki": "^4.6.0",
-    "sileo": "^0.1.6",
     "tailwindcss": "^4.1.8"
   },
   "peerDependencies": {

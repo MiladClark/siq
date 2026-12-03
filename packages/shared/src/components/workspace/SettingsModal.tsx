@@ -1,6 +1,6 @@
 "use client";
 
-import { apiFetch, mediaUrl } from "@/lib/client-api";
+import { apiFetch, ensureSystemNotificationPermission, mediaUrl } from "@/lib/client-api";
 import {
   Bell,
   Camera,
@@ -312,6 +312,7 @@ export function SettingsModal({
 
   // Sound prefs
   const [soundEnabled, setSoundEnabled] = useState(true);
+  const [systemNoticeBlocked, setSystemNoticeBlocked] = useState(false);
   const [soundVolume, setSoundVolume] = useState(0.45);
   const [recordingPtt, setRecordingPtt] = useState(false);
 
@@ -1767,7 +1768,7 @@ export function SettingsModal({
                                   onClick={() => setRecordingPtt((prev) => !prev)}
                                   className={`siq-press flex w-full items-center justify-between rounded-xl border px-3 py-2.5 text-xs font-semibold ${
                                     recordingPtt
-                                      ? "border-amber-400/60 bg-amber-500/15 text-amber-200 shadow-[0_0_0_4px_rgb(245_158_11/0.12),0_0_22px_-6px_rgb(245_158_11/0.7)] animate-pulse motion-reduce:animate-none"
+                                      ? "border-amber-400/60 bg-amber-500/15 text-amber-200 shadow-[0_0_0_4px_rgb(245_158_11/0.12),0_0_22px_-6px_rgb(245_158_11/0.7)] animate-pulse"
                                       : "border-white/[0.09] bg-black/25 font-mono text-zinc-100 hover:border-white/[0.18]"
                                   }`}
                                 >
@@ -1987,11 +1988,11 @@ export function SettingsModal({
                         <div className={`${CARD} flex items-center justify-between gap-3 px-4 py-3.5`}>
                           <div>
                             <p className="text-xs font-semibold text-zinc-100">
-                              Message Toast Popups
+                              In-app Popups
                             </p>
                             <p className="text-[11px] text-zinc-500">
-                              Show compact toast cards with progress bar in the bottom-right
-                              corner. Hover to pause &amp; fan out.
+                              Show a card in the top-right corner for new messages and events.
+                              Hover to pause.
                             </p>
                           </div>
                           <button
@@ -2007,53 +2008,32 @@ export function SettingsModal({
                           </button>
                         </div>
 
-                        <div className={`${CARD} flex items-center justify-between gap-3 p-4`}>
+                        <div className={`${CARD} flex items-center justify-between gap-3 px-4 py-3.5`}>
                           <div>
                             <p className="text-xs font-semibold text-zinc-100">
-                              Toast Animation Style
+                              System Notifications
                             </p>
-                            <p className="mt-0.5 text-[11px] text-zinc-500">
-                              Choose Sileo liquid SVG-morphing pills or stacked Obsidian cards.
+                            <p className="text-[11px] text-zinc-500">
+                              {systemNoticeBlocked
+                                ? "Blocked by the browser. Allow notifications for this site to turn them on."
+                                : "Show a system notification for messages, calls and requests while siqord is in the background."}
                             </p>
                           </div>
-                          <div className={`${SEGMENT_TRACK} shrink-0 items-center`}>
-                            <button
-                              type="button"
-                              onClick={() => onUpdatePrefs({ toastStyle: "liquid" })}
-                              className={`relative isolate rounded-[var(--siq-r-sm)] px-2.5 py-1 text-[11px] font-semibold transition-colors duration-200 ${
-                                appPrefs.toastStyle === "liquid"
-                                  ? "text-emerald-300"
-                                  : "text-zinc-400 hover:text-zinc-200"
-                              }`}
-                            >
-                              {appPrefs.toastStyle === "liquid" && (
-                                <motion.span
-                                  layoutId="siq-settings-toast-style"
-                                  className={SEGMENT_PILL}
-                                  transition={SEGMENT_SPRING}
-                                />
-                              )}
-                              Sileo Liquid
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => onUpdatePrefs({ toastStyle: "classic" })}
-                              className={`relative isolate rounded-[var(--siq-r-sm)] px-2.5 py-1 text-[11px] font-semibold transition-colors duration-200 ${
-                                appPrefs.toastStyle === "classic"
-                                  ? "text-emerald-300"
-                                  : "text-zinc-400 hover:text-zinc-200"
-                              }`}
-                            >
-                              {appPrefs.toastStyle === "classic" && (
-                                <motion.span
-                                  layoutId="siq-settings-toast-style"
-                                  className={SEGMENT_PILL}
-                                  transition={SEGMENT_SPRING}
-                                />
-                              )}
-                              Obsidian Stack
-                            </button>
-                          </div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const next = !appPrefs.systemNotifications;
+                              onUpdatePrefs({ systemNotifications: next });
+                              if (next) {
+                                void ensureSystemNotificationPermission().then((ok) => setSystemNoticeBlocked(!ok));
+                              }
+                            }}
+                            aria-pressed={appPrefs.systemNotifications}
+                            className={togglePillClass(appPrefs.systemNotifications)}
+                          >
+                            <StateDot on={appPrefs.systemNotifications} />
+                            {appPrefs.systemNotifications ? "On" : "Off"}
+                          </button>
                         </div>
 
                         <div className={`${CARD} space-y-4 p-4`}>

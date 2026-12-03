@@ -141,8 +141,6 @@ export function VoiceStage({
     isSwitchingCamera,
     canSwitchCamera,
     isScreenSharing,
-    screenShareConfig,
-    stopScreenShare,
     userVolumes,
     setUserVolume,
     kickParticipant,
@@ -807,7 +805,11 @@ export function VoiceStage({
           {p.isScreenSharing && !isBeingWatched && (
             <span className="siq-chip siq-chip-live !h-4 !px-1 !text-[8.5px]">LIVE</span>
           )}
-          {p.isMuted && <MicOff className="size-3.5 text-rose-400" />}
+          {p.isDeafened ? (
+            <HeadphoneOff aria-label="Deafened" className="size-3.5 text-rose-400" />
+          ) : p.isMuted ? (
+            <MicOff aria-label="Muted" className="size-3.5 text-rose-400" />
+          ) : null}
         </button>
       );
     }
@@ -815,21 +817,13 @@ export function VoiceStage({
     return (
       <div
         key={p.identity}
-        onContextMenu={(e) => handleParticipantContextMenu(e, p)}
-        className={`group/tile relative isolate flex min-h-[180px] overflow-hidden rounded-[var(--siq-r-lg)] bg-white/[0.035] transition-shadow duration-150 ${
+        // the big tile is a view, not a control: no profile card and no menu on click/right-click
+        onContextMenu={(e) => e.preventDefault()}
+        className={`relative isolate flex min-h-[180px] cursor-default select-none overflow-hidden rounded-[var(--siq-r-lg)] bg-white/[0.035] transition-shadow duration-150 ${
           speaking ? "siq-keep-shadow shadow-[inset_0_0_0_2px_#22c55e]" : ""
         }`}
       >
-        <button
-          type="button"
-          data-popover-trigger="user-profile"
-          onClick={(e) =>
-            p.isScreenSharing && !isBeingWatched
-              ? setWatchTargetIdentity(p.identity)
-              : openParticipantProfile(e, p)
-          }
-          className="flex h-full w-full flex-col items-center justify-center focus:outline-none"
-        >
+        <div className="flex h-full w-full flex-col items-center justify-center">
           {p.isCameraOn && p.cameraTrack ? (
             <VideoTrackCanvas
               track={p.cameraTrack}
@@ -839,7 +833,7 @@ export function VoiceStage({
           ) : (
             <Avatar name={fresh.name} color={fresh.avatarColor} avatarUrl={fresh.avatarUrl} size="xl" />
           )}
-        </button>
+        </div>
 
         {p.isScreenSharing && (
           <button
@@ -873,7 +867,9 @@ export function VoiceStage({
 
         <div className="pointer-events-none absolute inset-x-2.5 bottom-2.5 flex items-center justify-between gap-2">
           <span className="siq-glass-thin inline-flex min-w-0 items-center gap-1.5 rounded-[var(--siq-r-xs)] px-2 py-1">
-            {p.isMuted ? (
+            {p.isDeafened ? (
+              <HeadphoneOff aria-label="Deafened" className="size-3.5 shrink-0 text-rose-400" />
+            ) : p.isMuted ? (
               <MicOff className="size-3.5 shrink-0 text-rose-400" />
             ) : (
               <BarVisualizer

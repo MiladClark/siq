@@ -65,6 +65,8 @@ export async function createLiveKitRoomToken(params: {
     canPublish: true,
     canSubscribe: true,
     canPublishData: true,
+    // lets the client publish its deafen state as a participant attribute
+    canUpdateOwnMetadata: true,
   });
 
   return at.toJwt();
@@ -119,7 +121,11 @@ export async function fetchVoiceOccupancySnapshot(): Promise<VoiceOccupancySnaps
             (t) => t.source === 3 && !t.muted // TrackSource.SCREEN_SHARE = 3
           );
           const joinedSec = Number(p.joinedAt ?? 0);
+          const isDeafened = p.attributes?.deafened === "1";
+          const micTrack = (p.tracks ?? []).find((t) => t.source === 2); // TrackSource.MICROPHONE = 2
           return {
+            isDeafened,
+            isMuted: isDeafened || !micTrack || micTrack.muted,
             identity: p.identity,
             name: p.name || username || "Member",
             username,
@@ -141,9 +147,4 @@ export async function fetchVoiceOccupancySnapshot(): Promise<VoiceOccupancySnaps
     );
     return null;
   }
-}
-
-export async function fetchVoiceOccupancy(): Promise<VoiceOccupancyMap | null> {
-  const snap = await fetchVoiceOccupancySnapshot();
-  return snap ? snap.occupancy : null;
 }

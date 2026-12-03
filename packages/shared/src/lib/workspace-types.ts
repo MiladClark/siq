@@ -24,5 +24,7 @@ export interface WorkspaceInitialData {
   capabilities: {
     livekitReady: boolean;
     blobReady: boolean;
+    /** the voice server is LiveKit Cloud, so Krisp can run (it is licensed through LiveKit Cloud) */
+    livekitCloud?: boolean;
   };
 }

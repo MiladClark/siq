@@ -1,4 +1,3 @@
-use serde::Serialize;
 use tauri::{
   menu::{Menu, MenuItem, PredefinedMenuItem},
   tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
@@ -6,6 +5,8 @@ use tauri::{
 };
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
 mod downloads;
+#[cfg(windows)]
+mod notify;
 mod session;
 #[cfg(windows)]
 mod share_bar;
@@ -13,30 +14,11 @@ mod updater;
 
 const TRAY_ID: &str = "siq-tray";
 
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct DesktopInfo {
-  platform: &'static str,
-  version: &'static str,
-  mute_shortcut: &'static str,
-  deafen_shortcut: &'static str,
-}
-
 fn reveal_main_window(app: &AppHandle) {
   if let Some(window) = app.get_webview_window("main") {
     let _ = window.unminimize();
     let _ = window.show();
     let _ = window.set_focus();
-  }
-}
-
-#[tauri::command]
-fn desktop_get_info() -> DesktopInfo {
-  DesktopInfo {
-    platform: std::env::consts::OS,
-    version: env!("CARGO_PKG_VERSION"),
-    mute_shortcut: "Ctrl+Shift+M",
-    deafen_shortcut: "Ctrl+Shift+D",
   }
 }
 
@@ -185,9 +167,10 @@ pub fn run() {
       }
     })
     .invoke_handler(tauri::generate_handler![
-      desktop_get_info,
       desktop_sync_voice_state,
       downloads::desktop_save_download,
+      #[cfg(windows)]
+      notify::desktop_notify,
       session::desktop_load_session,
       session::desktop_save_session,
       updater::desktop_check_updates,

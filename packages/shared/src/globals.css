@@ -504,10 +504,6 @@ body {
   from { transform: translateX(-100%); }
   to { transform: translateX(250%); }
 }
-@media (prefers-reduced-motion: reduce) {
-  .siq-splash .siq-mark > span { animation: none; opacity: 1; }
-  .siq-splash-bar::after { animation: none; width: 100%; }
-}
 
 /* ============================================================================
  * Auth
@@ -829,6 +825,80 @@ body {
   color: var(--siq-text-1) !important;
 }
 
+/* In-app toasts (NotificationCenter.tsx): glass cards top-right under the header */
+.siq-toast-stack {
+  position: fixed;
+  right: 16px;
+  z-index: 110;
+  display: flex;
+  width: 352px;
+  max-width: calc(100vw - 32px);
+  flex-direction: column;
+  gap: 8px;
+  pointer-events: none;
+}
+.siq-toast {
+  position: relative;
+  overflow: hidden;
+  border-radius: var(--siq-r-lg);
+  color: var(--siq-text-1);
+  pointer-events: auto;
+}
+.siq-toast-body {
+  display: flex;
+  width: 100%;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 40px 13px 12px;
+  border-radius: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 140ms ease;
+}
+.siq-toast-body:hover {
+  background: var(--siq-fill-1);
+}
+.siq-toast-body:focus-visible {
+  outline: 2px solid rgb(var(--siq-accent-rgb) / 0.6);
+  outline-offset: -2px;
+}
+.siq-toast-close.siq-icon-btn {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 26px;
+  height: 26px;
+  border-radius: var(--siq-r-xs);
+  color: var(--siq-text-3);
+  opacity: 0;
+  transition: opacity 140ms ease, background-color 140ms ease, color 140ms ease;
+}
+.siq-toast:hover .siq-toast-close,
+.siq-toast-close:focus-visible {
+  opacity: 1;
+}
+.siq-toast-progress {
+  position: absolute;
+  inset: auto 0 0;
+  height: 2px;
+  background: var(--siq-fill-1);
+}
+.siq-toast-progress > div {
+  height: 100%;
+  transform-origin: left center;
+  background: rgb(var(--siq-accent-rgb) / 0.75);
+  will-change: transform;
+}
+.siq-toast[data-kind="error"] .siq-toast-progress > div {
+  background: rgb(244 63 94 / 0.8);
+}
+.siq-toast[data-kind="warning"] .siq-toast-progress > div {
+  background: rgb(245 158 11 / 0.8);
+}
+.siq-toast[data-kind="info"] .siq-toast-progress > div {
+  background: rgb(56 189 248 / 0.8);
+}
+
 /* Header panels: glass popovers portalled to <body> (HeaderPanel.tsx) */
 .siq-header-panel {
   --header-panel-width: 340px;
@@ -865,19 +935,6 @@ body {
   flex: 1 1 auto;
   flex-direction: column;
   max-height: inherit;
-  overflow: hidden;
-}
-/* legacy hooks kept so older markup stays harmless */
-.siq-liquid-canvas {
-  display: none;
-}
-.siq-liquid-content,
-.siq-liquid-content-static {
-  position: relative;
-  display: flex;
-  flex: 1 1 auto;
-  flex-direction: column;
-  min-height: 0;
   overflow: hidden;
 }
 
@@ -1117,17 +1174,6 @@ body {
     height: 28px;
     border-radius: var(--siq-r-xs);
   }
-  .siq-icon-btn-lg {
-    width: 40px;
-    height: 40px;
-    border-radius: var(--siq-r-md);
-  }
-  .siq-icon-btn-filled {
-    background: var(--siq-fill-2);
-  }
-  .siq-icon-btn-filled:hover {
-    background: var(--siq-fill-3);
-  }
 
   .siq-chip {
     display: inline-flex;
@@ -1166,11 +1212,6 @@ body {
     color: var(--siq-text-3);
     font-family: var(--font-mono);
     font-size: 10px;
-  }
-
-  .siq-card {
-    border-radius: var(--siq-r-md);
-    background: var(--siq-fill-1);
   }
 
   .siq-field {
@@ -1383,9 +1424,6 @@ body {
   background-image: radial-gradient(rgb(255 255 255 / 0.045) 1px, transparent 1px);
   background-size: 22px 22px;
 }
-.siq-grain {
-  background-image: none;
-}
 .siq-bezel,
 .siq-bezel-sm {
   box-shadow: 0 10px 30px -18px rgb(0 0 0 / 0.8);
@@ -1563,44 +1601,6 @@ body {
 }
 
 /* ============================================================================
- * Toasts (Sileo)
- * ========================================================================== */
-[data-sileo-viewport] {
-  z-index: 120 !important;
-  font-family: var(--siq-font-sans), ui-sans-serif, system-ui, sans-serif !important;
-}
-[data-sileo-toast] {
-  font-family: var(--siq-font-sans), ui-sans-serif, system-ui, sans-serif !important;
-}
-
-/* ============================================================================
- * Glass-safe motion: floating layers enter with transform only; their content
- * fades. (opacity < 1 on a glass element switches its blur off for a frame.)
- * ========================================================================== */
-@keyframes siq-float-in-down {
-  from { transform: translateY(-4px) scale(0.98); }
-  to { transform: none; }
-}
-@keyframes siq-float-in-up {
-  from { transform: translateY(4px) scale(0.98); }
-  to { transform: none; }
-}
-@keyframes siq-content-in {
-  from { opacity: 0; }
-  to { opacity: 1; }
-}
-.siq-float-enter {
-  animation: siq-float-in-down 180ms var(--siq-ease-out) both;
-}
-.siq-float-enter-up {
-  animation: siq-float-in-up 180ms var(--siq-ease-out) both;
-}
-.siq-float-enter > *,
-.siq-float-enter-up > * {
-  animation: siq-content-in 160ms ease-out both;
-}
-
-/* ============================================================================
  * Responsive (web only — the desktop window never gets this narrow)
  * ========================================================================== */
 @media (width < 64rem) {
@@ -1689,27 +1689,4 @@ body {
   }
 }
 
-@media (width < 25rem) {
-  .siq-workspace [data-sileo-viewport] {
-    scale: 0.8;
-    transform-origin: bottom right;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .siq-workspace-navigation,
-  .siq-workspace-tab,
-  .siq-workspace-tab::before,
-  .siq-rail-icon {
-    transition: none;
-  }
-  .siq-live-dot::after,
-  .siq-skeleton::after,
-  .siq-message-enter,
-  .siq-float-enter,
-  .siq-float-enter-up,
-  .siq-float-enter > *,
-  .siq-float-enter-up > * {
-    animation: none !important;
-  }
-}
+/* Animations always play: the app ignores the OS "reduce motion" setting on purpose. */

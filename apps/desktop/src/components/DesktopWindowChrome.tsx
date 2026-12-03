@@ -24,8 +24,8 @@ export interface DesktopChrome {
 const CLOSE_BEHAVIOR_KEY = "siq_desktop_close_behavior";
 const CLOSE_BEHAVIORS: ReadonlyArray<{ value: CloseBehavior; label: string }> = [
   { value: "ask", label: "Ask every time" },
-  { value: "tray", label: "Move to system tray" },
-  { value: "quit", label: "Quit siqord" },
+  { value: "tray", label: "Keep in tray" },
+  { value: "quit", label: "Quit" },
 ];
 
 export function DesktopWindowChrome({ children }: { children: (chrome?: DesktopChrome) => ReactNode }) {
@@ -134,18 +134,30 @@ export function DesktopWindowChrome({ children }: { children: (chrome?: DesktopC
     settings: (
       <div className="space-y-4">
         <AppUpdatesCard />
-        <fieldset className="rounded-[var(--siq-r-md)] bg-white/[0.035] px-4 pt-3 pb-2">
-          <legend className="float-left mb-1 w-full text-[13px] font-semibold text-zinc-100">When closing siqord</legend>
-          <div className="flex flex-wrap gap-x-4">
-            {CLOSE_BEHAVIORS.map(({ value, label }) => (
-              <label key={value} className="flex min-h-10 cursor-pointer items-center gap-2 text-[13px] text-zinc-300">
-                <input type="radio" name="desktop-close-behavior" checked={behavior === value} onChange={() => updateBehavior(value)}
-                  className="size-4 accent-emerald-400 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-400" />
-                {label}
-              </label>
-            ))}
+        <section className="space-y-3 rounded-[var(--siq-r-md)] bg-white/[0.035] p-4">
+          <div>
+            <h4 className="text-[13px] font-semibold text-zinc-100">When closing siqord</h4>
+            <p className="mt-0.5 text-[12px] text-zinc-500">What the window&apos;s close button does.</p>
           </div>
-        </fieldset>
+          <div role="radiogroup" aria-label="When closing siqord" className="siq-seg">
+            {CLOSE_BEHAVIORS.map(({ value, label }) => {
+              const active = behavior === value;
+              return (
+                <button
+                  key={value}
+                  type="button"
+                  role="radio"
+                  aria-checked={active}
+                  onClick={() => updateBehavior(value)}
+                  className="siq-seg-item"
+                >
+                  {active && <span aria-hidden="true" className="siq-seg-pill" />}
+                  {label}
+                </button>
+              );
+            })}
+          </div>
+        </section>
       </div>
     ),
   };

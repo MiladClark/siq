@@ -1,6 +1,14 @@
 "use client";
 
-import { apiFetch, markPresenceOffline, mediaUrl } from "@/lib/client-api";
+import {
+  apiFetch,
+  ensureSystemNotificationPermission,
+  markPresenceOffline,
+  mediaUrl,
+  onSystemNotificationClick,
+  showSystemNotification,
+  type SystemNotice,
+} from "@/lib/client-api";
 import {
   ChevronDown,
   Copy,
@@ -154,6 +162,7 @@ interface WorkspaceShellProps {
   initialVoiceRoomCreatedAt: VoiceRoomCreatedAtMap;
   initialCapabilities: {
     livekitReady: boolean;
+    livekitCloud?: boolean;
     blobReady: boolean;
   };
 }
@@ -246,6 +255,10 @@ function WorkspaceInner({
     initialVoiceRoomCreatedAt
   );
   const [capabilities, setCapabilities] = useState(initialCapabilities);
+  const setKrispHint = voice.setKrispHint;
+  useEffect(() => {
+    setKrispHint(Boolean(capabilities.livekitCloud));
+  }, [capabilities.livekitCloud, setKrispHint]);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [incomingCalls, setIncomingCalls] = useState<IncomingCallItem[]>([]);
   const [callActionBusy, setCallActionBusy] = useState(false);
@@ -298,6 +311,20 @@ function WorkspaceInner({
   const [toasts, setToasts] = useState<NotificationItem[]>([]);
   const seenNotificationIdsRef = useRef<Set<string>>(new Set());
   const recentSystemAlertRef = useRef<{ key: string; at: number } | null>(null);
+  const presenceStatusRef = useRef(user.presenceStatus);
+  presenceStatusRef.current = user.presenceStatus;
+  const friendsRef = useRef(friends);
+  friendsRef.current = friends;
+  /** OS notification click routes -> the message they were raised for */
+  const osNoticeItemsRef = useRef<Map<string, NotificationItem>>(new Map());
+
+  /** Raises an OS notification (Windows toast / browser) while siqord is in the background. */
+  const notifyOs = useCallback((notice: SystemNotice) => {
+    if (!appPrefsRef.current.systemNotifications || presenceStatusRef.current === "dnd") return;
+    if (typeof document === "undefined") return;
+    if (document.visibilityState === "visible" && document.hasFocus()) return;
+    showSystemNotification(notice);
+  }, []);
   const readWatermarkRef = useRef<Map<string, number>>(new Map());
   const lastNotifyCheckRef = useRef<string>(new Date().toISOString());
   const serverSnapshotVersion = useRef(0);
@@ -647,7 +674,10 @@ function WorkspaceInner({
       if (data.servers && serverVersion === serverSnapshotVersion.current) {
         setServers(data.servers);
       }
-      if (data.friends) setFriends(data.friends);
+      if (data.friends) {
+        announceFriendChangesRef.current?.(friendsRef.current, data.friends);
+        setFriends(data.friends);
+      }
       if (data.dmConversations) setDmConversations(data.dmConversations);
       if (data.voiceOccupancy) applyVoiceOccupancy(data.voiceOccupancy);
       if (data.voiceRoomCreatedAt) setVoiceRoomCreatedAt(data.voiceRoomCreatedAt);
@@ -695,8 +725,25 @@ function WorkspaceInner({
         });
 
         if (fresh.length > 0) {
-          playSound("notification");
-          setNotifications((prev) => [...fresh.reverse(), ...prev].slice(0, 30));
+          if (presenceStatusRef.current !== "dnd") playSound("notification");
+          for (const n of fresh.slice(-3)) {
+            const route = `msg:${n.id}`;
+            osNoticeItemsRef.current.set(route, n);
+            const where = n.dmConversationId ? "" : ` · #${n.channelName}`;
+            notifyOs({
+              title: n.mentioned
+                ? `${n.authorDisplayName} mentioned you${where}`
+                : `${n.authorDisplayName}${where}`,
+              body: n.content.trim() || (n.hasAttachments ? "Sent an attachment" : "New message"),
+              tag: n.dmConversationId || n.channelId,
+              route,
+            });
+          }
+          if (osNoticeItemsRef.current.size > 60) {
+            const keys = [...osNoticeItemsRef.current.keys()];
+            for (const k of keys.slice(0, keys.length - 60)) osNoticeItemsRef.current.delete(k);
+          }
+          setNotifications((prev) => [...[...fresh].reverse(), ...prev].slice(0, 30));
           if (appPrefsRef.current.toastsEnabled) {
             setToasts((prev) => [...prev, ...fresh].slice(-4));
           }
@@ -705,7 +752,7 @@ function WorkspaceInner({
     } catch {
       // ignore transient heartbeat failure
     }
-  }, [applyVoiceOccupancy]);
+  }, [applyVoiceOccupancy, notifyOs]);
 
   const refreshServersNow = useCallback(async (updatedServers?: ServerDetail[]) => {
     const version = ++serverSnapshotVersion.current;
@@ -777,15 +824,50 @@ function WorkspaceInner({
       read: false,
     };
 
-    // Only problems land in the inbox; routine confirmations ("Saved", "Copied") stay toasts
-    if (payload.kind === "error" || payload.kind === "warning") {
+    // Problems (and anything flagged) land in the inbox; routine confirmations ("Saved", "Copied") stay toasts
+    if (payload.inbox || payload.kind === "error" || payload.kind === "warning") {
       setNotifications((prev) => [item, ...prev].slice(0, 30));
     }
-    setToasts((prev) => [...prev, item].slice(-4));
-    if (payload.kind === "error" || payload.kind === "warning") {
+    if (appPrefsRef.current.toastsEnabled || payload.kind === "error") {
+      setToasts((prev) => [...prev, item].slice(-4));
+    }
+    const wantsSound = payload.sound ?? payload.source !== "Clipboard";
+    if (wantsSound && presenceStatusRef.current !== "dnd") {
       playSound("notification");
     }
-  }, []);
+    if (payload.os) {
+      notifyOs({ title: payload.title, body: cleanMsg, tag: payload.os, route: payload.os });
+    }
+  }, [notifyOs]);
+
+  // Friend requests and accepted requests, spotted between presence polls
+  const announceFriendChangesRef = useRef<((prev: FriendItem[], next: FriendItem[]) => void) | null>(null);
+  announceFriendChangesRef.current = (prev, next) => {
+    const before = new Map(prev.map((f) => [f.friendshipId, f.direction]));
+    for (const f of next) {
+      const was = before.get(f.friendshipId);
+      const name = f.user.displayName || f.user.username;
+      if (f.direction === "incoming" && was !== "incoming") {
+        pushSystemNotification({
+          kind: "info",
+          title: "Friend request",
+          message: `${name} (@${f.user.username}) wants to be friends.`,
+          source: "Friends",
+          inbox: true,
+          os: "friends:pending",
+        });
+      } else if (f.direction === "friend" && was === "outgoing") {
+        pushSystemNotification({
+          kind: "success",
+          title: "Request accepted",
+          message: `${name} accepted your friend request.`,
+          source: "Friends",
+          inbox: true,
+          os: "friends:online",
+        });
+      }
+    }
+  };
 
   onNotifyRef.current = pushSystemNotification;
   onPresenceRef.current = () => {
@@ -827,6 +909,25 @@ function WorkspaceInner({
       }) ?? null
     );
   }, [incomingCalls, voice.activeChannel?.slug, voice.connectionState]);
+
+  // An incoming call also raises an OS notification once while siqord is in the background
+  const announcedCallKeyRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!activeIncomingCall) {
+      announcedCallKeyRef.current = null;
+      return;
+    }
+    const key = `${activeIncomingCall.dmConversationId}:${activeIncomingCall.startedAtMs}`;
+    if (announcedCallKeyRef.current === key) return;
+    announcedCallKeyRef.current = key;
+    const caller = activeIncomingCall.caller.displayName || activeIncomingCall.caller.username;
+    notifyOs({
+      title: `${caller} is calling`,
+      body: activeIncomingCall.withVideo ? "Incoming video call" : "Incoming voice call",
+      tag: `call:${activeIncomingCall.dmConversationId}`,
+      route: "call",
+    });
+  }, [activeIncomingCall, notifyOs]);
 
   // Play gentle looping ringtone while an incoming call popup is visible (muted in DND)
   useEffect(() => {
@@ -881,6 +982,7 @@ function WorkspaceInner({
         kind: "info",
         title: `Moved to ${target.name}`,
         message: detail.byDisplayName ? `${detail.byDisplayName} moved you.` : "A moderator moved you.",
+        os: "voice",
       });
     }
     window.addEventListener("siq:voice-move", onMoved);
@@ -1065,6 +1167,28 @@ function WorkspaceInner({
       setJumpTarget({ messageId: item.id, nonce: Date.now() });
     }
   }
+
+  // Clicking an OS notification brings the window forward (native side) and opens what it was about
+  const osNoticeClickRef = useRef<(route: string) => void>(() => {});
+  osNoticeClickRef.current = (route) => {
+    if (route.startsWith("msg:")) {
+      const item = osNoticeItemsRef.current.get(route);
+      if (item) handleOpenNotification(item);
+    } else if (route === "friends:pending") {
+      selectHomeFriends("pending");
+    } else if (route === "friends:online") {
+      selectHomeFriends("online");
+    }
+  };
+  useEffect(() => onSystemNotificationClick((route) => osNoticeClickRef.current(route)), []);
+
+  // Browsers ask for notification permission on the first click in the app (desktop needs none)
+  useEffect(() => {
+    if (!appPrefs.systemNotifications) return;
+    const ask = () => void ensureSystemNotificationPermission();
+    window.addEventListener("pointerdown", ask, { once: true });
+    return () => window.removeEventListener("pointerdown", ask);
+  }, [appPrefs.systemNotifications]);
 
   async function ensureDmConversation(
     targetUserId: string
@@ -2026,6 +2150,30 @@ function WorkspaceInner({
       }
     }
 
+    // Moderators can move anyone (themselves included) to another voice channel
+    const canMove = myServerPermissions.administrator || myServerPermissions.moveMembers;
+    const fromChannel = voiceInfo.channel;
+    if (canMove && roomSlug && fromChannel) {
+      const targets = accessibleServerChannels.filter(
+        (c) => c.type === "voice" && c.id !== fromChannel.id
+      );
+      if (targets.length > 0) {
+        entries.push(
+          { type: "divider", id: "u-d-move" },
+          { type: "header", id: "u-h-move", label: isSelf ? "Move yourself to" : "Move to" }
+        );
+        for (const target of targets) {
+          entries.push({
+            type: "item",
+            id: `u-move-${target.id}`,
+            label: target.name,
+            icon: <Volume2 className="size-4" />,
+            onSelect: () => void voice.moveParticipant(person.id, target.id, roomSlug),
+          });
+        }
+      }
+    }
+
     openMenu(e, entries);
   }
 
@@ -2363,6 +2511,7 @@ function WorkspaceInner({
             role: p.role,
             isSpeaking: p.isSpeaking,
             isMuted: p.isMuted,
+            isDeafened: p.isDeafened,
             isScreenSharing: p.isScreenSharing,
             screenTrack: p.screenTrack,
             joinedAt: occMeta?.joinedAt ?? null,
@@ -2376,7 +2525,8 @@ function WorkspaceInner({
           avatarUrl: o.avatarUrl ?? null,
           role: undefined,
           isSpeaking: false,
-          isMuted: false,
+          isMuted: Boolean(o.isMuted),
+          isDeafened: Boolean(o.isDeafened),
           isScreenSharing: Boolean(o.isScreenSharing),
           screenTrack: null,
           joinedAt: o.joinedAt ?? null,
@@ -2579,9 +2729,11 @@ function WorkspaceInner({
                       LIVE
                     </span>
                   )}
-                  {occ.isMuted && (
-                    <MicOff className="h-3 w-3 shrink-0 text-rose-400" />
-                  )}
+                  {occ.isDeafened ? (
+                    <HeadphoneOff aria-label="Deafened" className="size-3.5 shrink-0 text-rose-400" />
+                  ) : occ.isMuted ? (
+                    <MicOff aria-label="Muted" className="size-3.5 shrink-0 text-rose-400" />
+                  ) : null}
                 </button>
               </motion.li>
             ))}
@@ -3023,7 +3175,7 @@ function WorkspaceInner({
       firstViewRef.current = false;
       return;
     }
-    if (typeof window === "undefined" || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    if (typeof window === "undefined") return;
     const easing = "cubic-bezier(0.22, 1, 0.36, 1)";
     viewportRef.current?.animate(
       [
@@ -4529,7 +4681,7 @@ function WorkspaceInner({
 
       <NotificationToasts
         toasts={toasts}
-        toastStyle={appPrefs.toastStyle}
+        topOffset={activeIncomingCall ? 236 : 64}
         onDismiss={(id) => setToasts((prev) => filterStable(prev, (t) => t.id !== id))}
         onOpenChannel={(channelId, toastId) => {
           selectChannel(channelId);
@@ -4567,7 +4719,7 @@ export function WorkspaceShell(props: WorkspaceShellProps) {
   const handleOccupancyChanged = useCallback(() => presenceRef.current(), [presenceRef]);
 
   return (
-    <MotionConfig reducedMotion="user">
+    <MotionConfig reducedMotion="never">
       <SystemNotifyProvider value={notify}>
         <ConfirmProvider>
         <ContextMenuProvider>

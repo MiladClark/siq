@@ -52,23 +52,6 @@ export type NoiseCancellationMode =
   | "standard"
   | "off";
 
-export const NOISE_CANCELLATION_MODES: readonly NoiseCancellationMode[] = [
-  "siq",
-  "dfn3",
-  "krisp",
-  "gtcrn",
-  "rnnoise",
-  "rnnoise-gate",
-  "speex",
-  "gate",
-  "standard",
-  "off",
-];
-
-export function isNoiseCancellationMode(value: unknown): value is NoiseCancellationMode {
-  return typeof value === "string" && (NOISE_CANCELLATION_MODES as readonly string[]).includes(value);
-}
-
 type WebWasmMode = "rnnoise" | "gtcrn" | "speex";
 type WorkletKey = WebWasmMode | "siq" | "siq-gate";
 
@@ -756,9 +739,6 @@ export class SiqAiTrackProcessor implements LiveConfigurableAudioProcessor {
     this.ownsAudioContext = false;
   }
 }
-
-/** Backward-compatible alias */
-export class SiqVoiceTrackProcessor extends SiqAiTrackProcessor {}
 
 /** Fresh copy of the smooth gate (see siq-gate-worklet.ts) */
 function createSmoothGate(ctx: AudioContext, options: SiqGateOptions): AudioWorkletNode {

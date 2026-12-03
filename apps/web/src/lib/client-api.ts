@@ -18,3 +18,55 @@ export async function downloadFile(url: string, name: string): Promise<string | 
   saveDownload(url, name);
   return undefined;
 }
+
+export interface SystemNotice {
+  title: string;
+  body: string;
+  /** a newer notice with the same tag replaces the older one */
+  tag?: string;
+  /** handed back to the click handler, e.g. "dm:<id>" or "channel:<serverId>:<id>" */
+  route?: string;
+}
+
+const NOTICE_CLICK = "siq:system-notice-click";
+
+export function systemNotificationsSupported(): boolean {
+  return typeof window !== "undefined" && "Notification" in window;
+}
+
+/** Asks for permission once; resolves true when notices can be shown. */
+export async function ensureSystemNotificationPermission(): Promise<boolean> {
+  if (!systemNotificationsSupported()) return false;
+  if (Notification.permission === "granted") return true;
+  if (Notification.permission === "denied") return false;
+  try {
+    return (await Notification.requestPermission()) === "granted";
+  } catch {
+    return false;
+  }
+}
+
+/** Shows an OS notification (the browser's). Silent: the page plays its own sound. */
+export function showSystemNotification(notice: SystemNotice): void {
+  if (!systemNotificationsSupported() || Notification.permission !== "granted") return;
+  try {
+    const n = new Notification(notice.title, {
+      body: notice.body,
+      tag: notice.tag,
+      silent: true,
+    });
+    n.onclick = () => {
+      window.focus();
+      n.close();
+      window.dispatchEvent(new CustomEvent(NOTICE_CLICK, { detail: notice.route ?? "" }));
+    };
+  } catch {
+    // some browsers only allow notifications from a service worker
+  }
+}
+
+export function onSystemNotificationClick(handler: (route: string) => void): () => void {
+  const listener = (event: Event) => handler(String((event as CustomEvent).detail ?? ""));
+  window.addEventListener(NOTICE_CLICK, listener);
+  return () => window.removeEventListener(NOTICE_CLICK, listener);
+}

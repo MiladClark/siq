@@ -7,14 +7,9 @@ import { getDb, isDatabaseConfigured } from "@/db";
 import { ensureAppSchema } from "@/db/ensure-schema";
 import { users } from "@/db/schema";
 import { isDesktopRequest } from "@siq/shared/lib/desktop-origin";
-import {
-  AVATAR_PALETTE,
-  pickAvatarColor,
-  type PrivateUser,
-  type PublicUser,
-} from "@siq/shared/lib/types";
+import { pickAvatarColor, type PrivateUser, type PublicUser } from "@siq/shared/lib/types";
 
-export { AVATAR_PALETTE, pickAvatarColor, type PrivateUser, type PublicUser };
+export { pickAvatarColor };
 
 export const SESSION_COOKIE_NAME = "siq_session";
 const SESSION_MAX_AGE_SECONDS = 60 * 60 * 24 * 30; // 30 days

@@ -55,7 +55,6 @@ export interface ScreenShareConfig {
 
 export type MessageDensity = "comfortable" | "compact";
 export type TextScale = "sm" | "md" | "lg";
-export type ToastStyle = "liquid" | "classic";
 export type AppFontPreset = "geist" | "plex" | "manrope" | "rubik";
 export type AppThemeId =
   | "emerald"
@@ -193,7 +192,8 @@ export interface AppPreferences {
   autoGainControl: boolean;
   voiceAudio: VoiceAudioSettings;
   toastsEnabled: boolean;
-  toastStyle: ToastStyle;
+  /** OS notifications (Windows toast / browser) while the app is in the background */
+  systemNotifications: boolean;
   messageDensity: MessageDensity;
   textScale: TextScale;
   fontPreset: AppFontPreset;
@@ -220,7 +220,7 @@ export const DEFAULT_APP_PREFERENCES: AppPreferences = {
   autoGainControl: true,
   voiceAudio: DEFAULT_VOICE_AUDIO_SETTINGS,
   toastsEnabled: true,
-  toastStyle: "liquid",
+  systemNotifications: true,
   messageDensity: "comfortable",
   textScale: "md",
   fontPreset: "geist",

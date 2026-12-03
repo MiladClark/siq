@@ -159,6 +159,9 @@ export interface VoiceParticipantSummary {
   bannerUrl?: string | null;
   isScreenSharing?: boolean;
   isCameraOn?: boolean;
+  isMuted?: boolean;
+  /** has turned their sound off (deafened) */
+  isDeafened?: boolean;
   joinedAt?: number | null;
 }
 

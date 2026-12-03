@@ -1,7 +1,7 @@
 "use client";
 
 import { Phone, PhoneOff, Video } from "lucide-react";
-import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { AnimatePresence, motion } from "motion/react";
 import { Avatar } from "@siq/shared/components/ui/Avatar";
 import type { IncomingCallItem } from "@siq/shared/lib/types";
 
@@ -21,7 +21,7 @@ export function IncomingCallPopup({
   onAccept,
   onReject,
 }: IncomingCallPopupProps) {
-  const reducedMotion = useReducedMotion();
+  const reducedMotion = false;
   const ringing = !reducedMotion;
 
   return (

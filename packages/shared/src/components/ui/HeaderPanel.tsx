@@ -1,6 +1,6 @@
 "use client";
 
-import { motion, useReducedMotion } from "motion/react";
+import { motion } from "motion/react";
 import {
   type CSSProperties,
   type ReactNode,
@@ -55,7 +55,7 @@ export function HeaderPanel({
   /** Kept for API compatibility with the former liquid panel; no longer drawn. */
   pillContent?: ReactNode;
 }) {
-  const reducedMotion = useReducedMotion() ?? false;
+  const reducedMotion = false;
   const opensUp = kind === "voice";
   const [anchor, setAnchor] = useState<Anchor | null>(null);
   const [viewport, setViewport] = useState({ w: 0, h: 0 });

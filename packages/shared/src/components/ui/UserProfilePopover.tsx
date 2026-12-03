@@ -21,7 +21,7 @@ import {
 } from "lucide-react";
 import type { Track } from "livekit-client";
 import { AnimatePresence, motion, type Variants } from "motion/react";
-import { FormEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { FormEvent, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Avatar, type AvatarStatus } from "@siq/shared/components/ui/Avatar";
 import { playSound } from "@siq/shared/lib/sounds";
 import type { RoleItem } from "@siq/shared/lib/types";
@@ -178,7 +178,16 @@ export function UserProfilePopover({
   onQuickMessage,
   onOpenDm,
 }: UserProfilePopoverProps) {
+  /*
+   * Switching to another person keys a new card in while the old one plays its exit.
+   * A plain object ref would be cleared when the old card finally unmounts, leaving the
+   * open card without a ref, so outside clicks were ignored and it could never close.
+   * This ref only ever follows the newest mounted card.
+   */
   const ref = useRef<HTMLDivElement | null>(null);
+  const setCardRef = useCallback((el: HTMLDivElement | null) => {
+    if (el) ref.current = el;
+  }, []);
   const [coords, setCoords] = useState<{ top: number; left: number }>({
     top: 0,
     left: 0,
@@ -205,14 +214,10 @@ export function UserProfilePopover({
       else onClose();
     }
     function handleOutside(e: PointerEvent) {
-      const node = e.target as Node | null;
-      if (!ref.current || (node && ref.current.contains(node))) return;
-      if (
-        e.target instanceof Element &&
-        e.target.closest(`[data-popover-trigger="${USER_PROFILE_TRIGGER}"]`)
-      ) {
-        return;
-      }
+      const el = e.target instanceof Element ? e.target : null;
+      // inside any profile card (the open one or one still animating out)
+      if (el?.closest("[data-profile-card]")) return;
+      if (el?.closest(`[data-popover-trigger="${USER_PROFILE_TRIGGER}"]`)) return;
       onClose();
     }
     document.addEventListener("keydown", handleKey);
@@ -303,8 +308,9 @@ export function UserProfilePopover({
     <AnimatePresence>
       {target && (
         <motion.div
-          ref={ref}
+          ref={setCardRef}
           key={target.id}
+          data-profile-card=""
           variants={CARD_VARIANTS}
           initial="hidden"
           animate="visible"
@@ -504,7 +510,7 @@ export function UserProfilePopover({
                         Streaming
                       </span>
                       <span className="inline-flex items-center gap-1 rounded-md bg-gradient-to-r from-rose-500 to-rose-600 px-1.5 py-0.5 text-[9px] font-extrabold tracking-wider text-white shadow-[0_0_12px_rgba(244,63,94,0.55)]">
-                        <span aria-hidden="true" className="h-1 w-1 animate-pulse rounded-full bg-white motion-reduce:animate-none" />
+                        <span aria-hidden="true" className="h-1 w-1 animate-pulse rounded-full bg-white" />
                         LIVE
                       </span>
                     </div>

@@ -311,6 +311,13 @@ export async function getWorkspaceInitialData(userId: string): Promise<Workspace
     capabilities: {
       livekitReady: isLiveKitConfigured(),
       blobReady: isBlobStorageConfigured(),
+      livekitCloud: (() => {
+        try {
+          return new URL(process.env.NEXT_PUBLIC_LIVEKIT_URL?.trim() ?? "").host.endsWith(".livekit.cloud");
+        } catch {
+          return false;
+        }
+      })(),
     },
   };
 }

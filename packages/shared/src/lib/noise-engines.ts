@@ -119,7 +119,3 @@ export const NOISE_ENGINES: NoiseEngineMeta[] = [
 export const NOISE_ENGINE_NAME: Record<NoiseCancellationMode, string> = Object.fromEntries(
   NOISE_ENGINES.map((e) => [e.id, e.name])
 ) as Record<NoiseCancellationMode, string>;
-
-export function noiseEngineMeta(id: NoiseCancellationMode): NoiseEngineMeta {
-  return NOISE_ENGINES.find((e) => e.id === id) ?? NOISE_ENGINES[0];
-}

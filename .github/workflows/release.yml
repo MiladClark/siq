@@ -1,9 +1,9 @@
 name: Release Desktop
 
-# Push a tag like "v0.2.0" (matching apps/desktop/src-tauri/tauri.conf.json) to build
-# the signed-checksum SIQ-Windows-Portable.exe + latest.json manifest and publish a
-# GitHub Release automatically. Both the web header download button and in-app desktop
-# auto-updater pick up the new release immediately.
+# Push an annotated tag like "v0.9.0" (matching apps/desktop/src-tauri/tauri.conf.json)
+# to build siqord-v<version>-windows-portable.exe + the latest.json manifest and publish
+# a GitHub Release. The tag's message becomes the release notes. Both the web header
+# download button and the in-app updater pick up the new release within minutes.
 on:
   push:
     tags:
@@ -59,35 +59,26 @@ jobs:
       - name: Build SIQ Desktop portable executable
         run: pnpm desktop:build
 
-      - name: Stage release artifacts and generate latest.json
+      - name: Read release notes from the tag
         shell: bash
         run: |
           set -e
-          mkdir -p release
-          SRC="apps/desktop/src-tauri/target/release/siq-desktop.exe"
-          DST="release/SIQ-Windows-Portable.exe"
-          cp "$SRC" "$DST"
-          TAG="v${APP_VERSION}"
-          REPO="${GITHUB_REPOSITORY}"
-          node -e '
-            const fs = require("fs");
-            const crypto = require("crypto");
-            const [file, version, tag, repo] = process.argv.slice(1);
-            const buf = fs.readFileSync(file);
-            const sha256 = crypto.createHash("sha256").update(buf).digest("hex");
-            const manifest = {
-              version,
-              fileName: "SIQ-Windows-Portable.exe",
-              sha256,
-              sizeBytes: buf.length,
-              required: false,
-              releaseNotes: `SIQ Desktop ${tag} — Liquid header panels now fold back into their button when closing (no stray oval) and the button fades back in once the panel is gone. Includes SIQ Voice Engine v3 and the Nocturne UI.`,
-              releasedAt: new Date().toISOString(),
-              downloadUrl: `https://github.com/${repo}/releases/download/${tag}/SIQ-Windows-Portable.exe`,
-            };
-            fs.writeFileSync("release/latest.json", JSON.stringify(manifest, null, 2));
-            console.log(manifest);
-          ' "$DST" "$APP_VERSION" "$TAG" "$REPO"
+          NOTES="siqord v${APP_VERSION}"
+          if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
+            git fetch --force origin "refs/tags/${GITHUB_REF_NAME}:refs/tags/${GITHUB_REF_NAME}"
+            MSG="$(git tag -l --format='%(contents)' "${GITHUB_REF_NAME}" | sed '/^-----BEGIN PGP/,$d')"
+            if [[ -n "${MSG// /}" ]]; then NOTES="$MSG"; fi
+          fi
+          {
+            echo "RELEASE_NOTES<<__NOTES__"
+            echo "$NOTES"
+            echo "__NOTES__"
+          } >> "$GITHUB_ENV"
+
+      - name: Stage release artifacts and generate latest.json
+        shell: bash
+        # versioned file name, sha256 manifest, and a check that the exe really is this version
+        run: node apps/desktop/scripts/stage-release.mjs --notes "$RELEASE_NOTES"
 
       - name: Publish GitHub Release atomically
         if: startsWith(github.ref, 'refs/tags/v')
@@ -98,17 +89,15 @@ jobs:
           set -e
           TAG="${GITHUB_REF_NAME}"
           REPO="${GITHUB_REPOSITORY}"
+          EXE="release/siqord-v${APP_VERSION}-windows-portable.exe"
           prerelease_args=()
           if [[ "$TAG" == *-* ]]; then prerelease_args+=(--prerelease); fi
 
           if ! gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
             gh release create "$TAG" --repo "$REPO" \
-              --draft --title "SIQ Desktop $TAG" --generate-notes "${prerelease_args[@]}"
+              --draft --title "siqord $TAG" --notes "$RELEASE_NOTES" "${prerelease_args[@]}"
           fi
 
-          gh release upload "$TAG" \
-            release/SIQ-Windows-Portable.exe \
-            release/latest.json \
-            --repo "$REPO" --clobber
+          gh release upload "$TAG" "$EXE" release/latest.json --repo "$REPO" --clobber
 
           gh release edit "$TAG" --draft=false --repo "$REPO"

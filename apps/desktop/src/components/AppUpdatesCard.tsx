@@ -56,45 +56,45 @@ export function AppUpdatesCard() {
     <div className="space-y-3 rounded-[var(--siq-r-md)] bg-white/[0.035] p-4">
       <div className="flex items-center justify-between gap-2">
         <div>
-          <h4 className="text-sm font-semibold text-zinc-100">App Updates</h4>
-          <p className="text-[11px] text-zinc-500">
-            In-place verified updates via {desktopServerOrigin || "siqord"}
+          <h4 className="text-[13px] font-semibold text-zinc-100">Updates</h4>
+          <p className="mt-0.5 text-[12px] text-zinc-500">
+            Verified in-place updates from {desktopServerOrigin ? new URL(desktopServerOrigin).host : "siqord"}
           </p>
         </div>
         <button
           type="button"
           onClick={() => void check(true)}
           disabled={checking}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.1] bg-[#16171D] px-3 py-1.5 text-xs font-medium text-zinc-200 transition-colors hover:border-emerald-400/50 hover:text-white disabled:opacity-50"
+          className="siq-btn siq-btn-sm"
         >
-          <RefreshCw size={13} className={checking ? "animate-spin" : ""} />
+          <RefreshCw size={14} className={checking ? "animate-spin" : ""} />
           Check now
         </button>
       </div>
 
       {!result ? (
-        <p className="text-xs text-zinc-400">Checking for updates…</p>
+        <p className="text-[12.5px] text-zinc-400">Checking for updates…</p>
       ) : !result.ok ? (
-        <p className="flex items-center gap-2 text-xs text-amber-300">
+        <p className="flex items-center gap-2 text-[12.5px] text-amber-300">
           <AlertTriangle size={14} className="shrink-0" />
           <span>{result.error}</span>
         </p>
       ) : result.updateAvailable && result.latest ? (
         <div className="space-y-2.5">
-          <div className="flex flex-wrap items-center gap-2 text-xs text-zinc-100">
-            <Download size={14} className="text-emerald-400" />
+          <div className="flex flex-wrap items-center gap-2 text-[12.5px] text-zinc-100">
+            <Download size={16} className="text-emerald-300" />
             <span>
               Version <b className="font-mono">v{result.latest.version}</b> is available (you have{" "}
               <span className="font-mono text-zinc-400">v{result.currentVersion}</span>)
             </span>
             {result.required && (
-              <span className="rounded-full border border-rose-500/40 bg-rose-500/10 px-2 py-0.5 text-[10px] font-medium text-rose-300">
+              <span className="siq-chip !bg-rose-500/15 !text-rose-300">
                 Required
               </span>
             )}
           </div>
           {result.latest.releaseNotes && (
-            <pre className="max-h-28 overflow-y-auto rounded-lg border border-white/[0.07] bg-[#090A0D] p-2.5 font-sans text-[11px] whitespace-pre-wrap text-zinc-400">
+            <pre className="max-h-28 overflow-y-auto rounded-[var(--siq-r-sm)] bg-black/25 p-3 font-sans text-[12px] leading-relaxed whitespace-pre-wrap text-zinc-400">
               {result.latest.releaseNotes}
             </pre>
           )}
@@ -103,22 +103,22 @@ export function AppUpdatesCard() {
               type="button"
               onClick={() => void updateNow()}
               disabled={updating || !result.latest.downloadUrl}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-400 px-3.5 py-2 text-xs font-semibold text-zinc-950 transition-colors hover:bg-emerald-300 disabled:opacity-40"
+              className="siq-btn siq-btn-primary"
             >
-              {updating ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />}
+              {updating ? <Loader2 size={16} className="animate-spin" /> : <Download size={16} />}
               Update now
             </button>
             {result.latest.sizeBytes != null && (
-              <span className="text-[11px] tabular-nums text-zinc-500">
+              <span className="text-[12px] tabular-nums text-zinc-500">
                 {formatBytes(result.latest.sizeBytes)}
               </span>
             )}
           </div>
-          {actionError && <p className="text-xs text-rose-300">{actionError}</p>}
+          {actionError && <p className="text-[12.5px] text-rose-300">{actionError}</p>}
         </div>
       ) : (
-        <p className="flex items-center gap-2 text-xs text-emerald-400">
-          <CheckCircle2 size={14} />
+        <p className="flex items-center gap-2 text-[12.5px] text-zinc-300">
+          <CheckCircle2 size={16} className="text-green-400" />
           <span>
             You are up to date (<span className="font-mono">v{result.currentVersion}</span>).
           </span>

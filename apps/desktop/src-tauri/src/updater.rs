@@ -109,7 +109,6 @@ struct PendingUpdate {
     checksum: String,
     size_bytes: Option<u64>,
     release_notes: Option<String>,
-    origin_host: String,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -531,7 +530,6 @@ pub async fn desktop_fetch_update(
             checksum: latest.checksum.to_lowercase(),
             size_bytes: latest.size_bytes,
             release_notes: latest.release_notes.clone(),
-            origin_host,
         });
         if already_staged {
             guard.staged_path = Some(staged);

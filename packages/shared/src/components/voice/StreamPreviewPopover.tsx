@@ -159,7 +159,7 @@ export function StreamPreviewPopover({
       <div className="relative mt-2.5 flex items-center justify-between px-0.5">
         <span className="text-[11px] font-medium text-zinc-400">Streaming Now</span>
         <span className="inline-flex items-center gap-1 rounded-md bg-gradient-to-r from-rose-500 to-rose-600 px-1.5 py-0.5 text-[9px] font-extrabold tracking-wider text-white shadow-[0_0_14px_rgba(244,63,94,0.55)]">
-          <span aria-hidden="true" className="h-1 w-1 animate-pulse rounded-full bg-white motion-reduce:animate-none" />
+          <span aria-hidden="true" className="h-1 w-1 animate-pulse rounded-full bg-white" />
           LIVE
         </span>
       </div>

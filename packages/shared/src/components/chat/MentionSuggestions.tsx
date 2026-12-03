@@ -1,7 +1,7 @@
 "use client";
 
 import { AtSign } from "lucide-react";
-import { motion, useReducedMotion } from "motion/react";
+import { motion } from "motion/react";
 import { Avatar } from "@siq/shared/components/ui/Avatar";
 import type { PublicUser } from "@siq/shared/lib/types";
 
@@ -16,7 +16,7 @@ export function MentionSuggestions({
   activeIndex: number;
   onSelect: (member: PublicUser) => void;
 }) {
-  const reducedMotion = useReducedMotion();
+  const reducedMotion = false;
   return (
     <motion.div
       initial={{ opacity: 0, y: reducedMotion ? 0 : 8, scale: reducedMotion ? 1 : 0.96 }}

@@ -87,6 +87,8 @@ export interface VoiceParticipantView {
   isLocal: boolean;
   isSpeaking: boolean;
   isMuted: boolean;
+  /** has turned their sound off; shown with a red headphone instead of the mic */
+  isDeafened: boolean;
   isCameraOn: boolean;
   isScreenSharing: boolean;
   cameraTrack: Track | null;
@@ -133,6 +135,8 @@ interface VoiceContextValue {
   siqNeuralState: SiqNeuralState;
   /** Krisp only runs on LiveKit Cloud; false on self-hosted LiveKit servers */
   krispAvailable: boolean;
+  /** what the workspace says about its voice server before any call (Krisp needs LiveKit Cloud) */
+  setKrispHint: (livekitCloud: boolean) => void;
   setNoiseMode: (mode: NoiseCancellationMode) => Promise<void>;
   echoCancellation: boolean;
   setEchoCancellation: (enabled: boolean) => Promise<void>;
@@ -217,7 +221,8 @@ function parseParticipantMeta(p: Participant): {
 function buildParticipantView(
   p: Participant,
   isLocal: boolean,
-  activeSpeakerIds: Set<string>
+  activeSpeakerIds: Set<string>,
+  localDeafened = false
 ): VoiceParticipantView {
   const meta = parseParticipantMeta(p);
   const micPub = p.getTrackPublication(Track.Source.Microphone);
@@ -240,6 +245,7 @@ function buildParticipantView(
     isLocal,
     isSpeaking: activeSpeakerIds.has(p.identity) && !isMuted,
     isMuted,
+    isDeafened: isLocal ? localDeafened : p.attributes?.deafened === "1",
     isCameraOn,
     isScreenSharing,
     cameraTrack: isCameraOn ? (camPub?.track ?? null) : null,
@@ -320,6 +326,13 @@ export function VoiceProvider({
   const serverHostRef = useRef<string>("");
   const isLiveKitCloudRef = useRef<boolean>(false);
   const [krispAvailable, setKrispAvailable] = useState(false);
+  const setKrispHint = useCallback((livekitCloud: boolean) => {
+    // the token response decides once a call starts; until then trust the workspace
+    if (!roomRef.current) {
+      isLiveKitCloudRef.current = livekitCloud;
+      setKrispAvailable(livekitCloud);
+    }
+  }, []);
 
   const [activeChannel, setActiveChannel] = useState<ChannelItem | null>(null);
   const [connectionState, setConnectionState] = useState<ConnectionState>(
@@ -362,6 +375,7 @@ export function VoiceProvider({
 
   const [isMuted, setIsMuted] = useState(false);
   const [isDeafened, setIsDeafened] = useState(false);
+  const isDeafenedRef = useRef(false);
   const [isCameraOn, setIsCameraOn] = useState(false);
   const [cameraFacingMode, setCameraFacingMode] = useState<CameraFacingMode>("user");
   const [isSwitchingCamera, setIsSwitchingCamera] = useState(false);
@@ -519,7 +533,7 @@ export function VoiceProvider({
 
     liveMap.set(
       room.localParticipant.identity,
-      buildParticipantView(room.localParticipant, true, speakers)
+      buildParticipantView(room.localParticipant, true, speakers, isDeafenedRef.current)
     );
 
     room.remoteParticipants.forEach((rp: RemoteParticipant) => {
@@ -1362,6 +1376,7 @@ export function VoiceProvider({
       setWatchTargetIdentity(null);
       setIsMuted(false);
       setIsDeafened(false);
+      isDeafenedRef.current = false;
       setIsCameraOn(false);
       setIsScreenSharing(false);
       await disconnect?.catch(() => {});
@@ -1421,6 +1436,7 @@ export function VoiceProvider({
             isLocal: false,
             isSpeaking: false,
             isMuted: false,
+            isDeafened: false,
             isCameraOn: false,
             isScreenSharing: Boolean(occ.isScreenSharing),
             cameraTrack: null,
@@ -1441,6 +1457,7 @@ export function VoiceProvider({
           isLocal: true,
           isSpeaking: false,
           isMuted: false,
+          isDeafened: false,
           isCameraOn: false,
           isScreenSharing: false,
           cameraTrack: null,
@@ -1580,6 +1597,7 @@ export function VoiceProvider({
           .on(RoomEvent.TrackSubscribed, handleRoomUpdate)
           .on(RoomEvent.TrackUnsubscribed, handleRoomUpdate)
           .on(RoomEvent.TrackMuted, handleRoomUpdate)
+          .on(RoomEvent.ParticipantAttributesChanged, handleRoomUpdate)
           .on(RoomEvent.TrackUnmuted, handleRoomUpdate)
           .on(RoomEvent.LocalTrackPublished, () => {
             if (roomRef.current !== room) return;
@@ -1753,6 +1771,8 @@ export function VoiceProvider({
     const nextEnabled = !room.localParticipant.isMicrophoneEnabled;
     if (nextEnabled && isDeafened) {
       setIsDeafened(false);
+      isDeafenedRef.current = false;
+      void room.localParticipant.setAttributes({ deafened: "0" }).catch(() => {});
     }
     try {
       await room.localParticipant.setMicrophoneEnabled(
@@ -1795,15 +1815,23 @@ export function VoiceProvider({
   const toggleDeafen = useCallback(async () => {
     const room = roomRef.current;
     if (!room) return;
+    const publishDeafened = (value: boolean) =>
+      room.localParticipant.setAttributes({ deafened: value ? "1" : "0" }).catch(() => {
+        // older servers / tokens without canUpdateOwnMetadata: others just won't see it
+      });
     if (!isDeafened) {
       preDeafenMutedRef.current = !room.localParticipant.isMicrophoneEnabled;
       setIsDeafened(true);
+      isDeafenedRef.current = true;
+      void publishDeafened(true);
       playSound("deafen");
       if (room.localParticipant.isMicrophoneEnabled) {
         await room.localParticipant.setMicrophoneEnabled(false);
       }
     } else {
       setIsDeafened(false);
+      isDeafenedRef.current = false;
+      void publishDeafened(false);
       playSound("undeafen");
       if (!preDeafenMutedRef.current) {
         await room.localParticipant.setMicrophoneEnabled(true).catch(() => {});
@@ -2186,6 +2214,7 @@ export function VoiceProvider({
       activeSiqEngine,
       siqNeuralState,
       krispAvailable,
+      setKrispHint,
       setNoiseMode,
       echoCancellation,
       setEchoCancellation,
@@ -2248,6 +2277,7 @@ export function VoiceProvider({
       activeSiqEngine,
       siqNeuralState,
       krispAvailable,
+      setKrispHint,
       setNoiseMode,
       echoCancellation,
       setEchoCancellation,

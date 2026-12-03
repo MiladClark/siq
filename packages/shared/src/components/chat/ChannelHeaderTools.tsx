@@ -135,7 +135,7 @@ export function ChannelHeaderTools({
       >
         <Pin
           className={`h-4 w-4 transition-transform duration-300 [transition-timing-function:var(--siq-ease-spring)] ${
-            open ? "-rotate-45" : "motion-safe:group-hover:-rotate-12"
+            open ? "-rotate-45" : "group-hover:-rotate-12"
           }`}
         />
       </button>

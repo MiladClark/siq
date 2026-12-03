@@ -34,7 +34,6 @@
     "dotenv-cli": "^8.0.0",
     "drizzle-kit": "^0.31.1",
     "tailwindcss": "^4.1.8",
-    "tsx": "^4.19.4",
     "typescript": "^5.8.3"
   }
 }

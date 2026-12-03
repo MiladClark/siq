@@ -14,12 +14,11 @@ import {
 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { createContext, useContext, useEffect, useRef, useState } from "react";
-import { sileo, Toaster as SileoToaster } from "sileo";
+import { createPortal } from "react-dom";
 import { useAnimatedIconHover } from "@siq/shared/components/ui/AnimatedIcon";
 import { BellIcon } from "@siq/shared/components/ui/animated-icons";
 import { Avatar } from "@siq/shared/components/ui/Avatar";
 import { HeaderPanel } from "@siq/shared/components/ui/HeaderPanel";
-import type { ToastStyle } from "@siq/shared/lib/preferences";
 import type { NotificationItem, NotificationKind } from "@siq/shared/lib/types";
 
 export interface SystemNotifyPayload {
@@ -27,6 +26,12 @@ export interface SystemNotifyPayload {
   title: string;
   message: string;
   source?: string;
+  /** play the notification sound (default: on for everything except clipboard confirmations) */
+  sound?: boolean;
+  /** also keep it in the notification inbox (errors and warnings always are) */
+  inbox?: boolean;
+  /** also raise an OS notification when the app is in the background; the string is the click route */
+  os?: string;
 }
 
 const SystemNotifyContext = createContext<(payload: SystemNotifyPayload) => void>(() => {});
@@ -68,7 +73,7 @@ function SystemKindBadge({
     case "error":
       return (
         <span
-          className={`inline-flex ${boxSize} shrink-0 items-center justify-center rounded-full border border-rose-500/30 bg-rose-500/15 text-rose-400 shadow-[0_0_16px_-4px_rgba(244,63,94,0.65)]`}
+          className={`inline-flex ${boxSize} shrink-0 items-center justify-center rounded-full bg-rose-500/15 text-rose-400`}
         >
           <AlertCircle className={iconSize} />
         </span>
@@ -76,7 +81,7 @@ function SystemKindBadge({
     case "warning":
       return (
         <span
-          className={`inline-flex ${boxSize} shrink-0 items-center justify-center rounded-full border border-amber-500/30 bg-amber-500/15 text-amber-400 shadow-[0_0_16px_-4px_rgba(245,158,11,0.6)]`}
+          className={`inline-flex ${boxSize} shrink-0 items-center justify-center rounded-full bg-amber-500/15 text-amber-400`}
         >
           <AlertTriangle className={iconSize} />
         </span>
@@ -84,7 +89,7 @@ function SystemKindBadge({
     case "info":
       return (
         <span
-          className={`inline-flex ${boxSize} shrink-0 items-center justify-center rounded-full border border-sky-500/30 bg-sky-500/15 text-sky-400 shadow-[0_0_16px_-4px_rgba(56,189,248,0.6)]`}
+          className={`inline-flex ${boxSize} shrink-0 items-center justify-center rounded-full bg-sky-500/15 text-sky-400`}
         >
           <Info className={iconSize} />
         </span>
@@ -92,38 +97,11 @@ function SystemKindBadge({
     case "success":
       return (
         <span
-          className={`inline-flex ${boxSize} shrink-0 items-center justify-center rounded-full border border-emerald-500/30 bg-emerald-500/15 text-emerald-400 shadow-[0_0_16px_-4px_rgb(var(--siq-accent-rgb)/0.65)]`}
+          className={`inline-flex ${boxSize} shrink-0 items-center justify-center rounded-full bg-emerald-500/15 text-emerald-400`}
         >
           <CheckCircle2 className={iconSize} />
         </span>
       );
-  }
-}
-
-function getProgressBarClass(kind?: NotificationKind): string {
-  switch (kind) {
-    case "error":
-      return "bg-rose-500 shadow-[0_0_10px_rgba(244,63,94,0.85)]";
-    case "warning":
-      return "bg-amber-400 shadow-[0_0_10px_rgba(251,191,36,0.8)]";
-    case "info":
-      return "bg-sky-400 shadow-[0_0_10px_rgba(56,189,248,0.8)]";
-    default:
-      return "bg-emerald-400 shadow-[0_0_10px_rgb(var(--siq-accent-rgb)/0.85)]";
-  }
-}
-
-// Kind-tinted light that washes in from the toast's leading edge
-function getToastGlowClass(kind?: NotificationKind): string {
-  switch (kind) {
-    case "error":
-      return "bg-[radial-gradient(70%_130%_at_0%_0%,rgba(244,63,94,0.14),transparent_70%)]";
-    case "warning":
-      return "bg-[radial-gradient(70%_130%_at_0%_0%,rgba(245,158,11,0.12),transparent_70%)]";
-    case "info":
-      return "bg-[radial-gradient(70%_130%_at_0%_0%,rgba(56,189,248,0.12),transparent_70%)]";
-    default:
-      return "bg-[radial-gradient(70%_130%_at_0%_0%,rgb(var(--siq-accent-rgb)/0.12),transparent_70%)]";
   }
 }
 
@@ -366,7 +344,7 @@ function NotificationPanelList({
               </div>
               {!item.read && (
                 <span className="relative mt-1.5 flex h-1.5 w-1.5 shrink-0">
-                  <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-rose-400 opacity-60 motion-reduce:animate-none" />
+                  <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-rose-400 opacity-60" />
                   <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-rose-500 shadow-[0_0_8px_rgba(244,63,94,0.85)]" />
                 </span>
               )}
@@ -378,29 +356,38 @@ function NotificationPanelList({
   );
 }
 
-const TOAST_DURATION_MS = 5000;
+const TOAST_DURATION_MS = 6000;
+const MAX_VISIBLE_TOASTS = 4;
 
+/*
+ * In-app toasts: a column of glass cards pinned top-right, under the header,
+ * newest on top. They render through a portal so the blur samples the page.
+ * Hovering the column pauses every timer. Entrance moves with transform only
+ * (opacity on a glass element switches its blur off while it animates).
+ */
 export function NotificationToasts({
   toasts,
-  toastStyle = "liquid",
+  topOffset = 64,
   onDismiss,
   onOpenChannel,
   onOpenNotification,
 }: {
   toasts: NotificationItem[];
-  toastStyle?: ToastStyle;
+  /** distance from the top of the window, so the column clears the header and an incoming-call card */
+  topOffset?: number;
   onDismiss: (id: string) => void;
   onOpenChannel: (channelId: string, toastId: string) => void;
   onOpenNotification?: (item: NotificationItem) => void;
 }) {
-  const [hovered, setHovered] = useState(false);
-  const visibleToasts = toasts.slice(-4);
+  const [paused, setPaused] = useState(false);
+  const [mounted, setMounted] = useState(false);
+  const visibleToasts = toasts.slice(-MAX_VISIBLE_TOASTS).reverse();
 
-  // Reset hover lock when the last toast disappears so future toasts never start stuck paused
+  useEffect(() => setMounted(true), []);
+
+  // a fresh toast never starts paused because the last one was dismissed under the pointer
   useEffect(() => {
-    if (visibleToasts.length === 0) {
-      setHovered(false);
-    }
+    if (visibleToasts.length === 0) setPaused(false);
   }, [visibleToasts.length]);
 
   const onDismissRef = useRef(onDismiss);
@@ -410,182 +397,58 @@ export function NotificationToasts({
   const onOpenNotificationRef = useRef(onOpenNotification);
   onOpenNotificationRef.current = onOpenNotification;
 
-  // Bridge incoming toasts to Sileo liquid pill toaster when toastStyle === "liquid"
-  const sileoIdMapRef = useRef<Map<string, string>>(new Map());
-  useEffect(() => {
-    if (toastStyle !== "liquid") {
-      if (sileoIdMapRef.current.size > 0) {
-        sileo.clear("bottom-right");
-        sileoIdMapRef.current.clear();
-      }
-      return;
-    }
+  if (!mounted) return null;
 
-    const activeIds = new Set(toasts.map((t) => t.id));
-    // Dismiss any Sileo toast whose backing item was removed (e.g., user opened the channel)
-    for (const [itemId, sileoId] of sileoIdMapRef.current.entries()) {
-      if (!activeIds.has(itemId)) {
-        sileo.dismiss(sileoId);
-        sileoIdMapRef.current.delete(itemId);
-      }
-    }
-
-    for (const toast of toasts) {
-      if (sileoIdMapRef.current.has(toast.id)) continue;
-
-      const sysKind = isSystemKind(toast.kind) ? toast.kind : null;
-      const title = toast.mentioned
-        ? `${toast.authorDisplayName} mentioned you`
-        : toast.channelName
-        ? `${toast.authorDisplayName} · ${sysKind ? toast.channelName : toast.dmConversationId ? `@${toast.channelName}` : `#${toast.channelName}`}`
-        : toast.authorDisplayName;
-
-      const descriptionText = sysKind
-        ? toast.content
-        : toast.content
-          ? truncatePreview(toast.content, 68)
-          : "Sent an attachment";
-
-      const isNavigable =
-        !sysKind && Boolean(toast.channelId || toast.dmConversationId);
-
-      const opts = {
-        title,
-        description: (
-          <span dir="auto" className="block text-xs leading-relaxed text-zinc-300">
-            {descriptionText}
-          </span>
-        ),
-        duration: TOAST_DURATION_MS,
-        fill: "#14161D",
-        roundness: 18,
-        autopilot: { expand: 160, collapse: TOAST_DURATION_MS - 450 },
-        ...(isNavigable
-          ? {
-              button: {
-                title: "Open",
-                onClick: () => {
-                  if (onOpenNotificationRef.current) {
-                    onOpenNotificationRef.current(toast);
-                  } else if (toast.channelId) {
-                    onOpenChannelRef.current(toast.channelId, toast.id);
-                  }
-                  const sid = sileoIdMapRef.current.get(toast.id);
-                  if (sid) sileo.dismiss(sid);
-                  sileoIdMapRef.current.delete(toast.id);
-                  onDismissRef.current(toast.id);
-                },
-              },
-            }
-          : {}),
-      };
-
-      let sileoId: string;
-      if (sysKind === "error") {
-        sileoId = sileo.error(opts);
-      } else if (sysKind === "warning") {
-        sileoId = sileo.warning(opts);
-      } else if (sysKind === "success") {
-        sileoId = sileo.success(opts);
-      } else if (sysKind === "info") {
-        sileoId = sileo.info(opts);
-      } else {
-        sileoId = sileo.action(opts);
-      }
-
-      sileoIdMapRef.current.set(toast.id, sileoId);
-    }
-  }, [toasts, toastStyle]);
-
-  if (toastStyle === "liquid") {
-    return (
-      <>
-        <svg aria-hidden="true" className="pointer-events-none absolute size-0">
-          <defs>
-            <filter id="siq-toast-outline" x="-10%" y="-10%" width="120%" height="120%" colorInterpolationFilters="sRGB">
-              <feMorphology in="SourceAlpha" operator="dilate" radius="1" result="outline-mask" />
-              <feFlood floodColor="var(--workspace-outline)" result="outline-color" />
-              <feComposite in="outline-color" in2="outline-mask" operator="in" />
-              <feComposite in="SourceGraphic" operator="over" />
-            </filter>
-          </defs>
-        </svg>
-        <SileoToaster
-          position="bottom-right"
-          theme="dark"
-          offset={{ bottom: 16, right: 16 }}
-          options={{
-            fill: "#14161D",
-            roundness: 18,
-            duration: TOAST_DURATION_MS,
-          }}
-        />
-      </>
-    );
-  }
-
-  const hasToasts = visibleToasts.length > 0;
-
-  return (
+  return createPortal(
     <div
       aria-live="polite"
-      onMouseEnter={() => {
-        if (hasToasts) setHovered(true);
+      aria-label="Notifications"
+      onPointerEnter={() => {
+        if (visibleToasts.length > 0) setPaused(true);
       }}
-      onMouseLeave={() => setHovered(false)}
-      onPointerLeave={() => setHovered(false)}
-      className={`fixed bottom-4 right-4 z-[110] flex w-[340px] max-w-[calc(100vw-2rem)] flex-col items-end ${
-        hasToasts ? "pointer-events-auto" : "pointer-events-none"
-      }`}
+      onPointerLeave={() => setPaused(false)}
+      className="siq-toast-stack"
+      style={{ top: topOffset }}
     >
-      <AnimatePresence mode="popLayout">
-        {visibleToasts.map((toast, idx) => {
-          const depthFromFront = visibleToasts.length - 1 - idx;
-          const isStacked = !hovered && depthFromFront > 0;
-          return (
-            <ToastCard
-              key={toast.id}
-              toast={toast}
-              depthFromFront={depthFromFront}
-              stacked={isStacked}
-              paused={hovered}
-              onDismiss={() => onDismissRef.current(toast.id)}
-              onOpen={() => {
-                if (isSystemKind(toast.kind) || (!toast.channelId && !toast.dmConversationId)) {
-                  onDismissRef.current(toast.id);
-                } else if (onOpenNotificationRef.current) {
-                  onOpenNotificationRef.current(toast);
-                  onDismissRef.current(toast.id);
-                } else {
-                  onOpenChannelRef.current(toast.channelId, toast.id);
-                }
-              }}
-            />
-          );
-        })}
+      <AnimatePresence initial={false}>
+        {visibleToasts.map((toast) => (
+          <ToastCard
+            key={toast.id}
+            toast={toast}
+            paused={paused}
+            onDismiss={() => onDismissRef.current(toast.id)}
+            onOpen={() => {
+              if (isSystemKind(toast.kind) || (!toast.channelId && !toast.dmConversationId)) {
+                onDismissRef.current(toast.id);
+              } else if (onOpenNotificationRef.current) {
+                onOpenNotificationRef.current(toast);
+                onDismissRef.current(toast.id);
+              } else {
+                onOpenChannelRef.current(toast.channelId, toast.id);
+              }
+            }}
+          />
+        ))}
       </AnimatePresence>
-    </div>
+    </div>,
+    document.body
   );
 }
 
 function ToastCard({
   toast,
-  depthFromFront,
-  stacked,
   paused,
   onDismiss,
   onOpen,
 }: {
   toast: NotificationItem;
-  depthFromFront: number;
-  stacked: boolean;
   paused: boolean;
   onDismiss: () => void;
   onOpen: () => void;
 }) {
   const sysKind = isSystemKind(toast.kind) ? toast.kind : null;
 
-  // Keep latest callbacks in refs so parent re-renders NEVER restart the toast timer
+  // latest callback in a ref so parent re-renders never restart the timer
   const onDismissRef = useRef(onDismiss);
   onDismissRef.current = onDismiss;
 
@@ -604,9 +467,8 @@ function ToastCard({
       lastTs = now;
       remainingMsRef.current = Math.max(0, remainingMsRef.current - dt);
 
-      const ratio = remainingMsRef.current / TOAST_DURATION_MS;
       if (progressBarRef.current) {
-        progressBarRef.current.style.transform = `scaleX(${ratio})`;
+        progressBarRef.current.style.transform = `scaleX(${remainingMsRef.current / TOAST_DURATION_MS})`;
       }
 
       if (remainingMsRef.current <= 0) {
@@ -616,7 +478,6 @@ function ToastCard({
         }
         return;
       }
-
       rafId = requestAnimationFrame(tick);
     };
 
@@ -624,88 +485,71 @@ function ToastCard({
     return () => cancelAnimationFrame(rafId);
   }, [paused]);
 
-  const stackScale = stacked ? Math.max(0.88, 1 - depthFromFront * 0.045) : 1;
-  const stackOpacity = stacked ? Math.max(0.55, 1 - depthFromFront * 0.18) : 1;
+  const where = toast.channelName
+    ? sysKind
+      ? toast.channelName
+      : toast.dmConversationId
+        ? "Direct message"
+        : `#${toast.channelName}`
+    : null;
+
+  const body = sysKind ? (
+    toast.content
+  ) : toast.content ? (
+    truncatePreview(toast.content, 140)
+  ) : (
+    <span className="inline-flex items-center gap-1">
+      <Paperclip className="size-3" />
+      Sent an attachment
+    </span>
+  );
 
   return (
     <motion.div
-      layout
-      initial={{ opacity: 0, y: 24, scale: 0.92 }}
-      animate={{
-        opacity: stackOpacity,
-        y: 0,
-        scale: stackScale,
-        marginBottom: stacked ? -56 : depthFromFront === 0 ? 0 : 10,
-      }}
-      exit={{ opacity: 0, x: 44, scale: 0.94 }}
-      transition={{ type: "spring", stiffness: 420, damping: 32 }}
-      style={{ zIndex: 20 - depthFromFront }}
-      className={`siq-glass pointer-events-auto relative w-full origin-bottom overflow-hidden rounded-2xl transition-colors ${
-        paused ? "!border-white/[0.18]" : ""
-      }`}
+      layout="position"
+      initial={{ x: 32, scale: 0.98 }}
+      animate={{ x: 0, scale: 1, opacity: 1 }}
+      exit={{ x: 32, opacity: 0, transition: { duration: 0.16, ease: "easeIn" } }}
+      transition={{ type: "spring", stiffness: 520, damping: 38 }}
+      className="siq-toast siq-float"
+      data-kind={sysKind ?? "message"}
     >
-      <span
-        aria-hidden="true"
-        className={`pointer-events-none absolute inset-0 -z-10 ${getToastGlowClass(toast.kind)}`}
-      />
-      <div
-        onClick={onOpen}
-        role="button"
-        tabIndex={0}
-        onKeyDown={(e) => {
-          if (e.key === "Enter" || e.key === " ") onOpen();
-        }}
-        className="flex cursor-pointer items-start gap-3 px-3.5 py-3 pr-8 outline-none transition-colors hover:bg-white/[0.035] focus-visible:bg-white/[0.04] focus-visible:shadow-[inset_0_0_0_1px_rgb(var(--siq-accent-rgb)/0.45)]"
+      <motion.div
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1, transition: { duration: 0.18, delay: 0.04 } }}
       >
-        {sysKind ? (
-          <SystemKindBadge kind={sysKind} size="md" />
-        ) : (
-          <Avatar
-            name={toast.authorDisplayName}
-            color={toast.authorAvatarColor}
-            avatarUrl={toast.authorAvatarUrl}
-            size="md"
-          />
-        )}
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-1.5">
-            <span dir="auto" className="truncate text-xs font-semibold text-zinc-100">
-              {toast.authorDisplayName}
-            </span>
-            {toast.channelName && (
-              <span className="inline-flex shrink-0 items-center gap-0.5 rounded-md bg-white/[0.05] px-1.5 py-0.5 text-[10px] font-medium text-zinc-400 ring-1 ring-inset ring-white/[0.06]">
-                {!sysKind &&
-                  (toast.dmConversationId ? (
-                    <AtSign className="h-2.5 w-2.5" />
-                  ) : (
-                    <Hash className="h-2.5 w-2.5" />
-                  ))}
-                <span dir="auto" className="max-w-[90px] truncate">
-                  {toast.channelName}
+        <button type="button" onClick={onOpen} className="siq-toast-body">
+          {sysKind ? (
+            <SystemKindBadge kind={sysKind} size="md" />
+          ) : (
+            <Avatar
+              name={toast.authorDisplayName}
+              color={toast.authorAvatarColor}
+              avatarUrl={toast.authorAvatarUrl}
+              size="md"
+            />
+          )}
+          <span className="min-w-0 flex-1">
+            <span className="flex min-w-0 items-baseline gap-1.5">
+              <span dir="auto" className="truncate text-[13px] font-semibold leading-5 text-[var(--siq-text-1)]">
+                {toast.authorDisplayName}
+              </span>
+              {where && (
+                <span dir="auto" className="min-w-0 shrink truncate text-[11px] leading-5 text-[var(--siq-text-3)]">
+                  {where}
                 </span>
-              </span>
-            )}
-          </div>
-          <p
-            dir="auto"
-            className={`mt-1 text-xs text-zinc-400 ${
-              sysKind ? "line-clamp-2 leading-relaxed" : "truncate"
-            }`}
-          >
-            {toast.mentioned && <span className="mr-1 text-emerald-300">Mentioned you</span>}
-            {sysKind ? (
-              toast.content
-            ) : toast.content ? (
-              truncatePreview(toast.content, 38)
-            ) : (
-              <span className="inline-flex items-center gap-1">
-                <Paperclip className="h-3 w-3" />
-                Sent an attachment
-              </span>
-            )}
-          </p>
-        </div>
-      </div>
+              )}
+            </span>
+            <span
+              dir="auto"
+              className="mt-0.5 line-clamp-2 block break-words text-[12.5px] leading-[18px] text-[var(--siq-text-2)]"
+            >
+              {toast.mentioned && <span className="mr-1 font-medium text-emerald-300">Mentioned you</span>}
+              {body}
+            </span>
+          </span>
+        </button>
+      </motion.div>
 
       <button
         type="button"
@@ -715,18 +559,13 @@ function ToastCard({
           onDismissRef.current();
         }}
         aria-label="Dismiss notification"
-        className="siq-press absolute right-2 top-2 rounded-lg p-1 text-zinc-500 hover:bg-white/[0.08] hover:text-zinc-200"
+        className="siq-icon-btn siq-toast-close"
       >
-        <X className="h-3.5 w-3.5" />
+        <X className="size-3.5" />
       </button>
 
-      {/* Precision RAF Progress Bar (pauses cleanly on hover, resumes smoothly on unhover) */}
-      <div className="h-[2.5px] w-full bg-white/[0.04]">
-        <div
-          ref={progressBarRef}
-          style={{ transform: "scaleX(1)" }}
-          className={`h-full origin-left will-change-transform ${getProgressBarClass(toast.kind)}`}
-        />
+      <div className="siq-toast-progress" aria-hidden="true">
+        <div ref={progressBarRef} style={{ transform: "scaleX(1)" }} />
       </div>
     </motion.div>
   );

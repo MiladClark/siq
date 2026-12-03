@@ -1,6 +1,6 @@
 "use client";
 
-import { AnimatePresence, motion, useMotionTemplate, useMotionValue } from "motion/react";
+import { AnimatePresence, motion } from "motion/react";
 import { type ReactNode, useState } from "react";
 
 /* ============================================================================
@@ -44,65 +44,7 @@ export function SlidingNumber({
 }
 
 /* ============================================================================
- * 2. SpotlightCard (Crisp hairline radial cursor spotlight — anti-slop studio card)
- * ============================================================================ */
-export function SpotlightCard({
-  children,
-  className = "",
-  spotlightColor = "rgb(var(--siq-accent-rgb) / 0.12)",
-  active = false,
-  onContextMenu,
-  onClick,
-}: {
-  children: ReactNode;
-  className?: string;
-  spotlightColor?: string;
-  active?: boolean;
-  onContextMenu?: (e: React.MouseEvent<HTMLDivElement>) => void;
-  onClick?: (e: React.MouseEvent<HTMLDivElement>) => void;
-}) {
-  const mouseX = useMotionValue(-200);
-  const mouseY = useMotionValue(-200);
-
-  function handleMouseMove(e: React.MouseEvent<HTMLDivElement>) {
-    const rect = e.currentTarget.getBoundingClientRect();
-    mouseX.set(e.clientX - rect.left);
-    mouseY.set(e.clientY - rect.top);
-  }
-
-  function handleMouseLeave() {
-    mouseX.set(-200);
-    mouseY.set(-200);
-  }
-
-  const spotlightBg = useMotionTemplate`radial-gradient(240px circle at ${mouseX}px ${mouseY}px, ${spotlightColor}, transparent 75%)`;
-
-  return (
-    <div
-      onMouseMove={handleMouseMove}
-      onMouseLeave={handleMouseLeave}
-      onContextMenu={onContextMenu}
-      onClick={onClick}
-      className={`group/spot relative overflow-hidden ${className}`}
-    >
-      <motion.div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-0 z-0 opacity-0 transition-opacity duration-300 group-hover/spot:opacity-100"
-        style={{ background: spotlightBg }}
-      />
-      {active && (
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-0 z-0 bg-[radial-gradient(ellipse_at_top,rgb(var(--siq-accent-rgb)/0.14),transparent_65%)]"
-        />
-      )}
-      {children}
-    </div>
-  );
-}
-
-/* ============================================================================
- * 3. FloatingDock & DockItem — icon-only glass call dock
+ * 2. FloatingDock & DockItem — icon-only glass call dock
  *    One 40px square per action, fills instead of outlines, a glass tooltip on
  *    hover. No magnification; only colour changes.
  * ============================================================================ */
@@ -132,7 +74,6 @@ export function DockItem({
   solidDanger = false,
   disabled = false,
   live = false,
-  badge,
   className = "",
 }: {
   children: ReactNode;
@@ -144,8 +85,6 @@ export function DockItem({
   disabled?: boolean;
   /** Small red dot: this action is currently broadcasting */
   live?: boolean;
-  /** @deprecated text badges were replaced by the `live` dot */
-  badge?: string;
   className?: string;
 }) {
   const [hovered, setHovered] = useState(false);
@@ -189,7 +128,7 @@ export function DockItem({
         } ${surfaceClass} ${className}`}
       >
         {children}
-        {(live || badge) && (
+        {live && (
           <span
             aria-hidden="true"
             className="absolute right-1.5 top-1.5 size-2 rounded-full bg-red-500 shadow-[0_0_0_2px_rgb(24_24_28)]"
@@ -197,50 +136,5 @@ export function DockItem({
         )}
       </button>
     </div>
-  );
-}
-
-/* ============================================================================
- * 4. StatusPill (Kibo UI inspired live hardware status badge)
- * ============================================================================ */
-export function StatusPill({
-  label,
-  tone = "emerald",
-  pulse = false,
-  className = "",
-}: {
-  label: string;
-  tone?: "emerald" | "amber" | "rose" | "zinc";
-  pulse?: boolean;
-  className?: string;
-}) {
-  const styles = {
-    emerald: "border-emerald-500/30 bg-emerald-500/[0.1] text-emerald-300",
-    amber: "border-amber-500/30 bg-amber-500/[0.1] text-amber-300",
-    rose: "border-rose-500/30 bg-rose-500/[0.12] text-rose-300",
-    zinc: "border-white/[0.1] bg-white/[0.04] text-zinc-300",
-  }[tone];
-
-  const dot = {
-    emerald: "bg-emerald-400",
-    amber: "bg-amber-400",
-    rose: "bg-rose-400",
-    zinc: "bg-zinc-400",
-  }[tone];
-
-  return (
-    <span
-      className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[10px] font-semibold tracking-wide ${styles} ${className}`}
-    >
-      <span className="relative flex h-1.5 w-1.5">
-        {pulse && (
-          <span
-            className={`absolute inline-flex h-full w-full animate-ping rounded-full opacity-75 ${dot}`}
-          />
-        )}
-        <span className={`relative inline-flex h-1.5 w-1.5 rounded-full ${dot}`} />
-      </span>
-      <span>{label}</span>
-    </span>
   );
 }

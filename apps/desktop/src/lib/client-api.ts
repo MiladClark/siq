@@ -80,3 +80,52 @@ export async function downloadFile(url: string, name: string): Promise<string | 
   }
   return undefined;
 }
+
+export interface SystemNotice {
+  title: string;
+  body: string;
+  /** a newer notice with the same tag replaces the older one */
+  tag?: string;
+  /** handed back to the click handler, e.g. "dm:<id>" or "channel:<serverId>:<id>" */
+  route?: string;
+}
+
+export function systemNotificationsSupported(): boolean {
+  return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+}
+
+/** Windows toasts need no permission prompt. */
+export async function ensureSystemNotificationPermission(): Promise<boolean> {
+  return systemNotificationsSupported();
+}
+
+/** Shows a native Windows toast and flashes the taskbar button (notify.rs). */
+export function showSystemNotification(notice: SystemNotice): void {
+  if (!systemNotificationsSupported()) return;
+  void import("@tauri-apps/api/core")
+    .then(({ invoke }) =>
+      invoke("desktop_notify", {
+        title: notice.title,
+        body: notice.body,
+        tag: notice.tag ?? null,
+        route: notice.route ?? null,
+      })
+    )
+    .catch(() => {});
+}
+
+export function onSystemNotificationClick(handler: (route: string) => void): () => void {
+  if (!systemNotificationsSupported()) return () => {};
+  let disposed = false;
+  let unlisten: (() => void) | null = null;
+  void import("@tauri-apps/api/event").then(({ listen }) =>
+    listen<string>("siq://notification-activated", (event) => handler(String(event.payload ?? ""))).then((fn) => {
+      if (disposed) fn();
+      else unlisten = fn;
+    })
+  );
+  return () => {
+    disposed = true;
+    unlisten?.();
+  };
+}
