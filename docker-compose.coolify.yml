@@ -70,6 +70,8 @@ services:
 
   postgres:
     image: ${POSTGRES_IMAGE:-postgres:17-alpine}
+    # use the copy already on the server; a slow registry mirror must not fail a deploy
+    pull_policy: missing
     restart: unless-stopped
     environment:
       POSTGRES_DB: siq
@@ -87,6 +89,8 @@ services:
 
   livekit:
     image: ${LIVEKIT_IMAGE:-livekit/livekit-server:v1.13.11}
+    # pinned tag: pull only when it is not on the server yet (bumping the tag pulls once)
+    pull_policy: missing
     restart: unless-stopped
     expose:
       - "7880"
