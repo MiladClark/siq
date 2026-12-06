@@ -11,13 +11,15 @@ import {
   Rocket,
   X,
 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import {
   formatBytes,
   type UpdateAvailablePayload,
   type UpdateProgress,
 } from "@siq/shared/lib/update-types";
+
+export const UPDATE_FOCUS_EVENT = "siq:update-focus";
 
 interface UpdateWidgetProps {
   progress: UpdateProgress;
@@ -43,9 +45,10 @@ const TITLE: Record<UpdateProgress["phase"], string> = {
 };
 
 /**
- * Compact floating card in the bottom-right corner that drives the entire SIQ
+ * Compact glass card in the bottom-right corner that drives the whole siqord
  * update flow (download → pause/resume → verify → install & restart) without
- * interrupting voice or chat. Collapses neatly into a pill the user can reopen.
+ * interrupting voice or chat. Collapses into a pill the user can reopen; a click
+ * on the "update available" system notification reopens it too.
  */
 export function UpdateWidget({
   progress,
@@ -58,6 +61,13 @@ export function UpdateWidget({
   onRetry,
 }: UpdateWidgetProps) {
   const [collapsed, setCollapsed] = useState(false);
+
+  // the Windows notification for a new version brings the card back open
+  useEffect(() => {
+    const open = () => setCollapsed(false);
+    window.addEventListener(UPDATE_FOCUS_EVENT, open);
+    return () => window.removeEventListener(UPDATE_FOCUS_EVENT, open);
+  }, []);
 
   if (typeof document === "undefined") return null;
 
@@ -75,10 +85,10 @@ export function UpdateWidget({
       <button
         type="button"
         onClick={() => setCollapsed(false)}
-        className="fixed bottom-4 right-4 z-[200] flex items-center gap-2 rounded-full border border-white/[0.12] bg-[#0D0E12] px-3.5 py-2 text-xs font-medium text-zinc-200 shadow-lg shadow-black/50 transition-colors hover:border-emerald-400/50 hover:text-white"
+        className="siq-float fixed bottom-4 right-4 z-[200] flex h-9 items-center gap-2 rounded-full px-3.5 text-xs font-medium text-[var(--siq-text-1)] transition-colors hover:text-white"
       >
         {phase === "downloading" && (
-          <Loader2 size={13} className="animate-spin text-emerald-400" />
+          <Loader2 className="size-3.5 animate-spin text-emerald-400" />
         )}
         <span className="tabular-nums">
           {phase === "downloading"
@@ -89,21 +99,21 @@ export function UpdateWidget({
                 ? "Update paused"
                 : "Update available"}
         </span>
-        <ChevronUp size={14} className="text-zinc-400" />
+        <ChevronUp className="size-4 text-[var(--siq-text-3)]" />
       </button>,
       document.body
     );
   }
 
   const card = (
-    <div className="siq-bezel fixed bottom-4 right-4 z-[200] w-[340px] max-w-[calc(100vw-2rem)] overflow-hidden rounded-2xl border border-white/[0.11] bg-[#0D0E12] shadow-2xl shadow-black/60">
+    <div className="siq-float fixed bottom-4 right-4 z-[200] w-[340px] max-w-[calc(100vw-2rem)] overflow-hidden rounded-[var(--siq-r-lg)] text-[var(--siq-text-1)]">
       {/* Header */}
       <div className="flex items-center justify-between gap-2 px-4 pt-3.5">
         <div className="min-w-0">
-          <p className="truncate text-sm font-semibold text-zinc-100">
+          <p className="truncate text-[13px] font-semibold leading-5">
             {TITLE[phase]}
             {version && phase === "idle" && (
-              <span className="ml-2 font-mono text-xs font-normal text-emerald-300">
+              <span className="ml-2 font-mono text-xs font-normal text-[var(--siq-text-3)]">
                 v{version}
               </span>
             )}
@@ -112,10 +122,10 @@ export function UpdateWidget({
         <button
           type="button"
           onClick={() => setCollapsed(true)}
-          className="shrink-0 rounded-lg p-1 text-zinc-400 transition-colors hover:bg-white/[0.06] hover:text-zinc-100"
+          className="siq-icon-btn !size-7 shrink-0"
           aria-label="Collapse update panel"
         >
-          <ChevronDown size={18} />
+          <ChevronDown className="size-4" />
         </button>
       </div>
 
@@ -123,18 +133,18 @@ export function UpdateWidget({
         {/* Available — waiting for user approval */}
         {phase === "idle" && (
           <>
-            <p className="text-xs leading-relaxed text-zinc-400">
-              A newer SIQ desktop build is ready. With your approval, it downloads in the
-              background without dropping voice.
+            <p className="text-[12.5px] leading-[18px] text-[var(--siq-text-2)]">
+              A new version of siqord is out. It downloads in the background without
+              dropping your voice call.
             </p>
             {available?.releaseNotes && (
-              <pre className="mt-2 max-h-24 overflow-y-auto rounded-lg border border-white/[0.06] bg-[#090A0D] p-2.5 font-sans text-[11px] whitespace-pre-wrap text-zinc-300">
+              <pre className="mt-2.5 max-h-28 overflow-y-auto rounded-[var(--siq-r-sm)] bg-[var(--siq-fill-1)] p-2.5 font-sans text-[11.5px] leading-[17px] whitespace-pre-wrap text-[var(--siq-text-2)]">
                 {available.releaseNotes}
               </pre>
             )}
             <div className="mt-3 flex items-center justify-between gap-2">
               {available?.sizeBytes ? (
-                <span className="text-[11px] tabular-nums text-zinc-500">
+                <span className="text-[11px] tabular-nums text-[var(--siq-text-3)]">
                   {formatBytes(available.sizeBytes)}
                 </span>
               ) : (
@@ -145,7 +155,7 @@ export function UpdateWidget({
                   <button
                     type="button"
                     onClick={onCancel}
-                    className="rounded-lg px-2.5 py-1.5 text-xs font-medium text-zinc-400 transition-colors hover:bg-white/[0.06] hover:text-zinc-200"
+                    className="siq-btn siq-btn-sm siq-btn-ghost"
                   >
                     Later
                   </button>
@@ -153,9 +163,9 @@ export function UpdateWidget({
                 <button
                   type="button"
                   onClick={onDownload}
-                  className="flex items-center gap-1.5 rounded-lg bg-emerald-400 px-3 py-1.5 text-xs font-semibold text-zinc-950 transition-colors hover:bg-emerald-300"
+                  className="siq-btn siq-btn-sm siq-btn-primary"
                 >
-                  <Download size={14} /> Download
+                  <Download className="size-3.5" /> Download
                 </button>
               </div>
             </div>
@@ -165,7 +175,7 @@ export function UpdateWidget({
         {/* Downloading / Paused / Verifying / Applying / Restarting */}
         {showBar && (
           <>
-            <div className="h-2 overflow-hidden rounded-full bg-white/[0.08]">
+            <div className="h-1.5 overflow-hidden rounded-full bg-[var(--siq-fill-2)]">
               {indeterminate ? (
                 <div className="h-full w-1/3 animate-pulse rounded-full bg-emerald-400" />
               ) : (
@@ -177,7 +187,7 @@ export function UpdateWidget({
             </div>
 
             <div className="mt-2 flex items-center justify-between gap-2">
-              <p className="flex items-center gap-1.5 text-xs tabular-nums text-zinc-400">
+              <p className="flex items-center gap-1.5 text-xs tabular-nums text-[var(--siq-text-2)]">
                 {phase === "downloading" && Boolean(progress.bytesTotal) ? (
                   <>
                     <span>
@@ -186,7 +196,7 @@ export function UpdateWidget({
                     </span>
                     {Boolean(progress.bytesPerSec) && (
                       <>
-                        <span className="text-zinc-600">•</span>
+                        <span className="text-[var(--siq-text-4)]">•</span>
                         <span>{formatBytes(progress.bytesPerSec ?? 0)}/s</span>
                       </>
                     )}
@@ -202,32 +212,32 @@ export function UpdateWidget({
                     <button
                       type="button"
                       onClick={onPause}
-                      className="rounded-lg p-1.5 text-zinc-300 transition-colors hover:bg-white/[0.06] hover:text-white"
+                      className="siq-icon-btn !size-7"
                       aria-label="Pause download"
                       title="Pause"
                     >
-                      <Pause size={15} />
+                      <Pause className="size-3.5" />
                     </button>
                   ) : (
                     <button
                       type="button"
                       onClick={onResume}
-                      className="rounded-lg p-1.5 text-emerald-400 transition-colors hover:bg-white/[0.06]"
+                      className="siq-icon-btn !size-7 !text-emerald-400"
                       aria-label="Resume download"
                       title="Resume"
                     >
-                      <Play size={15} />
+                      <Play className="size-3.5" />
                     </button>
                   )}
                   {!required && (
                     <button
                       type="button"
                       onClick={onCancel}
-                      className="rounded-lg p-1.5 text-zinc-400 transition-colors hover:bg-white/[0.06] hover:text-rose-300"
+                      className="siq-icon-btn !size-7 hover:!text-rose-300"
                       aria-label="Cancel update"
                       title="Cancel"
                     >
-                      <X size={15} />
+                      <X className="size-3.5" />
                     </button>
                   )}
                 </div>
@@ -239,16 +249,16 @@ export function UpdateWidget({
         {/* Verified and ready to install */}
         {phase === "ready" && (
           <>
-            <p className="text-xs leading-relaxed text-zinc-400">
-              SIQ{version ? ` v${version}` : ""} is verified and ready. SIQ will close briefly to
-              replace itself and reopen automatically.
+            <p className="text-[12.5px] leading-[18px] text-[var(--siq-text-2)]">
+              siqord{version ? ` ${version}` : ""} is downloaded and verified. The app closes for a
+              moment to update itself and reopens on its own.
             </p>
             <div className="mt-3 flex justify-end gap-2">
               {!required && (
                 <button
                   type="button"
                   onClick={onCancel}
-                  className="rounded-lg px-3 py-1.5 text-xs font-medium text-zinc-300 transition-colors hover:bg-white/[0.06]"
+                  className="siq-btn siq-btn-sm siq-btn-ghost"
                 >
                   Cancel
                 </button>
@@ -256,9 +266,9 @@ export function UpdateWidget({
               <button
                 type="button"
                 onClick={onInstall}
-                className="flex items-center gap-1.5 rounded-lg bg-emerald-400 px-3 py-1.5 text-xs font-semibold text-zinc-950 transition-colors hover:bg-emerald-300"
+                className="siq-btn siq-btn-sm siq-btn-primary"
               >
-                <Rocket size={14} /> Install &amp; restart
+                <Rocket className="size-3.5" /> Install &amp; restart
               </button>
             </div>
           </>
@@ -267,7 +277,7 @@ export function UpdateWidget({
         {/* Error */}
         {phase === "error" && (
           <>
-            <p className="text-xs leading-relaxed text-rose-300">
+            <p className="text-[12.5px] leading-[18px] text-rose-300">
               {progress.error || "Something went wrong while updating siqord."}
             </p>
             <div className="mt-3 flex justify-end gap-2">
@@ -275,7 +285,7 @@ export function UpdateWidget({
                 <button
                   type="button"
                   onClick={onCancel}
-                  className="rounded-lg px-3 py-1.5 text-xs font-medium text-zinc-300 transition-colors hover:bg-white/[0.06]"
+                  className="siq-btn siq-btn-sm siq-btn-ghost"
                 >
                   Dismiss
                 </button>
@@ -283,9 +293,9 @@ export function UpdateWidget({
               <button
                 type="button"
                 onClick={onRetry}
-                className="flex items-center gap-1.5 rounded-lg bg-emerald-400 px-3 py-1.5 text-xs font-semibold text-zinc-950 transition-colors hover:bg-emerald-300"
+                className="siq-btn siq-btn-sm siq-btn-primary"
               >
-                <RefreshCw size={14} /> Retry
+                <RefreshCw className="size-3.5" /> Retry
               </button>
             </div>
           </>

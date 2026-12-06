@@ -1,7 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { loadAppPreferences } from "@siq/shared/lib/preferences";
+import { playSound } from "@siq/shared/lib/sounds";
 import type { UpdateAvailablePayload, UpdateProgress } from "@siq/shared/lib/update-types";
+import { onSystemNotificationClick, showSystemNotification } from "../lib/client-api";
 import {
   cancelDesktopUpdate,
   fetchDesktopUpdate,
@@ -12,7 +15,7 @@ import {
   startDesktopUpdate,
   subscribeDesktopUpdates,
 } from "../lib/desktop-updater";
-import { UpdateWidget } from "./UpdateWidget";
+import { UPDATE_FOCUS_EVENT, UpdateWidget } from "./UpdateWidget";
 
 const IDLE: UpdateProgress = { phase: "idle", percent: 0, message: "" };
 const ACTIVE_PHASES: UpdateProgress["phase"][] = [
@@ -26,6 +29,37 @@ const ACTIVE_PHASES: UpdateProgress["phase"][] = [
 ];
 
 const CHECK_INTERVAL_MS = 30 * 60 * 1000;
+const ANNOUNCED_KEY = "siqord_update_announced";
+
+/**
+ * A new version is announced once: the notification sound, and a Windows
+ * notification when siqord is hidden in the tray or in the background. Later
+ * checks (every 30 min) only keep the in-app card up.
+ */
+function announceUpdate(version: string) {
+  let announced: string | null = null;
+  try {
+    announced = window.localStorage.getItem(ANNOUNCED_KEY);
+  } catch {
+    // storage blocked: announce every time rather than never
+  }
+  if (announced === version) return;
+  try {
+    window.localStorage.setItem(ANNOUNCED_KEY, version);
+  } catch {
+    // ignore
+  }
+  playSound("notification");
+  const inBackground = document.visibilityState !== "visible" || !document.hasFocus();
+  if (inBackground && loadAppPreferences().systemNotifications) {
+    showSystemNotification({
+      title: `siqord ${version} is available`,
+      body: "Click to download the update. Your call keeps going while it downloads.",
+      tag: "siqord-update",
+      route: "update",
+    });
+  }
+}
 
 export function UpdateRoot() {
   const [available, setAvailable] = useState<UpdateAvailablePayload | null>(null);
@@ -66,6 +100,7 @@ export function UpdateRoot() {
         if (!active) return;
         requiredRef.current = Boolean(payload.required);
         setAvailable(payload);
+        announceUpdate(payload.version);
         setProgress((prev) =>
           ACTIVE_PHASES.includes(prev.phase) ? prev : { ...IDLE, version: payload.version }
         );
@@ -105,6 +140,11 @@ export function UpdateRoot() {
       }
     });
 
+    // clicking the "update available" notification reopens the card
+    const stopNoticeClicks = onSystemNotificationClick((route) => {
+      if (route === "update") window.dispatchEvent(new Event(UPDATE_FOCUS_EVENT));
+    });
+
     const initialTimer = window.setTimeout(() => {
       if (active) void fetchDesktopUpdate(false);
     }, 2500);
@@ -117,6 +157,7 @@ export function UpdateRoot() {
       active = false;
       window.clearTimeout(initialTimer);
       window.clearInterval(periodicTimer);
+      stopNoticeClicks();
       cleanupEvents?.();
     };
   }, [hide, startDownload]);
