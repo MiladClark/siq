@@ -27,9 +27,9 @@ function getSignalStyle(pingMs: number | null) {
   }
   if (pingMs < 110) {
     return {
-      box: "bg-emerald-500/15 text-emerald-400 border-emerald-500/25",
-      text: "text-emerald-400",
-      stroke: "#34d399",
+      box: "bg-green-500/15 text-green-400 border-green-500/25",
+      text: "text-green-400",
+      stroke: "#22c55e",
     };
   }
   if (pingMs < 230) {
@@ -55,10 +55,10 @@ function describeNoiseEngine(
     if (siq === "ultra") {
       return neural === "loading" || neural === "priming"
         ? { label: "SIQ AI · Ultra · loading", tone: "text-amber-300" }
-        : { label: "SIQ AI · Ultra", tone: "text-emerald-300" };
+        : { label: "SIQ AI · Ultra", tone: "text-green-400" };
     }
-    if (siq === "fast") return { label: "SIQ AI · Fast", tone: "text-emerald-300" };
-    return { label: "SIQ AI · Low latency", tone: "text-emerald-300" };
+    if (siq === "fast") return { label: "SIQ AI · Fast", tone: "text-green-400" };
+    return { label: "SIQ AI · Low latency", tone: "text-green-400" };
   }
   return { label: NOISE_ENGINE_NAME[mode], tone: mode === "off" ? "text-zinc-400" : "text-zinc-100" };
 }
@@ -301,14 +301,14 @@ export function ConnectionStatusButton({ stats, open, onToggle }: ConnectionStat
                   </p>
 
                   {/* Encryption Badge */}
-                  <div className="flex items-center gap-2 rounded-lg border border-emerald-500/20 bg-emerald-500/[0.08] px-3 py-2 text-xs font-medium text-emerald-300">
+                  <div className="flex items-center gap-2 rounded-lg border border-green-500/20 bg-green-500/[0.08] px-3 py-2 text-xs font-medium text-green-400">
                     <Lock className="h-3.5 w-3.5 shrink-0" />
                     <span title="WebRTC DTLS-SRTP">Encrypted in transit</span>
                   </div>
                 </div>
               ) : (
                 <div className="min-h-0 space-y-3 overflow-y-auto p-4 text-xs leading-relaxed text-zinc-400">
-                  <div className="flex items-center gap-2 text-emerald-300">
+                  <div className="flex items-center gap-2 text-green-400">
                     <ShieldCheck className="h-4 w-4 shrink-0" />
                     <span className="font-semibold">Calls are encrypted</span>
                   </div>

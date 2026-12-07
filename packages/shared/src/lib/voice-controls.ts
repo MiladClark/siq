@@ -1,3 +1,4 @@
+import type { AppHotkeys } from "./hotkeys";
 import type { NoiseEngineMeta } from "./noise-engines";
 import type { NoiseCancellationMode } from "./noise-processor";
 import type { ScreenShareConfig, VoiceQualityProfile } from "./preferences";
@@ -205,7 +206,12 @@ export interface VoiceControls {
   subscribe(handlers: {
     onToggleMute: () => void;
     onToggleDeafen: () => void;
+    onToggleCamera?: () => void;
+    onToggleScreenShare?: () => void;
+    onDisconnectVoice?: () => void;
   }): Promise<() => void>;
+  /** Registers system-wide global hotkeys on the Windows desktop client. */
+  syncHotkeys?: (hotkeys: AppHotkeys) => Promise<{ failed: string[] }>;
   /** Present on Windows desktop when the native Rust media engine replaces WebView2 WebRTC/WASM. */
   nativeEngine?: NativeVoiceBridge;
 }

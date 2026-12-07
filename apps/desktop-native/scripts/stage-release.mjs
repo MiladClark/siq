@@ -1,25 +1,19 @@
 #!/usr/bin/env node
 /*
- * Stages a finished Windows build for publishing.
+ * Stages a finished Windows build (portable .exe + NSIS installer .exe if built)
+ * and writes release/latest.json for the web download buttons and in-app auto-updater.
  *
- *   pnpm --filter @siq/desktop-native run build          # tauri build
- *   pnpm --filter @siq/desktop-native run release:stage  # this script
+ *   pnpm desktop:build           # tauri build (portable .exe + NSIS setup .exe)
+ *   pnpm desktop:release:stage   # this script
  *
- * Copies src-tauri/target/release/siq-desktop-native.exe to
- *   release/siqord-v<version>-windows-portable.exe
- * and writes release/latest.json (version, fileName, sha256, size, date) — the
- * manifest the web server and the in-app updater read. Upload both files to the
- * GitHub release tagged v<version>.
- *
- * Optional: --notes "what changed"   --required   (forces the update in the app)
- *           --exe <path>   (a build from another target dir; CARGO_TARGET_DIR is also honoured)
- *
- * The version embedded in the exe must match tauri.conf.json, so an old build can
- * never be published under a new version.
+ * Keeps `latest.json` 100% backward-compatible with the in-app updater (which reads
+ * version, fileName, sha256, sizeBytes, required, releaseNotes, releasedAt for the
+ * portable executable), and adds installerFileName / installerSha256 / installerSizeBytes
+ * when the NSIS installer is present.
  */
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { copyFile, mkdir, readFile, stat, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -42,13 +36,14 @@ if (!/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(version)) {
 const targetDir = process.env.CARGO_TARGET_DIR
   ? resolve(process.env.CARGO_TARGET_DIR)
   : resolve(desktopDir, "src-tauri", "target");
-const source = flag("--exe") ? resolve(flag("--exe")) : resolve(targetDir, "release", "siq-desktop-native.exe");
+const releaseDir = resolve(targetDir, "release");
+const source = flag("--exe") ? resolve(flag("--exe")) : resolve(releaseDir, "siq-desktop-native.exe");
 const built = await stat(source).catch(() => null);
 if (!built) {
-  throw new Error(`No release build at ${source}. Run "pnpm --filter @siq/desktop-native run build" first.`);
+  throw new Error(`No release build at ${source}. Run "pnpm desktop:build" first.`);
 }
 
-// Refuse a stale binary: the exe's own version resource must be this version
+// Refuse a stale binary: the exe's own version resource must match tauri.conf.json
 if (process.platform === "win32") {
   const embedded = execFileSync(
     "powershell",
@@ -60,26 +55,61 @@ if (process.platform === "win32") {
   }
 }
 
-const fileName = `siqord-v${version}-windows-portable.exe`;
 const outDir = resolve(repoRoot, "release");
 await mkdir(outDir, { recursive: true });
+
+// 1. Portable executable (used by both manual portable download & in-app self-updater)
+const fileName = `siqord-v${version}-windows-portable.exe`;
 const destination = resolve(outDir, fileName);
 await copyFile(source, destination);
+const portableBytes = await readFile(destination);
+const portableSha256 = createHash("sha256").update(portableBytes).digest("hex");
 
-const bytes = await readFile(destination);
+// 2. Optional NSIS Windows Installer (bundled with AI models + Start Menu/Desktop shortcuts)
+let installerFileName = null;
+let installerSha256 = null;
+let installerSizeBytes = null;
+let installerDestination = null;
+
+const nsisDir = resolve(releaseDir, "bundle", "nsis");
+const nsisEntries = await readdir(nsisDir).catch(() => []);
+const nsisSourceName =
+  nsisEntries.find((n) => n.endsWith("-setup.exe") && n.includes(version)) ??
+  nsisEntries.find((n) => n.endsWith("-setup.exe"));
+
+if (nsisSourceName) {
+  installerFileName = `siqord-v${version}-windows-setup.exe`;
+  installerDestination = resolve(outDir, installerFileName);
+  await copyFile(resolve(nsisDir, nsisSourceName), installerDestination);
+  const instBytes = await readFile(installerDestination);
+  installerSha256 = createHash("sha256").update(instBytes).digest("hex");
+  installerSizeBytes = instBytes.length;
+}
+
 const manifest = {
   version,
   fileName,
-  sha256: createHash("sha256").update(bytes).digest("hex"),
-  sizeBytes: bytes.length,
+  sha256: portableSha256,
+  sizeBytes: portableBytes.length,
   required: args.includes("--required"),
   releaseNotes: flag("--notes") || null,
   releasedAt: new Date().toISOString(),
+  ...(installerFileName
+    ? {
+        installerFileName,
+        installerSha256,
+        installerSizeBytes,
+      }
+    : {}),
 };
 await writeFile(resolve(outDir, "latest.json"), `${JSON.stringify(manifest, null, 2)}\n`);
 
 console.log(`Staged siqord v${version}`);
-console.log(`  ${destination}`);
-console.log(`  ${resolve(outDir, "latest.json")}`);
-console.log(`  sha256 ${manifest.sha256}  ·  ${(manifest.sizeBytes / 1_048_576).toFixed(1)} MB`);
-console.log(`Upload both to the GitHub release tagged v${version}.`);
+console.log(`  Portable : ${destination} (${(portableBytes.length / 1_048_576).toFixed(1)} MB)`);
+if (installerDestination && installerSizeBytes != null) {
+  console.log(`  Installer: ${installerDestination} (${(installerSizeBytes / 1_048_576).toFixed(1)} MB)`);
+} else {
+  console.log("  Installer: (not built in this run)");
+}
+console.log(`  Manifest : ${resolve(outDir, "latest.json")}`);
+console.log(`  sha256   : ${portableSha256}`);

@@ -39,11 +39,9 @@ Thumbs.db
 .vscode/
 .idea/
 
-# Generated desktop artifacts, including builds from the former root layout
+# Generated desktop artifacts
 /src-tauri/target/
-/apps/desktop/src-tauri/target/
-/apps/desktop/src-tauri/target-dist/
-/apps/desktop/src-tauri/gen/
+/release/
 /apps/desktop-native/src-tauri/target/
 /apps/desktop-native/src-tauri/target-dist/
 /apps/desktop-native/src-tauri/gen/

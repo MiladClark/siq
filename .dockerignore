@@ -8,6 +8,6 @@ build
 **/.env.*
 **/.local-uploads
 **/src-tauri
-apps/desktop
+apps/desktop-native
 apps/web/public/audio-worklets
 apps/web/public/sounds

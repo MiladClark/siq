@@ -90,12 +90,12 @@ export async function fetchVoiceOccupancySnapshot(): Promise<VoiceOccupancySnaps
 
     await Promise.all(
       rooms.map(async (room) => {
-        if (!room.numParticipants) return;
+        const participants = await client.listParticipants(room.name).catch(() => []);
+        if (participants.length === 0) return;
         const createdSec = Number(room.creationTime ?? 0);
         if (createdSec > 0) {
           roomCreatedAt[room.name] = createdSec * 1000;
         }
-        const participants = await client.listParticipants(room.name);
         occupancy[room.name] = participants.map((p) => {
           let avatarColor = pickAvatarColor(p.identity);
           let username: string | undefined;

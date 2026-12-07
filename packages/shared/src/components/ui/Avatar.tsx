@@ -108,7 +108,7 @@ export function Avatar({
           title={statusTitle}
           className={`absolute -bottom-0.5 -right-0.5 flex items-center justify-center ${DOT_CLASSES[size]} rounded-full ring-2 ${ringClassName} ${
             resolvedStatus === "online"
-              ? "bg-emerald-400"
+              ? "bg-green-500"
               : resolvedStatus === "idle"
                 ? "bg-amber-400"
                 : resolvedStatus === "dnd"

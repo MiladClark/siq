@@ -1,12 +1,24 @@
 "use client";
 
-import { AlertCircle, ArrowRight, AudioLines, Database, Eye, EyeOff, MonitorUp, ShieldCheck } from "lucide-react";
+import {
+  AlertCircle,
+  ArrowRight,
+  AudioLines,
+  Database,
+  Download,
+  Eye,
+  EyeOff,
+  HardDriveDownload,
+  MonitorUp,
+  ShieldCheck,
+} from "lucide-react";
 import { motion } from "motion/react";
 import { useRouter } from "next/navigation";
 import { type FormEvent, useEffect, useState } from "react";
 import { markAppReady } from "@siq/shared/components/ui/SplashScreen";
 import { ContextMenuProvider } from "@siq/shared/components/ui/ContextMenu";
 import { SiqMark } from "@siq/shared/components/ui/SiqMark";
+import { registerPwaServiceWorker } from "@siq/shared/lib/pwa-voice";
 import { apiFetch } from "@/lib/client-api";
 
 interface AuthViewProps {
@@ -17,7 +29,21 @@ interface AuthViewProps {
   hasUsers: boolean;
   dbError?: string;
   windowDrag?: boolean;
+  /** Passed only on the web app so visitors can download the Windows client without signing in */
+  desktopDownloadHref?: string;
   onAuthenticated?: (token: string, rememberMe: boolean) => Promise<void>;
+}
+
+interface LatestDesktopInfo {
+  version: string;
+  fileName: string;
+  sizeBytes: number | null;
+  downloadPath: string;
+  installer?: {
+    fileName: string;
+    sizeBytes: number | null;
+    downloadPath: string;
+  } | null;
 }
 
 const labelClass = "block text-sm font-medium text-zinc-200";
@@ -48,6 +74,7 @@ export function AuthView({
   hasUsers,
   dbError,
   windowDrag,
+  desktopDownloadHref,
   onAuthenticated,
 }: AuthViewProps) {
   const router = useRouter();
@@ -65,12 +92,30 @@ export function AuthView({
   const [inviteCode, setInviteCode] = useState(initialInviteCode.toUpperCase());
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [desktopRelease, setDesktopRelease] = useState<LatestDesktopInfo | null>(null);
   const isLogin = mode === "login";
 
   // the sign-in screen is a finished first screen: let the start-up screen lift
   useEffect(() => {
     markAppReady();
+    void registerPwaServiceWorker();
   }, []);
+
+  useEffect(() => {
+    if (!desktopDownloadHref) return;
+    let cancelled = false;
+    apiFetch("/api/desktop/latest")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!cancelled && data && typeof data.version === "string") {
+          setDesktopRelease(data as LatestDesktopInfo);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [desktopDownloadHref]);
 
   useEffect(() => {
     if (isBootstrap) {
@@ -148,7 +193,49 @@ export function AuthView({
               </li>
             ))}
           </motion.ul>
-          <motion.p initial="hidden" animate="show" custom={4} variants={rise} className="mt-3 text-xs text-zinc-400 sm:mt-9">
+          {desktopDownloadHref && (
+            <motion.div initial="hidden" animate="show" custom={4} variants={rise} className="mt-6 space-y-2.5">
+              <div className="flex items-center gap-2 text-xs text-zinc-400">
+                <span className="font-medium text-zinc-300">siqord for Windows</span>
+                {desktopRelease?.version && (
+                  <span className="rounded-md bg-white/[0.06] px-1.5 py-0.5 font-mono text-[10.5px] tabular-nums text-zinc-300">
+                    v{desktopRelease.version}
+                  </span>
+                )}
+              </div>
+              <div className="flex flex-wrap items-center gap-2.5">
+                <a
+                  href={desktopRelease?.downloadPath ?? desktopDownloadHref}
+                  download={desktopRelease?.fileName ?? true}
+                  className="siq-btn siq-btn-lg whitespace-nowrap !bg-white/[0.08] !text-zinc-100 hover:!bg-white/[0.13]"
+                >
+                  <Download aria-hidden="true" className="size-4 shrink-0" />
+                  <span>Portable (.exe)</span>
+                  {desktopRelease?.sizeBytes ? (
+                    <span className="font-mono text-[11px] tabular-nums text-zinc-400">
+                      {Math.round(desktopRelease.sizeBytes / 1_048_576)} MB
+                    </span>
+                  ) : null}
+                </a>
+                {desktopRelease?.installer && (
+                  <a
+                    href={desktopRelease.installer.downloadPath}
+                    download={desktopRelease.installer.fileName}
+                    className="siq-btn siq-btn-lg whitespace-nowrap !bg-white/[0.045] !text-zinc-200 hover:!bg-white/[0.09]"
+                  >
+                    <HardDriveDownload aria-hidden="true" className="size-4 shrink-0" />
+                    <span>Installer (.exe)</span>
+                    {desktopRelease.installer.sizeBytes ? (
+                      <span className="font-mono text-[11px] tabular-nums text-zinc-400">
+                        {Math.round(desktopRelease.installer.sizeBytes / 1_048_576)} MB
+                      </span>
+                    ) : null}
+                  </a>
+                )}
+              </div>
+            </motion.div>
+          )}
+          <motion.p initial="hidden" animate="show" custom={5} variants={rise} className="mt-3 text-xs text-zinc-400 sm:mt-8">
             Designed by Clark <span aria-hidden="true">·</span> 2026
           </motion.p>
         </section>

@@ -274,7 +274,7 @@ export function UserProfilePopover({
 
   const statusDotClass =
     resolvedStatus === "online"
-      ? "bg-emerald-400"
+      ? "bg-green-500"
       : resolvedStatus === "idle"
         ? "bg-amber-400"
         : resolvedStatus === "dnd"
@@ -532,7 +532,7 @@ export function UserProfilePopover({
                 {target.inVoiceChannelName && (
                   <div className="flex items-center justify-between gap-2 text-xs">
                     <span className="inline-flex min-w-0 items-center gap-1.5 text-zinc-300">
-                      <Volume2 className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                      <Volume2 className="h-3.5 w-3.5 shrink-0 text-green-400" />
                       <span dir="auto" className="truncate font-medium">
                         {target.inVoiceChannelName}
                       </span>

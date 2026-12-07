@@ -42,7 +42,7 @@ Built with Next.js (App Router), Tailwind CSS v4, Drizzle ORM (Neon or standard 
 ## Workspace layout
 
 - `apps/web` contains the Next.js web app, API, and database code. From the repository root, use `pnpm dev` for local development and `pnpm build` for a production build. The root `.env.local` and `.local-uploads` paths still apply.
-- `apps/desktop` contains the Windows desktop app and Tauri code. Use `pnpm desktop:ui` to build the static interface, `pnpm desktop:dev` to run the app, or `pnpm desktop:build` with the Windows Tauri prerequisites installed to build `apps/desktop/src-tauri/target/release/siq-desktop.exe`.
+- `apps/desktop-native` contains the native Rust Windows desktop app (WASAPI + LiveKit Rust SDK + native DeepFilterNet 3 & RNNoise v0.2 + WGC screen capture) and Tauri v2 shell. Use `pnpm desktop:ui` to build the static interface, `pnpm desktop:dev` to run the app, or `pnpm desktop:build` to build the Windows portable executable and NSIS installer.
 - `packages/shared` contains the interface, fonts, sounds, audio worklets, and shared API types. Each app resolves `@/lib/client-api` and `@/lib/voice-controls` to its own implementation.
 
 The desktop app connects to `https://involved.ir` (the self-hosted Coolify server) by default. Set

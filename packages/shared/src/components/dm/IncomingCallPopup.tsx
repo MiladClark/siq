@@ -51,11 +51,11 @@ export function IncomingCallPopup({
               aria-hidden="true"
               className="pointer-events-none absolute inset-0 overflow-hidden rounded-[inherit]"
             >
-              <div className="absolute inset-0 bg-[radial-gradient(85%_75%_at_10%_0%,rgb(var(--siq-accent-rgb)/0.16),transparent_65%)]" />
-              <div className="absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-emerald-400/60 to-transparent" />
+              <div className="absolute inset-0 bg-[radial-gradient(85%_75%_at_10%_0%,rgba(34,197,94,0.16),transparent_65%)]" />
+              <div className="absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-green-400/60 to-transparent" />
               {ringing && (
                 <motion.div
-                  className="absolute left-0 top-0 h-[2px] w-1/2 bg-gradient-to-r from-transparent via-emerald-300 to-transparent"
+                  className="absolute left-0 top-0 h-[2px] w-1/2 bg-gradient-to-r from-transparent via-green-400 to-transparent"
                   initial={{ x: "-100%" }}
                   animate={{ x: "200%" }}
                   transition={{ duration: 2.2, repeat: Infinity, repeatDelay: 0.5, ease: "easeInOut" }}
@@ -80,13 +80,13 @@ export function IncomingCallPopup({
                           ease: "easeOut",
                           delay: wave * 0.8,
                         }}
-                        className="pointer-events-none absolute -inset-0.5 rounded-full border border-emerald-400/70 shadow-[0_0_14px_rgb(var(--siq-accent-rgb)/0.35)]"
+                        className="pointer-events-none absolute -inset-0.5 rounded-full border border-green-400/70 shadow-[0_0_14px_rgba(34,197,94,0.35)]"
                       />
                     ))
                   ) : (
                     <span
                       aria-hidden="true"
-                      className="pointer-events-none absolute -inset-1 rounded-full border border-emerald-400/50"
+                      className="pointer-events-none absolute -inset-1 rounded-full border border-green-400/50"
                     />
                   )}
                   <span className="siq-speaking-ring relative inline-flex rounded-full">
@@ -101,9 +101,9 @@ export function IncomingCallPopup({
                 </div>
 
                 <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-1.5 text-[11px] font-semibold text-emerald-300">
+                  <div className="flex items-center gap-1.5 text-[11px] font-semibold text-green-400">
                     <motion.span
-                      className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-emerald-500/15 ring-1 ring-inset ring-emerald-500/30"
+                      className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-green-500/15 ring-1 ring-inset ring-green-500/30"
                       animate={ringing ? { rotate: [0, -16, 14, -10, 8, 0] } : undefined}
                       transition={{ duration: 0.9, repeat: Infinity, repeatDelay: 1.1, ease: "easeInOut" }}
                     >

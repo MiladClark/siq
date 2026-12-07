@@ -14,8 +14,10 @@ import {
 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
+import { createPortal } from "react-dom";
 import { useVoice } from "@siq/shared/components/voice/VoiceProvider";
 import { useDialogEscape } from "@siq/shared/lib/use-dialog-escape";
+import { usePortalRoot } from "@siq/shared/lib/use-portal-root";
 import type {
   ScreenCodecOption,
   ScreenFpsOption,
@@ -159,8 +161,10 @@ function Field({ label, hint, children }: { label: string; hint?: ReactNode; chi
 }
 
 export function ScreenShareModal({ open, onClose, onStarted }: ScreenShareModalProps) {
+  const portalRoot = usePortalRoot();
   const {
     isScreenSharing,
+    activeNativeScreenTarget,
     supportsScreenShare,
     hasNativeScreenPicker,
     listNativeScreenSources,
@@ -191,6 +195,14 @@ export function ScreenShareModal({ open, onClose, onStarted }: ScreenShareModalP
       setSources(snap);
       setSelectedSourceId((prev) => {
         const all = [...snap.monitors, ...snap.windows];
+        if (isScreenSharing && activeNativeScreenTarget) {
+          const liveMatch = all.find(
+            (item) =>
+              item.kind === activeNativeScreenTarget.sourceKind &&
+              item.handle === activeNativeScreenTarget.sourceHandle
+          );
+          if (liveMatch) return liveMatch.id;
+        }
         if (prev && all.some((item) => item.id === prev)) return prev;
         const primary = snap.monitors.find((m) => m.isPrimary) ?? snap.monitors[0] ?? snap.windows[0];
         return primary?.id ?? null;
@@ -214,6 +226,12 @@ export function ScreenShareModal({ open, onClose, onStarted }: ScreenShareModalP
     if (open) {
       setDraft(screenShareConfig);
       setBusy(false);
+      if (isScreenSharing && activeNativeScreenTarget) {
+        setSurface(activeNativeScreenTarget.sourceKind);
+        if (activeNativeScreenTarget.audioMode === "app" || activeNativeScreenTarget.audioMode === "system") {
+          setWindowAudioMode(activeNativeScreenTarget.audioMode);
+        }
+      }
       if (hasNativeScreenPicker) {
         void loadNativeSources();
       }
@@ -304,7 +322,10 @@ export function ScreenShareModal({ open, onClose, onStarted }: ScreenShareModalP
         },
       });
     } else {
-      ok = await startScreenShare(draft, { surface });
+      ok = await startScreenShare(draft, {
+        surface,
+        forceSwitchSource: isScreenSharing && !qualityChanged,
+      });
     }
     setBusy(false);
     if (ok) {
@@ -336,7 +357,9 @@ export function ScreenShareModal({ open, onClose, onStarted }: ScreenShareModalP
     : null;
   const canStartNative = !hasNativeScreenPicker || Boolean(selectedNativeSource);
 
-  return (
+  if (!portalRoot) return null;
+
+  return createPortal(
     <AnimatePresence>
       {open && (
         <motion.div
@@ -345,7 +368,7 @@ export function ScreenShareModal({ open, onClose, onStarted }: ScreenShareModalP
           exit={{ opacity: 0 }}
           transition={{ duration: 0.16 }}
           onClick={onClose}
-          className="siq-backdrop fixed inset-0 z-[75] flex items-end justify-center sm:items-center sm:p-6"
+          className="siq-backdrop fixed inset-0 z-[120] flex items-end justify-center sm:items-center sm:p-6"
           role="dialog"
           aria-modal="true"
           aria-labelledby="screenshare-modal-title"
@@ -757,9 +780,12 @@ export function ScreenShareModal({ open, onClose, onStarted }: ScreenShareModalP
                       )}
                   </div>
 
-                  {!hasNativeScreenPicker && isScreenSharing && qualityChanged && (
+                  {!hasNativeScreenPicker &&
+                    isScreenSharing &&
+                    (draft.shareAudio !== screenShareConfig.shareAudio ||
+                      draft.codec !== screenShareConfig.codec) && (
                     <p role="status" className="text-[12px] leading-relaxed text-amber-300/90">
-                      Applying new quality restarts the stream, so you&apos;ll pick what to share again.
+                      Changing audio or codec re-opens the browser source picker; resolution, FPS, and bitrate apply live without restarting.
                     </p>
                   )}
                 </>
@@ -813,6 +839,7 @@ export function ScreenShareModal({ open, onClose, onStarted }: ScreenShareModalP
           </motion.div>
         </motion.div>
       )}
-    </AnimatePresence>
+    </AnimatePresence>,
+    portalRoot
   );
 }

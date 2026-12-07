@@ -97,7 +97,7 @@ function SystemKindBadge({
     case "success":
       return (
         <span
-          className={`inline-flex ${boxSize} shrink-0 items-center justify-center rounded-full bg-emerald-500/15 text-emerald-400`}
+          className={`inline-flex ${boxSize} shrink-0 items-center justify-center rounded-full bg-green-500/15 text-green-400`}
         >
           <CheckCircle2 className={iconSize} />
         </span>
@@ -114,7 +114,7 @@ function getUnreadTintClass(kind?: NotificationKind): string {
     case "info":
       return "bg-sky-500/[0.05]";
     default:
-      return "bg-emerald-500/[0.04]";
+      return "bg-green-500/[0.04]";
   }
 }
 

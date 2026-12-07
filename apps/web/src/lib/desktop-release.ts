@@ -2,14 +2,27 @@ export const GITHUB_REPO = "MiladClark/siq";
 /** asset name used by releases up to v0.7.x */
 export const PORTABLE_FILE_NAME = "SIQ-Windows-Portable.exe";
 
-/** what a downloaded build is called on disk: name + version, e.g. siqord-v0.8.0-windows-portable.exe */
+/** what a downloaded portable build is called on disk: siqord-v0.8.3-windows-portable.exe */
 export function versionedFileName(version: string): string {
   return `siqord-v${normalizeVersion(version)}-windows-portable.exe`;
 }
 
-/** release asset names to try for a version, newest naming first */
+/** what a downloaded NSIS installer build is called on disk: siqord-v0.8.3-windows-setup.exe */
+export function versionedInstallerFileName(version: string): string {
+  return `siqord-v${normalizeVersion(version)}-windows-setup.exe`;
+}
+
+/** release asset names to try for a portable version, newest naming first */
 export function releaseAssetCandidates(version: string, manifestFileName?: string | null): string[] {
   const names = [manifestFileName, versionedFileName(version), PORTABLE_FILE_NAME].filter(
+    (n): n is string => typeof n === "string" && n.endsWith(".exe")
+  );
+  return [...new Set(names)];
+}
+
+/** release asset names to try for a Windows installer */
+export function installerAssetCandidates(version: string, manifestInstallerName?: string | null): string[] {
+  const names = [manifestInstallerName, versionedInstallerFileName(version)].filter(
     (n): n is string => typeof n === "string" && n.endsWith(".exe")
   );
   return [...new Set(names)];
@@ -25,6 +38,10 @@ export interface DesktopReleaseManifest {
   releaseNotes: string | null;
   releasedAt: string | null;
   downloadUrl: string;
+  installerFileName: string | null;
+  installerSha256: string | null;
+  installerSizeBytes: number | null;
+  installerDownloadUrl: string | null;
 }
 
 const FALLBACK_MANIFEST: DesktopReleaseManifest = {
@@ -36,6 +53,10 @@ const FALLBACK_MANIFEST: DesktopReleaseManifest = {
   releaseNotes: null,
   releasedAt: null,
   downloadUrl: `https://github.com/${GITHUB_REPO}/releases/download/v0.1.0/${PORTABLE_FILE_NAME}`,
+  installerFileName: null,
+  installerSha256: null,
+  installerSizeBytes: null,
+  installerDownloadUrl: null,
 };
 
 const SEMVER_RE = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
@@ -101,6 +122,14 @@ export async function getLatestDesktopRelease(forceRefresh = false): Promise<Des
           typeof json.fileName === "string" && json.fileName.endsWith(".exe")
             ? json.fileName
             : PORTABLE_FILE_NAME;
+        const installerFileName =
+          typeof json.installerFileName === "string" && json.installerFileName.endsWith(".exe")
+            ? json.installerFileName
+            : null;
+        const installerSha256 =
+          typeof json.installerSha256 === "string" && SHA256_RE.test(json.installerSha256.trim())
+            ? json.installerSha256.trim().toLowerCase()
+            : null;
         const manifest: DesktopReleaseManifest = {
           version,
           fileName,
@@ -110,6 +139,13 @@ export async function getLatestDesktopRelease(forceRefresh = false): Promise<Des
           releaseNotes: typeof json.releaseNotes === "string" ? json.releaseNotes : null,
           releasedAt: typeof json.releasedAt === "string" ? json.releasedAt : null,
           downloadUrl: githubAssetUrl(version, fileName),
+          installerFileName,
+          installerSha256,
+          installerSizeBytes:
+            typeof json.installerSizeBytes === "number" && json.installerSizeBytes > 0
+              ? json.installerSizeBytes
+              : null,
+          installerDownloadUrl: installerFileName ? githubAssetUrl(version, installerFileName) : null,
         };
         cachedManifest = { value: manifest, expiresAt: now + CACHE_TTL_MS };
         return manifest;
@@ -145,12 +181,16 @@ export async function getLatestDesktopRelease(forceRefresh = false): Promise<Des
       const exeAsset =
         release.assets?.find((a) => a.name === versionedFileName(release.tag_name ?? "")) ??
         release.assets?.find((a) => a.name === PORTABLE_FILE_NAME);
+      const installerAsset = release.assets?.find(
+        (a) => a.name === versionedInstallerFileName(release.tag_name ?? "") || a.name?.endsWith("-setup.exe")
+      );
       const rawDigest = exeAsset?.digest?.replace(/^sha256:/i, "").trim().toLowerCase() ?? "";
       const sha256 = SHA256_RE.test(rawDigest)
         ? rawDigest
         : version === FALLBACK_MANIFEST.version
           ? FALLBACK_MANIFEST.sha256
           : "";
+      const instDigest = installerAsset?.digest?.replace(/^sha256:/i, "").trim().toLowerCase() ?? "";
 
       if (isValidSemver(version) && exeAsset && sha256) {
         const manifest: DesktopReleaseManifest = {
@@ -162,6 +202,12 @@ export async function getLatestDesktopRelease(forceRefresh = false): Promise<Des
           releaseNotes: release.body?.trim() || null,
           releasedAt: release.published_at ?? null,
           downloadUrl: exeAsset.browser_download_url || githubAssetUrl(version),
+          installerFileName: installerAsset?.name ?? null,
+          installerSha256: SHA256_RE.test(instDigest) ? instDigest : null,
+          installerSizeBytes: typeof installerAsset?.size === "number" ? installerAsset.size : null,
+          installerDownloadUrl:
+            installerAsset?.browser_download_url ||
+            (installerAsset?.name ? githubAssetUrl(version, installerAsset.name) : null),
         };
         cachedManifest = { value: manifest, expiresAt: now + CACHE_TTL_MS };
         return manifest;

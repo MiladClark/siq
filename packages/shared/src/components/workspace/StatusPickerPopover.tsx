@@ -34,8 +34,8 @@ const STATUS_OPTIONS: Array<{
     id: "online",
     label: "Online",
     desc: "Active and visible to friends",
-    dotClass: "bg-emerald-400",
-    glowClass: "shadow-[0_0_10px_rgb(var(--siq-accent-rgb)/0.85)]",
+    dotClass: "bg-green-500",
+    glowClass: "shadow-[0_0_10px_rgba(34,197,94,0.75)]",
   },
   {
     id: "idle",

@@ -3,11 +3,13 @@
 import { AppWindow, Copy, LogOut, Minus, Square, X } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import {
+  getLaunchOnStartup,
   hideDesktopWindow,
   isDesktopWindowMaximized,
   isTauriDesktop,
   minimizeDesktopWindow,
   quitDesktopApp,
+  setLaunchOnStartup,
   toggleMaximizeDesktopWindow,
 } from "../lib/desktop";
 import { AppUpdatesCard } from "./AppUpdatesCard";
@@ -36,6 +38,23 @@ export function DesktopWindowChrome({ children }: { children: (chrome?: DesktopC
   const [behavior, setBehavior] = useState<CloseBehavior>("ask");
   const [askNextTime, setAskNextTime] = useState(true);
   const [error, setError] = useState(false);
+  const [launchOnStartup, setLaunchOnStartupState] = useState(false);
+  const [startupBusy, setStartupBusy] = useState(false);
+  const [startupError, setStartupError] = useState<string | null>(null);
+
+  const toggleStartup = useCallback(async () => {
+    setStartupBusy(true);
+    setStartupError(null);
+    const desired = !launchOnStartup;
+    try {
+      const actual = await setLaunchOnStartup(desired);
+      setLaunchOnStartupState(actual);
+    } catch (err) {
+      setStartupError(err instanceof Error ? err.message : "Could not update Windows startup setting.");
+    } finally {
+      setStartupBusy(false);
+    }
+  }, [launchOnStartup]);
 
   const updateBehavior = useCallback((next: CloseBehavior) => {
     behaviorRef.current = next;
@@ -91,6 +110,9 @@ export function DesktopWindowChrome({ children }: { children: (chrome?: DesktopC
     }
     setReady(true);
     let active = true;
+    void getLaunchOnStartup().then((enabled) => {
+      if (active) setLaunchOnStartupState(enabled);
+    });
     const updateMaximized = () => {
       void isDesktopWindowMaximized().then((next) => {
         if (active) setMaximized(next);
@@ -134,6 +156,32 @@ export function DesktopWindowChrome({ children }: { children: (chrome?: DesktopC
     settings: (
       <div className="space-y-4">
         <AppUpdatesCard />
+        <section className="space-y-2.5 rounded-[var(--siq-r-md)] bg-white/[0.035] p-4">
+          <div className="flex items-center justify-between gap-4">
+            <div className="min-w-0">
+              <h4 className="text-[13px] font-semibold text-zinc-100">Start with Windows</h4>
+              <p className="mt-0.5 text-[12px] text-zinc-500">
+                Automatically launch siqord when you sign in to Windows.
+              </p>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={launchOnStartup}
+              aria-label="Start with Windows"
+              disabled={startupBusy}
+              onClick={() => void toggleStartup()}
+              className="siq-switch shrink-0 disabled:opacity-50"
+            >
+              <span aria-hidden="true" className="siq-switch-track" />
+            </button>
+          </div>
+          {startupError && (
+            <p role="alert" className="text-[12px] text-rose-300">
+              {startupError}
+            </p>
+          )}
+        </section>
         <section className="space-y-3 rounded-[var(--siq-r-md)] bg-white/[0.035] p-4">
           <div>
             <h4 className="text-[13px] font-semibold text-zinc-100">When closing siqord</h4>
@@ -189,7 +237,7 @@ export function DesktopWindowChrome({ children }: { children: (chrome?: DesktopC
           </button>
           <button type="button" onClick={() => void finishClose("quit", !askNextTime)}
             className="siq-btn siq-btn-lg flex-1">
-            <LogOut aria-hidden="true" size={16} /> Quit siqordord
+            <LogOut aria-hidden="true" size={16} /> Quit siqord
           </button>
         </div>
       </dialog>

@@ -1,7 +1,7 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "siq",
-  "version": "0.8.2",
+  "version": "0.8.3",
   "identifier": "app.siq.desktop.native",
   "build": {
     "beforeDevCommand": "pnpm run ui",
@@ -46,10 +46,18 @@
     }
   },
   "bundle": {
-    "active": false,
+    "active": true,
+    "targets": ["nsis"],
     "resources": [
-      "resources/*"
+      "resources/deep_filter_ladspa.dll",
+      "resources/rnnoise_weights.bin"
     ],
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser",
+        "displayLanguageSelector": false
+      }
+    },
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",

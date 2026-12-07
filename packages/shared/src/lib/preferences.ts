@@ -2,6 +2,11 @@
 
 import type { NoiseCancellationMode } from "@siq/shared/lib/noise-processor";
 import { DEFAULT_SIQ_DSP_CONFIG, type SiqDspConfig } from "@siq/shared/lib/siq-audio-worklet";
+import {
+  DEFAULT_APP_HOTKEYS,
+  normalizeHotkeyCombo,
+  type AppHotkeys,
+} from "@siq/shared/lib/hotkeys";
 
 export type VoiceInputMode = "voice-activity" | "push-to-talk";
 export type VoiceQualityProfile = "low-bandwidth" | "balanced" | "studio";
@@ -201,6 +206,7 @@ export interface AppPreferences {
   customAccentHex: string | null;
   showMembersSidebar: boolean;
   screenShareConfig: ScreenShareConfig;
+  hotkeys: AppHotkeys;
 }
 
 export const DEFAULT_SCREEN_SHARE_CONFIG: ScreenShareConfig = {
@@ -228,6 +234,7 @@ export const DEFAULT_APP_PREFERENCES: AppPreferences = {
   customAccentHex: null,
   showMembersSidebar: true,
   screenShareConfig: DEFAULT_SCREEN_SHARE_CONFIG,
+  hotkeys: DEFAULT_APP_HOTKEYS,
 };
 
 const STORAGE_KEY = "siq_app_prefs_v1";
@@ -309,6 +316,28 @@ export function loadAppPreferences(): AppPreferences {
       screenShareConfig: {
         ...DEFAULT_SCREEN_SHARE_CONFIG,
         ...(parsed.screenShareConfig ?? {}),
+      },
+      hotkeys: {
+        toggleMute:
+          parsed.hotkeys && typeof parsed.hotkeys.toggleMute === "string"
+            ? normalizeHotkeyCombo(parsed.hotkeys.toggleMute)
+            : DEFAULT_APP_HOTKEYS.toggleMute,
+        toggleDeafen:
+          parsed.hotkeys && typeof parsed.hotkeys.toggleDeafen === "string"
+            ? normalizeHotkeyCombo(parsed.hotkeys.toggleDeafen)
+            : DEFAULT_APP_HOTKEYS.toggleDeafen,
+        toggleCamera:
+          parsed.hotkeys && typeof parsed.hotkeys.toggleCamera === "string"
+            ? normalizeHotkeyCombo(parsed.hotkeys.toggleCamera)
+            : DEFAULT_APP_HOTKEYS.toggleCamera,
+        toggleScreenShare:
+          parsed.hotkeys && typeof parsed.hotkeys.toggleScreenShare === "string"
+            ? normalizeHotkeyCombo(parsed.hotkeys.toggleScreenShare)
+            : DEFAULT_APP_HOTKEYS.toggleScreenShare,
+        disconnectVoice:
+          parsed.hotkeys && typeof parsed.hotkeys.disconnectVoice === "string"
+            ? normalizeHotkeyCombo(parsed.hotkeys.disconnectVoice)
+            : DEFAULT_APP_HOTKEYS.disconnectVoice,
       },
     };
   } catch {

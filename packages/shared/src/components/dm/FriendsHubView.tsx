@@ -459,21 +459,21 @@ export function FriendsHubView({
                           <div className="mt-0.5 flex items-center gap-1.5 text-xs text-zinc-400">
                             {voiceAct.isScreenSharing ? (
                               <>
-                                <Monitor className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
-                                <span className="truncate text-emerald-300">
+                                <Monitor className="h-3.5 w-3.5 shrink-0 text-green-400" />
+                                <span className="truncate text-green-400">
                                   Sharing their screen
                                 </span>
                               </>
                             ) : voiceAct.inVoice ? (
                               <>
-                                <Volume2 className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
-                                <span className="truncate text-emerald-300">
+                                <Volume2 className="h-3.5 w-3.5 shrink-0 text-green-400" />
+                                <span className="truncate text-green-400">
                                   In voice{voiceAct.channelName ? ` · ${voiceAct.channelName}` : ""}
                                 </span>
                               </>
                             ) : item.user.customActivity ? (
                               <>
-                                <Gamepad2 className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                                <Gamepad2 className="h-3.5 w-3.5 shrink-0 text-green-400" />
                                 <span dir="auto" className="truncate">
                                   {item.user.customActivity}
                                 </span>

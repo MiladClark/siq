@@ -18,6 +18,7 @@ export default async function LoginPage() {
   return (
     <AuthView
       initialMode="login"
+      desktopDownloadHref="/api/desktop/download"
       dbConfigured={bootstrap.dbConfigured}
       schemaReady={bootstrap.schemaReady}
       hasUsers={bootstrap.hasUsers}

@@ -1,20 +1,272 @@
+use std::collections::HashMap;
+use std::sync::Mutex;
+
+use serde::{Deserialize, Serialize};
 use tauri::{
   menu::{Menu, MenuItem, PredefinedMenuItem},
   tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
-  AppHandle, Emitter, Manager, WindowEvent,
+  AppHandle, Emitter, Manager, State, WindowEvent,
 };
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
+
 mod downloads;
 #[cfg(windows)]
 mod notify;
 mod session;
 #[cfg(windows)]
 mod share_bar;
+mod startup;
 mod updater;
 #[cfg(windows)]
 mod voice;
 
 const TRAY_ID: &str = "siq-tray";
+
+#[derive(Default)]
+struct HotkeyRegistry {
+  bindings: Mutex<HashMap<Shortcut, String>>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct DesktopHotkeysPayload {
+  #[serde(default)]
+  toggle_mute: String,
+  #[serde(default)]
+  toggle_deafen: String,
+  #[serde(default)]
+  toggle_camera: String,
+  #[serde(default)]
+  toggle_screen_share: String,
+  #[serde(default)]
+  disconnect_voice: String,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct DesktopHotkeysSyncResult {
+  failed: Vec<String>,
+}
+
+fn parse_key_code(token: &str) -> Option<Code> {
+  let t = token.trim();
+  if t.len() == 1 {
+    let ch = t.chars().next()?;
+    return match ch.to_ascii_uppercase() {
+      'A' => Some(Code::KeyA),
+      'B' => Some(Code::KeyB),
+      'C' => Some(Code::KeyC),
+      'D' => Some(Code::KeyD),
+      'E' => Some(Code::KeyE),
+      'F' => Some(Code::KeyF),
+      'G' => Some(Code::KeyG),
+      'H' => Some(Code::KeyH),
+      'I' => Some(Code::KeyI),
+      'J' => Some(Code::KeyJ),
+      'K' => Some(Code::KeyK),
+      'L' => Some(Code::KeyL),
+      'M' => Some(Code::KeyM),
+      'N' => Some(Code::KeyN),
+      'O' => Some(Code::KeyO),
+      'P' => Some(Code::KeyP),
+      'Q' => Some(Code::KeyQ),
+      'R' => Some(Code::KeyR),
+      'S' => Some(Code::KeyS),
+      'T' => Some(Code::KeyT),
+      'U' => Some(Code::KeyU),
+      'V' => Some(Code::KeyV),
+      'W' => Some(Code::KeyW),
+      'X' => Some(Code::KeyX),
+      'Y' => Some(Code::KeyY),
+      'Z' => Some(Code::KeyZ),
+      '0' => Some(Code::Digit0),
+      '1' => Some(Code::Digit1),
+      '2' => Some(Code::Digit2),
+      '3' => Some(Code::Digit3),
+      '4' => Some(Code::Digit4),
+      '5' => Some(Code::Digit5),
+      '6' => Some(Code::Digit6),
+      '7' => Some(Code::Digit7),
+      '8' => Some(Code::Digit8),
+      '9' => Some(Code::Digit9),
+      '`' => Some(Code::Backquote),
+      '-' => Some(Code::Minus),
+      '=' => Some(Code::Equal),
+      '[' => Some(Code::BracketLeft),
+      ']' => Some(Code::BracketRight),
+      '\\' => Some(Code::Backslash),
+      ';' => Some(Code::Semicolon),
+      '\'' => Some(Code::Quote),
+      ',' => Some(Code::Comma),
+      '.' => Some(Code::Period),
+      '/' => Some(Code::Slash),
+      _ => None,
+    };
+  }
+  match t.to_ascii_lowercase().as_str() {
+    "f1" => Some(Code::F1),
+    "f2" => Some(Code::F2),
+    "f3" => Some(Code::F3),
+    "f4" => Some(Code::F4),
+    "f5" => Some(Code::F5),
+    "f6" => Some(Code::F6),
+    "f7" => Some(Code::F7),
+    "f8" => Some(Code::F8),
+    "f9" => Some(Code::F9),
+    "f10" => Some(Code::F10),
+    "f11" => Some(Code::F11),
+    "f12" => Some(Code::F12),
+    "space" => Some(Code::Space),
+    "tab" => Some(Code::Tab),
+    "enter" => Some(Code::Enter),
+    "backspace" => Some(Code::Backspace),
+    "insert" => Some(Code::Insert),
+    "delete" => Some(Code::Delete),
+    "home" => Some(Code::Home),
+    "end" => Some(Code::End),
+    "pageup" => Some(Code::PageUp),
+    "pagedown" => Some(Code::PageDown),
+    "up" => Some(Code::ArrowUp),
+    "down" => Some(Code::ArrowDown),
+    "left" => Some(Code::ArrowLeft),
+    "right" => Some(Code::ArrowRight),
+    "num0" => Some(Code::Numpad0),
+    "num1" => Some(Code::Numpad1),
+    "num2" => Some(Code::Numpad2),
+    "num3" => Some(Code::Numpad3),
+    "num4" => Some(Code::Numpad4),
+    "num5" => Some(Code::Numpad5),
+    "num6" => Some(Code::Numpad6),
+    "num7" => Some(Code::Numpad7),
+    "num8" => Some(Code::Numpad8),
+    "num9" => Some(Code::Numpad9),
+    "numadd" => Some(Code::NumpadAdd),
+    "numsub" => Some(Code::NumpadSubtract),
+    "nummul" => Some(Code::NumpadMultiply),
+    "numdiv" => Some(Code::NumpadDivide),
+    "numdec" => Some(Code::NumpadDecimal),
+    _ => None,
+  }
+}
+
+fn parse_shortcut_combo(combo: &str) -> Option<Shortcut> {
+  let clean = combo.trim();
+  if clean.is_empty() {
+    return None;
+  }
+  let mut mods = Modifiers::empty();
+  let mut key: Option<Code> = None;
+  for part in clean.split('+').map(str::trim).filter(|s| !s.is_empty()) {
+    match part.to_ascii_lowercase().as_str() {
+      "ctrl" | "control" => mods |= Modifiers::CONTROL,
+      "shift" => mods |= Modifiers::SHIFT,
+      "alt" | "option" => mods |= Modifiers::ALT,
+      "super" | "meta" | "win" | "cmd" => mods |= Modifiers::SUPER,
+      other => {
+        if key.is_some() {
+          return None;
+        }
+        key = parse_key_code(other);
+      }
+    }
+  }
+  let code = key?;
+  let mod_opt = if mods.is_empty() { None } else { Some(mods) };
+  Some(Shortcut::new(mod_opt, code))
+}
+
+fn apply_hotkeys(
+  app: &AppHandle,
+  registry: &HotkeyRegistry,
+  entries: &[(&str, &str, &str)],
+) -> Vec<String> {
+  let gs = app.global_shortcut();
+  let _ = gs.unregister_all();
+
+  let mut next_map: HashMap<Shortcut, String> = HashMap::new();
+  let mut failed: Vec<String> = Vec::new();
+
+  for &(action_id, event_name, combo) in entries {
+    let trimmed = combo.trim();
+    if trimmed.is_empty() {
+      continue;
+    }
+    match parse_shortcut_combo(trimmed) {
+      Some(shortcut) => {
+        if next_map.contains_key(&shortcut) {
+          failed.push(action_id.to_string());
+          continue;
+        }
+        if gs.register(shortcut).is_ok() {
+          next_map.insert(shortcut, event_name.to_string());
+        } else {
+          failed.push(action_id.to_string());
+        }
+      }
+      None => {
+        failed.push(action_id.to_string());
+      }
+    }
+  }
+
+  if let Ok(mut guard) = registry.bindings.lock() {
+    *guard = next_map;
+  }
+  failed
+}
+
+fn build_tray_menu(
+  app: &AppHandle,
+  mute_combo: &str,
+  deafen_combo: &str,
+) -> tauri::Result<Menu<tauri::Wry>> {
+  let mute_label = if mute_combo.trim().is_empty() {
+    "Toggle Mic Mute".to_string()
+  } else {
+    format!("Toggle Mic Mute ({})", mute_combo.trim())
+  };
+  let deafen_label = if deafen_combo.trim().is_empty() {
+    "Toggle Deafen".to_string()
+  } else {
+    format!("Toggle Deafen ({})", deafen_combo.trim())
+  };
+  let show_item = MenuItem::with_id(app, "show", "Open siqord", true, None::<&str>)?;
+  let mute_item = MenuItem::with_id(app, "mute", &mute_label, true, None::<&str>)?;
+  let deafen_item = MenuItem::with_id(app, "deafen", &deafen_label, true, None::<&str>)?;
+  let sep = PredefinedMenuItem::separator(app)?;
+  let quit_item = MenuItem::with_id(app, "quit", "Quit siqord", true, None::<&str>)?;
+  Menu::with_items(app, &[&show_item, &mute_item, &deafen_item, &sep, &quit_item])
+}
+
+#[tauri::command]
+fn desktop_set_hotkeys(
+  app: AppHandle,
+  registry: State<'_, HotkeyRegistry>,
+  hotkeys: DesktopHotkeysPayload,
+) -> DesktopHotkeysSyncResult {
+  let entries = [
+    ("toggleMute", "siq://toggle-mute", hotkeys.toggle_mute.as_str()),
+    ("toggleDeafen", "siq://toggle-deafen", hotkeys.toggle_deafen.as_str()),
+    ("toggleCamera", "siq://toggle-camera", hotkeys.toggle_camera.as_str()),
+    (
+      "toggleScreenShare",
+      "siq://toggle-screen-share",
+      hotkeys.toggle_screen_share.as_str(),
+    ),
+    (
+      "disconnectVoice",
+      "siq://disconnect-voice",
+      hotkeys.disconnect_voice.as_str(),
+    ),
+  ];
+  let failed = apply_hotkeys(&app, &registry, &entries);
+  if let Some(tray) = app.tray_by_id(TRAY_ID) {
+    if let Ok(menu) = build_tray_menu(&app, &hotkeys.toggle_mute, &hotkeys.toggle_deafen) {
+      let _ = tray.set_menu(Some(menu));
+    }
+  }
+  DesktopHotkeysSyncResult { failed }
+}
 
 fn reveal_main_window(app: &AppHandle) {
   if let Some(window) = app.get_webview_window("main") {
@@ -97,10 +349,7 @@ pub fn run() {
     prev_hook(info);
   }));
 
-  let mute_shortcut = Shortcut::new(Some(Modifiers::CONTROL | Modifiers::SHIFT), Code::KeyM);
-  let deafen_shortcut = Shortcut::new(Some(Modifiers::CONTROL | Modifiers::SHIFT), Code::KeyD);
-
-  let builder = tauri::Builder::default();
+  let builder = tauri::Builder::default().manage(HotkeyRegistry::default());
   #[cfg(windows)]
   let builder = builder.manage(voice::engine::NativeVoiceEngine::default());
 
@@ -115,10 +364,15 @@ pub fn run() {
           if event.state() != ShortcutState::Pressed {
             return;
           }
-          if shortcut == &mute_shortcut {
-            let _ = app.emit("siq://toggle-mute", ());
-          } else if shortcut == &deafen_shortcut {
-            let _ = app.emit("siq://toggle-deafen", ());
+          if let Some(registry) = app.try_state::<HotkeyRegistry>() {
+            let event_name = registry
+              .bindings
+              .lock()
+              .ok()
+              .and_then(|map| map.get(shortcut).cloned());
+            if let Some(ev) = event_name {
+              let _ = app.emit(&ev, ());
+            }
           }
         })
         .build(),
@@ -126,12 +380,10 @@ pub fn run() {
     .setup(move |app| {
       updater::cleanup_previous_binary(app.handle());
 
-      // Warm up native DeepFilterNet 3 DLL + RNNoise v0.2 weights off the UI thread so first voice join / mic test is instant
+      // Ensure native DeepFilterNet 3 DLL & RNNoise v0.2 weights exist (auto-fetching once for
+      // standalone portable .exe installs) and prewarm them off the UI thread.
       #[cfg(windows)]
-      std::thread::Builder::new()
-        .name("siq-ai-prewarm".to_string())
-        .spawn(voice::dsp::prewarm_native_ai_models)
-        .ok();
+      voice::models::ensure_models_background();
 
       // siq shows its own LIVE state and Stop control; WebView2's bar would only duplicate it
       #[cfg(windows)]
@@ -139,31 +391,19 @@ pub fn run() {
         share_bar::hide_on_capture(&window, "tauri.localhost".into());
       }
 
-      // Register global gaming voice shortcuts safely (don't crash if another app holds them)
-      let gs = app.global_shortcut();
-      let _ = gs.register(mute_shortcut);
-      let _ = gs.register(deafen_shortcut);
+      // Register default global voice shortcuts safely (frontend syncs custom bindings on load)
+      if let Some(registry) = app.try_state::<HotkeyRegistry>() {
+        let defaults = [
+          ("toggleMute", "siq://toggle-mute", "Ctrl+Shift+M"),
+          ("toggleDeafen", "siq://toggle-deafen", "Ctrl+Shift+D"),
+          ("toggleCamera", "siq://toggle-camera", "Alt+Shift+C"),
+          ("toggleScreenShare", "siq://toggle-screen-share", "Alt+Shift+S"),
+          ("disconnectVoice", "siq://disconnect-voice", "Alt+Shift+L"),
+        ];
+        let _ = apply_hotkeys(app.handle(), &registry, &defaults);
+      }
 
-      // Build Windows System Tray menu
-      let show_item = MenuItem::with_id(app, "show", "Open siqord", true, None::<&str>)?;
-      let mute_item = MenuItem::with_id(
-        app,
-        "mute",
-        "Toggle Mic Mute (Ctrl+Shift+M)",
-        true,
-        None::<&str>,
-      )?;
-      let deafen_item = MenuItem::with_id(
-        app,
-        "deafen",
-        "Toggle Deafen (Ctrl+Shift+D)",
-        true,
-        None::<&str>,
-      )?;
-      let sep = PredefinedMenuItem::separator(app)?;
-      let quit_item = MenuItem::with_id(app, "quit", "Quit siqord", true, None::<&str>)?;
-
-      let tray_menu = Menu::with_items(app, &[&show_item, &mute_item, &deafen_item, &sep, &quit_item])?;
+      let tray_menu = build_tray_menu(app.handle(), "Ctrl+Shift+M", "Ctrl+Shift+D")?;
 
       let mut tray_builder = TrayIconBuilder::with_id(TRAY_ID)
         .menu(&tray_menu)
@@ -217,6 +457,9 @@ pub fn run() {
     })
     .invoke_handler(tauri::generate_handler![
       desktop_sync_voice_state,
+      desktop_set_hotkeys,
+      startup::desktop_get_launch_on_startup,
+      startup::desktop_set_launch_on_startup,
       downloads::desktop_save_download,
       #[cfg(windows)]
       notify::desktop_notify,

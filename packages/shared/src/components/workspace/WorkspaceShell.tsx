@@ -114,6 +114,8 @@ import {
 } from "@siq/shared/components/workspace/SettingsModal";
 import { StatusPickerPopover } from "@siq/shared/components/workspace/StatusPickerPopover";
 import { markAppReady } from "@siq/shared/components/ui/SplashScreen";
+import { voiceControls } from "@/lib/voice-controls";
+import { isHotkeyRecordingActive, matchesHotkey } from "@siq/shared/lib/hotkeys";
 import {
   canUserAccessChannel,
   computeEffectivePermissions,
@@ -146,6 +148,7 @@ import type {
   PublicUser,
   ServerDetail,
   VoiceOccupancyMap,
+  VoiceParticipantSummary,
   VoiceRoomCreatedAtMap,
 } from "@siq/shared/lib/types";
 
@@ -329,12 +332,18 @@ function WorkspaceInner({
   const lastNotifyCheckRef = useRef<string>(new Date().toISOString());
   const serverSnapshotVersion = useRef(0);
   const memberSnapshotVersion = useRef(0);
-  const pendingVoiceMoveRef = useRef<{
-    userId: string;
-    targetSlug: string | null;
-    leftSlug: string | null;
-    until: number;
-  } | null>(null);
+  const pendingVoiceMoveRef = useRef<
+    Map<
+      string,
+      {
+        userId: string;
+        targetSlug: string | null;
+        leftSlug: string | null;
+        until: number;
+        seed?: VoiceParticipantSummary;
+      }
+    >
+  >(new Map());
 
   // Popovers & Modals
   const [profilePopover, setProfilePopover] = useState<ProfilePopoverTarget | null>(null);
@@ -566,44 +575,65 @@ function WorkspaceInner({
     setInviteOpen(true);
   }
 
-  /** Apply incoming LiveKit occupancy cleanly while preserving optimistic local voice moves */
+  /** Apply incoming LiveKit occupancy cleanly while preserving optimistic local & moderator voice moves */
   const applyVoiceOccupancy = useCallback(
     (incoming: VoiceOccupancyMap | null | undefined) => {
       if (!incoming) return;
 
-      const move = pendingVoiceMoveRef.current;
-      if (move && Date.now() < move.until) {
+      const now = Date.now();
+      const pending = pendingVoiceMoveRef.current;
+      for (const [uid, move] of pending.entries()) {
+        if (now >= move.until) {
+          pending.delete(uid);
+        } else if (
+          move.targetSlug &&
+          (incoming[move.targetSlug] ?? []).some((o) => o.identity === uid)
+        ) {
+          // Real server snapshot already reflects them in the target channel!
+          pending.delete(uid);
+        }
+      }
+
+      if (pending.size > 0) {
         const patched: VoiceOccupancyMap = {};
         for (const [slug, list] of Object.entries(incoming)) {
-          if (slug === move.targetSlug) {
-            patched[slug] = list;
-          } else {
-            patched[slug] = list.filter((o) => o.identity !== move.userId);
-          }
+          patched[slug] = [...list];
         }
-        if (move.targetSlug) {
-          const targetList = patched[move.targetSlug] ?? [];
-          if (!targetList.some((o) => o.identity === move.userId)) {
-            patched[move.targetSlug] = [
-              ...targetList,
-              {
-                identity: user.id,
-                name: user.displayName,
-                username: user.username,
-                avatarColor: user.avatarColor,
-                avatarUrl: user.avatarUrl,
-                isScreenSharing: voice.isScreenSharing,
-              },
-            ];
+        for (const move of pending.values()) {
+          for (const slug of Object.keys(patched)) {
+            if (slug !== move.targetSlug) {
+              patched[slug] = patched[slug].filter((o) => o.identity !== move.userId);
+            }
+          }
+          if (move.targetSlug) {
+            const targetList = patched[move.targetSlug] ?? [];
+            if (!targetList.some((o) => o.identity === move.userId)) {
+              const fallbackSeed: VoiceParticipantSummary =
+                move.seed ??
+                (move.userId === user.id
+                  ? {
+                      identity: user.id,
+                      name: user.displayName,
+                      username: user.username,
+                      avatarColor: user.avatarColor,
+                      avatarUrl: user.avatarUrl,
+                      isScreenSharing: voice.isScreenSharing,
+                    }
+                  : {
+                      identity: move.userId,
+                      name: "Member",
+                      avatarColor: "#60a5fa",
+                      avatarUrl: null,
+                      isScreenSharing: false,
+                    });
+              patched[move.targetSlug] = [...targetList, fallbackSeed];
+            }
           }
         }
         setVoiceOccupancy(patched);
         return;
       }
 
-      if (move && Date.now() >= move.until) {
-        pendingVoiceMoveRef.current = null;
-      }
       setVoiceOccupancy(incoming);
     },
     [
@@ -946,6 +976,11 @@ function WorkspaceInner({
     fileName: string;
     sizeBytes: number | null;
     downloadPath: string;
+    installer?: {
+      fileName: string;
+      sizeBytes: number | null;
+      downloadPath: string;
+    } | null;
   } | null>(null);
   useEffect(() => {
     if (!desktopDownloadHref) return;
@@ -961,8 +996,9 @@ function WorkspaceInner({
     };
   }, [desktopDownloadHref]);
 
-  // set right after handleJoinVoiceChannel is declared (further down)
+  // set right after handleJoinVoiceChannel / handleLeaveVoiceChannel are declared (further down)
   const handleJoinVoiceChannelRef = useRef<((channel: ChannelItem) => void) | null>(null);
+  const handleLeaveVoiceChannelRef = useRef<(() => void) | null>(null);
   useEffect(() => {
     function onMoved(event: Event) {
       const detail = (event as CustomEvent<{
@@ -986,9 +1022,125 @@ function WorkspaceInner({
       });
     }
     window.addEventListener("siq:voice-move", onMoved);
-    return () => window.removeEventListener("siq:voice-move", onMoved);
+
+    function onOptimisticMove(event: Event) {
+      const detail = (event as CustomEvent<{
+        targetIdentity: string;
+        fromSlug: string;
+        targetChannelId: string;
+      }>).detail;
+      if (!detail?.targetIdentity || !detail?.targetChannelId) return;
+      const targetChannel = servers
+        .flatMap((s) => s.channels)
+        .find((c) => c.id === detail.targetChannelId && c.type === "voice");
+      if (!targetChannel) return;
+
+      const member = members.find((m) => m.id === detail.targetIdentity);
+      const fromPart = voice.participants.find((p) => p.identity === detail.targetIdentity);
+      const seed: VoiceParticipantSummary = {
+        identity: detail.targetIdentity,
+        name: member?.displayName ?? fromPart?.name ?? "Member",
+        username: member?.username ?? fromPart?.username,
+        avatarColor: member?.avatarColor ?? fromPart?.avatarColor ?? "#60a5fa",
+        avatarUrl: member ? member.avatarUrl : (fromPart?.avatarUrl ?? null),
+        isMuted: fromPart?.isMuted,
+        isDeafened: fromPart?.isDeafened,
+        isScreenSharing: false,
+      };
+
+      pendingVoiceMoveRef.current.set(detail.targetIdentity, {
+        userId: detail.targetIdentity,
+        targetSlug: targetChannel.slug,
+        leftSlug: detail.fromSlug,
+        until: Date.now() + 3500,
+        seed,
+      });
+
+      setVoiceOccupancy((prev) => {
+        const next: VoiceOccupancyMap = {};
+        for (const [slug, list] of Object.entries(prev)) {
+          next[slug] = list.filter((o) => o.identity !== detail.targetIdentity);
+        }
+        const existingTarget = next[targetChannel.slug] ?? [];
+        next[targetChannel.slug] = [...existingTarget, seed];
+        return next;
+      });
+    }
+    window.addEventListener("siq:voice-move-optimistic", onOptimisticMove);
+
+    return () => {
+      window.removeEventListener("siq:voice-move", onMoved);
+      window.removeEventListener("siq:voice-move-optimistic", onOptimisticMove);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [servers]);
+  }, [servers, members]);
+
+  // Sync custom global hotkeys to Windows desktop client & listen for hotkey-driven UI actions
+  useEffect(() => {
+    if (!voiceControls?.syncHotkeys) return;
+    void voiceControls.syncHotkeys(appPrefs.hotkeys);
+  }, [appPrefs.hotkeys]);
+
+  useEffect(() => {
+    const onHotkeyScreenShare = () => {
+      if (!voice.activeChannel || voice.connectionState === ConnectionState.Disconnected) return;
+      setScreenShareModalOpen(true);
+    };
+    const onHotkeyDisconnect = () => {
+      if (!voice.activeChannel || voice.connectionState === ConnectionState.Disconnected) return;
+      handleLeaveVoiceChannelRef.current?.();
+    };
+    window.addEventListener("siq:hotkey-screen-share", onHotkeyScreenShare);
+    window.addEventListener("siq:hotkey-disconnect", onHotkeyDisconnect);
+    return () => {
+      window.removeEventListener("siq:hotkey-screen-share", onHotkeyScreenShare);
+      window.removeEventListener("siq:hotkey-disconnect", onHotkeyDisconnect);
+    };
+  }, [voice.activeChannel, voice.connectionState]);
+
+  // In-window customizable hotkeys for Web / PWA (desktop uses system-wide global shortcuts)
+  useEffect(() => {
+    if (voiceControls?.syncHotkeys) return;
+    function onKeyDown(e: KeyboardEvent) {
+      if (isHotkeyRecordingActive() || e.repeat) return;
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      if (!voice.activeChannel || voice.connectionState === ConnectionState.Disconnected) {
+        return;
+      }
+      const hk = appPrefs.hotkeys;
+      if (matchesHotkey(e, hk.toggleMute)) {
+        e.preventDefault();
+        void voice.toggleMute();
+      } else if (matchesHotkey(e, hk.toggleDeafen)) {
+        e.preventDefault();
+        void voice.toggleDeafen();
+      } else if (matchesHotkey(e, hk.toggleCamera)) {
+        e.preventDefault();
+        void voice.toggleCamera();
+      } else if (matchesHotkey(e, hk.toggleScreenShare)) {
+        e.preventDefault();
+        if (voice.isScreenSharing) {
+          void voice.stopScreenShare();
+        } else {
+          setScreenShareModalOpen(true);
+        }
+      } else if (matchesHotkey(e, hk.disconnectVoice)) {
+        e.preventDefault();
+        handleLeaveVoiceChannelRef.current?.();
+      }
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [appPrefs.hotkeys, voice]);
 
   useEffect(() => {
     preloadSounds();
@@ -1287,7 +1439,7 @@ function WorkspaceInner({
         (o) => o.identity !== user.id
       );
 
-      pendingVoiceMoveRef.current = {
+      pendingVoiceMoveRef.current.set(user.id, {
         userId: user.id,
         targetSlug: targetChannel.slug,
         leftSlug:
@@ -1295,7 +1447,15 @@ function WorkspaceInner({
             ? prevChannel.slug
             : null,
         until: Date.now() + 2600,
-      };
+        seed: {
+          identity: user.id,
+          name: user.displayName,
+          username: user.username,
+          avatarColor: user.avatarColor,
+          avatarUrl: user.avatarUrl,
+          isScreenSharing: false,
+        },
+      });
 
       setVoiceOccupancy((prev) => {
         const next: VoiceOccupancyMap = {};
@@ -1444,12 +1604,12 @@ function WorkspaceInner({
   const handleLeaveVoiceChannel = useCallback(() => {
     const prevChannel = voice.activeChannel;
     if (prevChannel) {
-      pendingVoiceMoveRef.current = {
+      pendingVoiceMoveRef.current.set(user.id, {
         userId: user.id,
         targetSlug: null,
         leftSlug: prevChannel.slug,
         until: Date.now() + 2600,
-      };
+      });
 
       setVoiceOccupancy((prev) => {
         const next: VoiceOccupancyMap = {};
@@ -1472,6 +1632,7 @@ function WorkspaceInner({
 
     void voice.leaveVoiceChannel();
   }, [user.id, voice]);
+  handleLeaveVoiceChannelRef.current = handleLeaveVoiceChannel;
 
   async function handleSignOut() {
     if (isVoiceConnected) {
@@ -2429,8 +2590,6 @@ function WorkspaceInner({
   // Render helper for a single channel row (Text or Voice)
   function renderChannelItem(channel: ChannelItem) {
     const selected = viewMode === "server" && activeChannel?.id === channel.id;
-    const canManageThis =
-      canManageChannels || channel.createdById === user.id;
 
     if (channel.type === "text") {
       const hasUnread = notifications.some(
@@ -2441,7 +2600,7 @@ function WorkspaceInner({
         <li
           key={channel.id}
           onContextMenu={(e) => handleChannelContextMenu(e, channel)}
-          className="group flex items-center gap-1"
+          className="flex items-center"
         >
           <button
             type="button"
@@ -2470,27 +2629,6 @@ function WorkspaceInner({
               <span className="ml-auto size-1.5 shrink-0 rounded-full bg-zinc-100" />
             )}
           </button>
-
-          {canManageThis && (
-            <div className="hidden shrink-0 items-center gap-0.5 group-hover:flex group-focus-within:flex">
-              <button
-                type="button"
-                onClick={() => openEditChannel(channel)}
-                title="Edit channel"
-                className="siq-icon-btn !size-6 !rounded-[var(--siq-r-xs)] !text-zinc-500 hover:!text-zinc-200"
-              >
-                <Pencil className="size-3.5" />
-              </button>
-              <button
-                type="button"
-                onClick={() => void handleDeleteChannel(channel)}
-                title="Delete channel"
-                className="siq-icon-btn !size-6 !rounded-[var(--siq-r-xs)] !text-zinc-500 hover:!bg-rose-500/15 hover:!text-rose-400"
-              >
-                <Trash2 className="size-3.5" />
-              </button>
-            </div>
-          )}
         </li>
       );
     }
@@ -2551,16 +2689,17 @@ function WorkspaceInner({
       <li key={channel.id} className="space-y-0.5">
         <div
           onContextMenu={(e) => handleChannelContextMenu(e, channel)}
-          className="group flex items-center gap-1"
+          className="flex items-center"
         >
           <button
             type="button"
-            onClick={() => selectChannel(channel.id)}
-            onDoubleClick={() => {
+            onClick={() => {
               selectChannel(channel.id);
-              handleJoinVoiceChannel(channel);
+              if (!isLiveHere) {
+                handleJoinVoiceChannel(channel);
+              }
             }}
-            title="Double-click to join voice"
+            title={isLiveHere ? channel.name : `Join ${channel.name}`}
             data-selected={selected}
             className="siq-nav-item"
           >
@@ -2571,7 +2710,7 @@ function WorkspaceInner({
                 transition={{ type: "spring", stiffness: 520, damping: 42 }}
               />
             )}
-            <span className={`siq-nav-icon relative ${isLiveHere ? "!text-emerald-300" : ""}`}>
+            <span className={`siq-nav-icon relative ${isLiveHere ? "!text-green-400" : ""}`}>
               <Volume2 className="size-4" />
               {channel.isPrivate && (
                 <Lock className="absolute -right-1 -top-1 h-2.5 w-2.5 text-amber-400" />
@@ -2583,7 +2722,7 @@ function WorkspaceInner({
             {occupants.length > 0 && (
               <span
                 className={`ml-auto text-[11px] font-medium tabular-nums ${
-                  roomStartedAt ? "text-emerald-400/90" : "text-zinc-500"
+                  roomStartedAt ? "text-green-400/90" : "text-zinc-500"
                 }`}
               >
                 {roomStartedAt ? (
@@ -2594,27 +2733,6 @@ function WorkspaceInner({
               </span>
             )}
           </button>
-
-          {canManageThis && (
-            <div className="hidden shrink-0 items-center gap-0.5 group-hover:flex group-focus-within:flex">
-              <button
-                type="button"
-                onClick={() => openEditChannel(channel)}
-                title="Edit channel"
-                className="siq-icon-btn !size-6 !rounded-[var(--siq-r-xs)] !text-zinc-500 hover:!text-zinc-200"
-              >
-                <Pencil className="size-3.5" />
-              </button>
-              <button
-                type="button"
-                onClick={() => void handleDeleteChannel(channel)}
-                title="Delete channel"
-                className="siq-icon-btn !size-6 !rounded-[var(--siq-r-xs)] !text-zinc-500 hover:!bg-rose-500/15 hover:!text-rose-400"
-              >
-                <Trash2 className="size-3.5" />
-              </button>
-            </div>
-          )}
         </div>
 
         {occupants.length > 0 && (
@@ -2622,7 +2740,6 @@ function WorkspaceInner({
             {occupants.map((occ) => (
               <motion.li
                 key={occ.identity}
-                layout
                 initial={{ opacity: 0, x: -6 }}
                 animate={{ opacity: 1, x: 0 }}
                 transition={{ type: "spring", stiffness: 420, damping: 34 }}
@@ -2816,13 +2933,69 @@ function WorkspaceInner({
     }
   }, [voicePanelAvailable]);
 
+  function triggerBrowserDownload(href: string, fileName?: string) {
+    const a = document.createElement("a");
+    a.href = href;
+    if (fileName) a.download = fileName;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  }
+
   function renderDesktopDownload() {
     if (!desktopDownloadHref) return null;
     const version = desktopRelease?.version;
     const sizeMb = desktopRelease?.sizeBytes ? Math.round(desktopRelease.sizeBytes / 1_048_576) : null;
+    const installer = desktopRelease?.installer ?? null;
+    const instMb = installer?.sizeBytes ? Math.round(installer.sizeBytes / 1_048_576) : null;
     const label = version
       ? `Download siqord v${version} for Windows${sizeMb ? ` (${sizeMb} MB)` : ""}`
       : "Download siqord for Windows";
+
+    if (installer) {
+      return (
+        <button
+          type="button"
+          onClick={(e) => {
+            openMenu(e, [
+              {
+                type: "header",
+                id: "dl-hdr",
+                label: version ? `siqord v${version} · Windows` : "siqord for Windows",
+              },
+              {
+                type: "item",
+                id: "dl-installer",
+                label: `Windows Installer (.exe)${instMb ? ` · ${instMb} MB` : ""}`,
+                icon: <Download className="size-3.5" />,
+                onSelect: () => triggerBrowserDownload(installer.downloadPath, installer.fileName),
+              },
+              {
+                type: "item",
+                id: "dl-portable",
+                label: `Portable (.exe)${sizeMb ? ` · ${sizeMb} MB` : ""}`,
+                icon: <Download className="size-3.5" />,
+                onSelect: () =>
+                  triggerBrowserDownload(
+                    desktopRelease?.downloadPath ?? desktopDownloadHref,
+                    desktopRelease?.fileName
+                  ),
+              },
+            ]);
+          }}
+          aria-label={label}
+          title={label}
+          className="siq-btn siq-btn-sm siq-btn-ghost !px-2 xl:!px-2.5"
+        >
+          <Download aria-hidden="true" className="size-4 shrink-0" />
+          <span className="hidden whitespace-nowrap xl:inline">Get the app</span>
+          {version && (
+            <span className="siq-chip !h-5 !px-1.5 font-mono !text-[10.5px] tabular-nums">v{version}</span>
+          )}
+        </button>
+      );
+    }
+
     return (
       <a
         href={desktopRelease?.downloadPath ?? desktopDownloadHref}
@@ -3424,17 +3597,17 @@ function WorkspaceInner({
                                 </p>
                                 <p className="flex items-center gap-1 truncate text-[10px] text-zinc-500">
                                   {dmCallActive ? (
-                                    <span className="inline-flex items-center gap-1 text-emerald-400">
+                                    <span className="inline-flex items-center gap-1 text-green-400">
                                       <Phone className="h-2.5 w-2.5" />
                                       In call
                                     </span>
                                   ) : voiceInfo.isScreenSharing ? (
-                                    <span className="inline-flex items-center gap-1 text-emerald-400">
+                                    <span className="inline-flex items-center gap-1 text-green-400">
                                       <Monitor className="h-2.5 w-2.5" />
                                       Sharing screen
                                     </span>
                                   ) : voiceInfo.channel ? (
-                                    <span className="inline-flex items-center gap-1 text-emerald-400">
+                                    <span className="inline-flex items-center gap-1 text-green-400">
                                       <Volume2 className="h-2.5 w-2.5" />
                                       In voice
                                     </span>
@@ -3443,7 +3616,7 @@ function WorkspaceInner({
                                       dir="auto"
                                       className="inline-flex items-center gap-1 truncate text-zinc-400"
                                     >
-                                      <Gamepad2 className="h-2.5 w-2.5 shrink-0 text-emerald-400" />
+                                      <Gamepad2 className="h-2.5 w-2.5 shrink-0 text-green-400" />
                                       <span className="truncate">
                                         {livePeer.customActivity}
                                       </span>
@@ -4470,7 +4643,7 @@ function WorkspaceInner({
                                 LIVE
                               </span>
                             ) : voiceInfo.channel ? (
-                              <Volume2 className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                              <Volume2 className="h-3.5 w-3.5 shrink-0 text-green-400" />
                             ) : null}
                           </button>
                         </motion.li>
@@ -4620,6 +4793,7 @@ function WorkspaceInner({
         onStarted={() => {
           const ch = voice.activeChannel;
           if (!ch) return;
+          if (activeChannel?.id === ch.id) return;
           if (ch.slug.startsWith("dm-")) {
             selectDmConversation(ch.id);
           } else {

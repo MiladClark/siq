@@ -533,7 +533,7 @@ function MicPreview({
         ref={canvasRef}
         aria-hidden="true"
         className={`block h-12 w-full rounded-lg border border-white/[0.05] bg-black/40 ${
-          rawBypass ? "text-amber-400" : "text-emerald-400"
+          rawBypass ? "text-amber-400" : "text-green-400"
         }`}
       />
 
@@ -563,7 +563,7 @@ function MicPreview({
                   ? "bg-amber-400"
                   : telemetry && !telemetry.gateOpen
                     ? "bg-zinc-500"
-                    : "bg-emerald-400"
+                    : "bg-green-400"
             }`}
             style={{ width: `${outputPct ?? levelPct}%` }}
           />
@@ -603,7 +603,7 @@ function MicPreview({
                 rawBypass
                   ? "bg-amber-500/20 text-amber-300"
                   : telemetry.gateOpen
-                    ? "bg-emerald-500/20 text-emerald-300"
+                    ? "bg-green-500/20 text-green-300"
                     : "bg-white/[0.06] text-zinc-400"
               }`}
             >

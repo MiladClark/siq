@@ -35,48 +35,41 @@ mod imp {
     unsafe impl Send for SharedModel {}
     unsafe impl Sync for SharedModel {}
 
-    static RNNOISE_MODEL: OnceLock<Result<SharedModel, String>> = OnceLock::new();
+    static RNNOISE_MODEL: OnceLock<SharedModel> = OnceLock::new();
+    static RNNOISE_INIT_LOCK: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
 
     fn find_weights_path() -> Option<PathBuf> {
-        let mut candidates: Vec<PathBuf> = Vec::new();
-        if let Ok(exe) = std::env::current_exe() {
-            if let Some(dir) = exe.parent() {
-                candidates.push(dir.join("rnnoise_weights.bin"));
-                candidates.push(dir.join("resources").join("rnnoise_weights.bin"));
-                if let Some(parent) = dir.parent() {
-                    candidates.push(parent.join("rnnoise_weights.bin"));
-                    candidates.push(parent.join("resources").join("rnnoise_weights.bin"));
-                }
-            }
-        }
-        candidates.push(
-            PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-                .join("resources")
-                .join("rnnoise_weights.bin"),
-        );
-        candidates.into_iter().find(|p| p.is_file())
+        crate::voice::models::find_model_file(crate::voice::models::RNNOISE_FILE_NAME)
     }
 
     fn get_model() -> Result<*mut RNNModel, String> {
-        let res = RNNOISE_MODEL.get_or_init(|| {
-            let path = find_weights_path()
-                .ok_or_else(|| "rnnoise_weights.bin not found".to_string())?;
-            let bytes = std::fs::read(&path)
-                .map_err(|e| format!("Failed to read {}: {e}", path.display()))?;
-            let len: c_int = bytes
-                .len()
-                .try_into()
-                .map_err(|_| "rnnoise_weights.bin too large".to_string())?;
-            let model = unsafe { rnnoise_model_from_buffer(bytes.as_ptr().cast(), len) };
-            if model.is_null() {
-                return Err("rnnoise_model_from_buffer failed to parse weights".to_string());
-            }
-            Ok(SharedModel {
-                _bytes: bytes,
-                model,
-            })
+        if let Some(m) = RNNOISE_MODEL.get() {
+            return Ok(m.model);
+        }
+        let _guard = RNNOISE_INIT_LOCK.lock();
+        if let Some(m) = RNNOISE_MODEL.get() {
+            return Ok(m.model);
+        }
+        let path = find_weights_path()
+            .ok_or_else(|| "rnnoise_weights.bin not found".to_string())?;
+        let bytes = std::fs::read(&path)
+            .map_err(|e| format!("Failed to read {}: {e}", path.display()))?;
+        let len: c_int = bytes
+            .len()
+            .try_into()
+            .map_err(|_| "rnnoise_weights.bin too large".to_string())?;
+        let model = unsafe { rnnoise_model_from_buffer(bytes.as_ptr().cast(), len) };
+        if model.is_null() {
+            return Err("rnnoise_model_from_buffer failed to parse weights".to_string());
+        }
+        let _ = RNNOISE_MODEL.set(SharedModel {
+            _bytes: bytes,
+            model,
         });
-        res.as_ref().map(|m| m.model).map_err(|e| e.clone())
+        RNNOISE_MODEL
+            .get()
+            .map(|m| m.model)
+            .ok_or_else(|| "RNNoise model initialization race".to_string())
     }
 
     /// Native statically-linked Xiph RNNoise v0.2 (2024/2025 3x384 GRU, AVX2/SSE4.1 RTCD).

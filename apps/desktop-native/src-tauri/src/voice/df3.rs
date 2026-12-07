@@ -95,128 +95,120 @@ mod imp {
     unsafe impl Send for LoadedDf3Lib {}
     unsafe impl Sync for LoadedDf3Lib {}
 
-    static DF3_LIB: OnceLock<Result<LoadedDf3Lib, String>> = OnceLock::new();
+    static DF3_LIB: OnceLock<LoadedDf3Lib> = OnceLock::new();
+    static DF3_INIT_LOCK: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
 
     fn find_df3_dll_path() -> Option<PathBuf> {
-        let mut candidates: Vec<PathBuf> = Vec::new();
-        if let Ok(exe) = std::env::current_exe() {
-            if let Some(dir) = exe.parent() {
-                candidates.push(dir.join("deep_filter_ladspa.dll"));
-                candidates.push(dir.join("resources").join("deep_filter_ladspa.dll"));
-                // Also handle target/release/deps/<test>.exe -> target/release/deep_filter_ladspa.dll
-                if let Some(parent) = dir.parent() {
-                    candidates.push(parent.join("deep_filter_ladspa.dll"));
-                    candidates.push(parent.join("resources").join("deep_filter_ladspa.dll"));
-                }
-            }
-        }
-        candidates.push(
-            PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-                .join("resources")
-                .join("deep_filter_ladspa.dll"),
-        );
-        candidates.into_iter().find(|p| p.is_file())
+        crate::voice::models::find_model_file(crate::voice::models::DF3_FILE_NAME)
     }
 
     fn get_df3_lib() -> Result<&'static LoadedDf3Lib, String> {
-        DF3_LIB
-            .get_or_init(|| unsafe {
-                let path = find_df3_dll_path()
-                    .ok_or_else(|| "deep_filter_ladspa.dll not found".to_string())?;
-                let lib = Library::new(&path)
-                    .map_err(|e| format!("Failed to load {}: {e}", path.display()))?;
-                let desc_fn: Symbol<'_, LadspaDescriptorFn> = lib
-                    .get(b"ladspa_descriptor\0")
-                    .map_err(|e| format!("ladspa_descriptor symbol missing: {e}"))?;
+        if let Some(loaded) = DF3_LIB.get() {
+            return Ok(loaded);
+        }
+        let _guard = DF3_INIT_LOCK.lock();
+        if let Some(loaded) = DF3_LIB.get() {
+            return Ok(loaded);
+        }
+        let loaded = unsafe {
+            let path = find_df3_dll_path()
+                .ok_or_else(|| "deep_filter_ladspa.dll not found".to_string())?;
+            let lib = Library::new(&path)
+                .map_err(|e| format!("Failed to load {}: {e}", path.display()))?;
+            let desc_fn: Symbol<'_, LadspaDescriptorFn> = lib
+                .get(b"ladspa_descriptor\0")
+                .map_err(|e| format!("ladspa_descriptor symbol missing: {e}"))?;
 
-                // Find the Mono DeepFilterNet3 descriptor (index 0 is Mono, index 1 is Stereo)
-                let mut chosen: *const LadspaDescriptor = std::ptr::null();
-                for idx in 0..4u32 {
-                    let d = desc_fn(idx as c_ulong);
-                    if d.is_null() {
+            // Find the Mono DeepFilterNet3 descriptor (index 0 is Mono, index 1 is Stereo)
+            let mut chosen: *const LadspaDescriptor = std::ptr::null();
+            for idx in 0..4u32 {
+                let d = desc_fn(idx as c_ulong);
+                if d.is_null() {
+                    break;
+                }
+                let label = if !(*d).label.is_null() {
+                    CStr::from_ptr((*d).label).to_string_lossy().to_lowercase()
+                } else {
+                    String::new()
+                };
+                if label.contains("mono") || chosen.is_null() {
+                    chosen = d;
+                    if label.contains("mono") {
                         break;
                     }
-                    let label = if !(*d).label.is_null() {
-                        CStr::from_ptr((*d).label).to_string_lossy().to_lowercase()
-                    } else {
-                        String::new()
-                    };
-                    if label.contains("mono") || chosen.is_null() {
-                        chosen = d;
-                        if label.contains("mono") {
-                            break;
-                        }
+                }
+            }
+            if chosen.is_null() {
+                return Err("deep_filter_ladspa.dll returned no LADSPA descriptors".to_string());
+            }
+
+            let d = &*chosen;
+            let count = d.port_count as usize;
+            let descs = std::slice::from_raw_parts(d.port_descriptors, count);
+            let names = std::slice::from_raw_parts(d.port_names, count);
+
+            let mut audio_in = None;
+            let mut audio_out = None;
+            let mut atten_lim = None;
+            let mut pf_beta = None;
+            let mut min_thresh = None;
+            let mut max_erb_thresh = None;
+            let mut max_df_thresh = None;
+            let mut min_buf = None;
+
+            for i in 0..count {
+                let pd = descs[i];
+                let name = if !names[i].is_null() {
+                    CStr::from_ptr(names[i]).to_string_lossy().to_lowercase()
+                } else {
+                    String::new()
+                };
+                let p = i as c_ulong;
+                if (pd & LADSPA_PORT_AUDIO) != 0 {
+                    if (pd & LADSPA_PORT_INPUT) != 0 && audio_in.is_none() {
+                        audio_in = Some(p);
+                    } else if (pd & LADSPA_PORT_OUTPUT) != 0 && audio_out.is_none() {
+                        audio_out = Some(p);
+                    }
+                } else if (pd & LADSPA_PORT_CONTROL) != 0 && (pd & LADSPA_PORT_INPUT) != 0 {
+                    if name.contains("attenuation") {
+                        atten_lim = Some(p);
+                    } else if name.contains("post filter") || name.contains("beta") {
+                        pf_beta = Some(p);
+                    } else if name.contains("min processing threshold") {
+                        min_thresh = Some(p);
+                    } else if name.contains("max erb") {
+                        max_erb_thresh = Some(p);
+                    } else if name.contains("max df") {
+                        max_df_thresh = Some(p);
+                    } else if name.contains("min processing buffer") {
+                        min_buf = Some(p);
                     }
                 }
-                if chosen.is_null() {
-                    return Err("deep_filter_ladspa.dll returned no LADSPA descriptors".to_string());
-                }
+            }
 
-                let d = &*chosen;
-                let count = d.port_count as usize;
-                let descs = std::slice::from_raw_parts(d.port_descriptors, count);
-                let names = std::slice::from_raw_parts(d.port_names, count);
+            let audio_in_port =
+                audio_in.ok_or_else(|| "DF3 LADSPA audio input port missing".to_string())?;
+            let audio_out_port =
+                audio_out.ok_or_else(|| "DF3 LADSPA audio output port missing".to_string())?;
 
-                let mut audio_in = None;
-                let mut audio_out = None;
-                let mut atten_lim = None;
-                let mut pf_beta = None;
-                let mut min_thresh = None;
-                let mut max_erb_thresh = None;
-                let mut max_df_thresh = None;
-                let mut min_buf = None;
-
-                for i in 0..count {
-                    let pd = descs[i];
-                    let name = if !names[i].is_null() {
-                        CStr::from_ptr(names[i]).to_string_lossy().to_lowercase()
-                    } else {
-                        String::new()
-                    };
-                    let p = i as c_ulong;
-                    if (pd & LADSPA_PORT_AUDIO) != 0 {
-                        if (pd & LADSPA_PORT_INPUT) != 0 && audio_in.is_none() {
-                            audio_in = Some(p);
-                        } else if (pd & LADSPA_PORT_OUTPUT) != 0 && audio_out.is_none() {
-                            audio_out = Some(p);
-                        }
-                    } else if (pd & LADSPA_PORT_CONTROL) != 0 && (pd & LADSPA_PORT_INPUT) != 0 {
-                        if name.contains("attenuation") {
-                            atten_lim = Some(p);
-                        } else if name.contains("post filter") || name.contains("beta") {
-                            pf_beta = Some(p);
-                        } else if name.contains("min processing threshold") {
-                            min_thresh = Some(p);
-                        } else if name.contains("max erb") {
-                            max_erb_thresh = Some(p);
-                        } else if name.contains("max df") {
-                            max_df_thresh = Some(p);
-                        } else if name.contains("min processing buffer") {
-                            min_buf = Some(p);
-                        }
-                    }
-                }
-
-                let audio_in_port =
-                    audio_in.ok_or_else(|| "DF3 LADSPA audio input port missing".to_string())?;
-                let audio_out_port =
-                    audio_out.ok_or_else(|| "DF3 LADSPA audio output port missing".to_string())?;
-
-                Ok(LoadedDf3Lib {
-                    _lib: lib,
-                    desc: chosen,
-                    audio_in_port,
-                    audio_out_port,
-                    atten_lim_port: atten_lim,
-                    pf_beta_port: pf_beta,
-                    min_thresh_port: min_thresh,
-                    max_erb_thresh_port: max_erb_thresh,
-                    max_df_thresh_port: max_df_thresh,
-                    min_buf_port: min_buf,
-                })
-            })
-            .as_ref()
-            .map_err(|e| e.clone())
+            LoadedDf3Lib {
+                _lib: lib,
+                desc: chosen,
+                audio_in_port,
+                audio_out_port,
+                atten_lim_port: atten_lim,
+                pf_beta_port: pf_beta,
+                min_thresh_port: min_thresh,
+                max_erb_thresh_port: max_erb_thresh,
+                max_df_thresh_port: max_df_thresh,
+                min_buf_port: min_buf,
+            }
+        };
+        let _ = DF3_LIB.set(loaded);
+        DF3_LIB
+            .get()
+            .ok_or_else(|| "DF3 initialization race".to_string())
     }
 
     /// Native Windows x64 DeepFilterNet 3 processor (48 kHz mono, 480-sample / 10 ms frames).

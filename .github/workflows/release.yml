@@ -1,9 +1,10 @@
 name: Release Desktop
 
-# Push an annotated tag like "v0.9.0" (matching apps/desktop/src-tauri/tauri.conf.json)
-# to build siqord-v<version>-windows-portable.exe + the latest.json manifest and publish
-# a GitHub Release. The tag's message becomes the release notes. Both the web header
-# download button and the in-app updater pick up the new release within minutes.
+# Push an annotated tag like "v0.9.0" (matching apps/desktop-native/src-tauri/tauri.conf.json)
+# to build BOTH the portable executable (siqord-v<version>-windows-portable.exe) and the
+# Windows NSIS installer (siqord-v<version>-windows-setup.exe), generate latest.json, and
+# publish a GitHub Release. Both the web download buttons and the in-app updater pick up
+# the new release automatically.
 on:
   push:
     tags:
@@ -35,12 +36,12 @@ jobs:
       - name: Cache Cargo artifacts
         uses: Swatinem/rust-cache@v2
         with:
-          workspaces: apps/desktop/src-tauri -> target
+          workspaces: apps/desktop-native/src-tauri -> target
 
       - name: Verify version matches tag
         shell: bash
         run: |
-          APP_VERSION="$(node -p "require('./apps/desktop/src-tauri/tauri.conf.json').version")"
+          APP_VERSION="$(node -p "require('./apps/desktop-native/src-tauri/tauri.conf.json').version")"
           echo "APP_VERSION=${APP_VERSION}" >> "$GITHUB_ENV"
           if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
             EXPECTED="v${APP_VERSION}"
@@ -56,7 +57,10 @@ jobs:
       - name: Typecheck workspace
         run: pnpm typecheck
 
-      - name: Build SIQ Desktop portable executable
+      - name: Fetch native AI noise suppression assets
+        run: node apps/desktop-native/scripts/fetch-ai-models.mjs
+
+      - name: Build SIQ Native Desktop (Portable + NSIS Installer)
         run: pnpm desktop:build
 
       - name: Read release notes from the tag
@@ -77,8 +81,7 @@ jobs:
 
       - name: Stage release artifacts and generate latest.json
         shell: bash
-        # versioned file name, sha256 manifest, and a check that the exe really is this version
-        run: node apps/desktop/scripts/stage-release.mjs --notes "$RELEASE_NOTES"
+        run: node apps/desktop-native/scripts/stage-release.mjs --notes "$RELEASE_NOTES"
 
       - name: Publish GitHub Release atomically
         if: startsWith(github.ref, 'refs/tags/v')
@@ -89,7 +92,10 @@ jobs:
           set -e
           TAG="${GITHUB_REF_NAME}"
           REPO="${GITHUB_REPOSITORY}"
-          EXE="release/siqord-v${APP_VERSION}-windows-portable.exe"
+          PORTABLE="release/siqord-v${APP_VERSION}-windows-portable.exe"
+          INSTALLER="release/siqord-v${APP_VERSION}-windows-setup.exe"
+          DF3_DLL="apps/desktop-native/src-tauri/resources/deep_filter_ladspa.dll"
+          RNNOISE_BIN="apps/desktop-native/src-tauri/resources/rnnoise_weights.bin"
           prerelease_args=()
           if [[ "$TAG" == *-* ]]; then prerelease_args+=(--prerelease); fi
 
@@ -98,6 +104,10 @@ jobs:
               --draft --title "siqord $TAG" --notes "$RELEASE_NOTES" "${prerelease_args[@]}"
           fi
 
-          gh release upload "$TAG" "$EXE" release/latest.json --repo "$REPO" --clobber
+          assets=("$PORTABLE" "release/latest.json")
+          if [[ -f "$INSTALLER" ]]; then assets+=("$INSTALLER"); fi
+          if [[ -f "$DF3_DLL" ]]; then assets+=("$DF3_DLL"); fi
+          if [[ -f "$RNNOISE_BIN" ]]; then assets+=("$RNNOISE_BIN"); fi
 
+          gh release upload "$TAG" "${assets[@]}" --repo "$REPO" --clobber
           gh release edit "$TAG" --draft=false --repo "$REPO"

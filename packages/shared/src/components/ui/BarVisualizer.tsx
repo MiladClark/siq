@@ -29,7 +29,7 @@ const SIZE_CONFIG = {
 
 const TONE_CLASSES = {
   emerald: {
-    active: "bg-emerald-400 shadow-[0_0_8px_rgb(var(--siq-accent-rgb)/0.48)]",
+    active: "bg-green-500 shadow-[0_0_8px_rgba(34,197,94,0.48)]",
     idle: "bg-zinc-600/60",
   },
   rose: {

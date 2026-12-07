@@ -2,11 +2,13 @@ import { NextResponse, type NextRequest } from "next/server";
 import {
   getLatestDesktopRelease,
   githubAssetUrl,
+  installerAssetCandidates,
   isValidSemver,
   normalizeVersion,
   PORTABLE_FILE_NAME,
   releaseAssetCandidates,
   versionedFileName,
+  versionedInstallerFileName,
 } from "@/lib/desktop-release";
 import { getPublicOrigin } from "@/lib/public-origin";
 
@@ -45,20 +47,26 @@ async function staticFallback(
 
 export async function GET(request: NextRequest) {
   const requestedVersion = request.nextUrl.searchParams.get("version");
+  const isInstaller = request.nextUrl.searchParams.get("format") === "installer";
 
   let targetVersion: string;
   let manifestFileName: string | null = null;
+  let manifestInstallerName: string | null = null;
   if (requestedVersion) {
     if (!isValidSemver(requestedVersion)) {
       return NextResponse.json({ error: "Invalid release version." }, { status: 400 });
     }
     targetVersion = normalizeVersion(requestedVersion);
     const latest = await getLatestDesktopRelease();
-    if (latest.version === targetVersion) manifestFileName = latest.fileName;
+    if (latest.version === targetVersion) {
+      manifestFileName = latest.fileName;
+      manifestInstallerName = latest.installerFileName;
+    }
   } else {
     const latest = await getLatestDesktopRelease();
     targetVersion = latest.version;
     manifestFileName = latest.fileName;
+    manifestInstallerName = latest.installerFileName;
   }
 
   const range = request.headers.get("range");
@@ -71,9 +79,11 @@ export async function GET(request: NextRequest) {
       upstreamHeaders["Range"] = range;
     }
 
-    // newer releases name the asset with its version; older ones used one fixed name
+    const candidates = isInstaller
+      ? installerAssetCandidates(targetVersion, manifestInstallerName)
+      : releaseAssetCandidates(targetVersion, manifestFileName);
     let upstream: Response | null = null;
-    for (const assetName of releaseAssetCandidates(targetVersion, manifestFileName)) {
+    for (const assetName of candidates) {
       upstream = await fetch(githubAssetUrl(targetVersion, assetName), {
         redirect: "follow",
         cache: "no-store",
@@ -86,19 +96,22 @@ export async function GET(request: NextRequest) {
     if (!upstream) throw new Error("No release asset name to try.");
 
     if (!upstream.ok && upstream.status !== 206) {
-      // If user clicked the web header download button without a pinned version, fall back to static CDN build
-      const mirrored = await staticFallback(request, requestedVersion ? targetVersion : null);
-      if (mirrored) return mirrored;
+      if (!isInstaller) {
+        const mirrored = await staticFallback(request, requestedVersion ? targetVersion : null);
+        if (mirrored) return mirrored;
+      }
       return NextResponse.json(
         { error: `Release v${targetVersion} binary unavailable (${upstream.status}).` },
         { status: upstream.status === 404 ? 404 : 502 }
       );
     }
 
+    const downloadFileName = isInstaller
+      ? versionedInstallerFileName(targetVersion)
+      : versionedFileName(targetVersion);
     const headers = new Headers();
     headers.set("Content-Type", "application/octet-stream");
-    // the saved file carries the app name and the version
-    headers.set("Content-Disposition", `attachment; filename="${versionedFileName(targetVersion)}"`);
+    headers.set("Content-Disposition", `attachment; filename="${downloadFileName}"`);
     headers.set("X-Siqord-Version", targetVersion);
     headers.set("X-Content-Type-Options", "nosniff");
     headers.set("Accept-Ranges", "bytes");

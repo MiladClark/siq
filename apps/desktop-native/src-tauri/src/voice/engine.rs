@@ -203,6 +203,7 @@ mod imp {
         watch_identity: Option<String>,
         preview_identity: Option<String>,
         screen_share: Option<ActiveScreenShare>,
+        screen_share_updating: bool,
         camera: Option<ActiveCamera>,
         latest_speakers: Arc<SyncMutex<HashSet<String>>>,
         remote_tasks: HashMap<String, JoinHandle<()>>,
@@ -292,6 +293,7 @@ mod imp {
             let local = room.local_participant();
             let local_id = local.identity().0;
 
+            let local_sharing = call.screen_share.is_some() || call.screen_share_updating;
             let mut participants = Vec::new();
             participants.push(NativeParticipantState {
                 identity: local_id.clone(),
@@ -303,17 +305,18 @@ mod imp {
                 is_muted: call.muted,
                 is_deafened: call.deafened,
                 is_camera_on: call.camera.is_some(),
-                is_screen_sharing: call.screen_share.is_some(),
+                is_screen_sharing: local_sharing,
                 has_mic_audio: false,
                 has_screen_audio: false,
                 camera_track_key: call
                     .camera
                     .as_ref()
                     .map(|_| LOCAL_CAMERA_TRACK_KEY.to_string()),
-                screen_track_key: call
-                    .screen_share
-                    .as_ref()
-                    .map(|_| LOCAL_SCREEN_TRACK_KEY.to_string()),
+                screen_track_key: if local_sharing {
+                    Some(LOCAL_SCREEN_TRACK_KEY.to_string())
+                } else {
+                    None
+                },
             });
 
             for (_, rp) in room.remote_participants() {
@@ -385,7 +388,7 @@ mod imp {
                 is_muted: call.muted,
                 is_deafened: call.deafened,
                 is_camera_on: call.camera.is_some(),
-                is_screen_sharing: call.screen_share.is_some(),
+                is_screen_sharing: call.screen_share.is_some() || call.screen_share_updating,
             }
         }
 
@@ -397,7 +400,6 @@ mod imp {
             if room.connection_state() != ConnectionState::Connected {
                 return;
             }
-            let is_dm_room = room.name().starts_with("dm-");
 
             for (_, rp) in room.remote_participants() {
                 let id = rp.identity().0;
@@ -406,28 +408,28 @@ mod imp {
                     let is_screen_audio = pub_.source() == TrackSource::ScreenshareAudio;
                     let is_screen = is_screen_video || is_screen_audio;
 
-                    if is_screen && !is_dm_room {
+                    if is_screen {
+                        // Strict on-demand subscription: 0 bytes downloaded unless actively watching or hovering preview.
                         let is_watching = watch_identity == Some(id.as_str());
                         let is_previewing =
                             !is_watching && is_screen_video && preview_identity == Some(id.as_str());
                         let should_sub = is_watching || is_previewing;
-                        if pub_.is_desired() != should_sub {
-                            pub_.set_subscribed(should_sub);
+                        if should_sub {
+                            if !pub_.is_desired() {
+                                pub_.set_subscribed(true);
+                            }
+                            if is_screen_video && pub_.simulcasted() {
+                                pub_.set_video_quality(if is_watching {
+                                    VideoQuality::High
+                                } else {
+                                    VideoQuality::Low
+                                });
+                            }
+                        } else if pub_.is_subscribed() || pub_.is_desired() {
+                            pub_.set_subscribed(false);
                         }
-                        if should_sub && is_screen_video && pub_.simulcasted() {
-                            pub_.set_video_quality(if is_watching {
-                                VideoQuality::High
-                            } else {
-                                VideoQuality::Low
-                            });
-                        }
-                    } else {
-                        if !pub_.is_desired() {
-                            pub_.set_subscribed(true);
-                        }
-                        if is_screen_video && pub_.simulcasted() {
-                            pub_.set_video_quality(VideoQuality::High);
-                        }
+                    } else if !pub_.is_desired() {
+                        pub_.set_subscribed(true);
                     }
                 }
             }
@@ -603,7 +605,9 @@ mod imp {
                             let _ = app_ev.emit(EV_STATE, snap);
                         }
                         RoomEvent::LocalTrackUnpublished { publication, .. } => {
-                            if publication.source() == TrackSource::Screenshare {
+                            if publication.source() == TrackSource::Screenshare
+                                && !active.screen_share_updating
+                            {
                                 let _ = app_ev.emit(EV_PEER, "stream-stop");
                             }
                             let snap = Self::build_snapshot(active);
@@ -829,6 +833,7 @@ mod imp {
                 watch_identity: None,
                 preview_identity: None,
                 screen_share: None,
+                screen_share_updating: false,
                 camera,
                 latest_speakers,
                 remote_tasks: HashMap::new(),
@@ -1026,6 +1031,40 @@ mod imp {
                 active.watch_identity.as_deref(),
                 active.preview_identity.as_deref(),
             );
+
+            // Immediately stop decoding & free buffers for any remote screen tracks no longer watched
+            let watch_ref = active.watch_identity.as_deref();
+            let preview_ref = active.preview_identity.as_deref();
+            let stale_keys: Vec<String> = active
+                .remote_tasks
+                .keys()
+                .filter(|k| {
+                    if let Some(id) = k.strip_prefix("remote:").and_then(|s| s.strip_suffix(":screen")) {
+                        watch_ref != Some(id) && preview_ref != Some(id)
+                    } else if let Some(id) = k
+                        .strip_prefix("remote:")
+                        .and_then(|s| s.strip_suffix(":screen-audio"))
+                    {
+                        watch_ref != Some(id)
+                    } else {
+                        false
+                    }
+                })
+                .cloned()
+                .collect();
+
+            for key in stale_keys {
+                if let Some(handle) = active.remote_tasks.remove(&key) {
+                    handle.abort();
+                }
+                if key.ends_with(":screen") {
+                    if let Some(ref vs) = *self.video_server.lock() {
+                        vs.remove_track(&key);
+                    }
+                } else if let Some(ref pb) = *self.playback.lock() {
+                    pb.remove_track(&key);
+                }
+            }
         }
 
         pub async fn start_screen_share(
@@ -1061,20 +1100,36 @@ mod imp {
             });
 
             // Stop any previously active screen share cleanly before publishing the new track
-            // so LiveKit never sees two simultaneous Screenshare publications from the same user.
+            // while holding `screen_share_updating = true` so the UI never flashes disconnected
+            // or exits fullscreen during an in-place quality / source update.
             let prev_share = {
                 let mut guard = self.call.lock().await;
-                guard
-                    .as_mut()
-                    .filter(|x| x.gen == gen)
-                    .and_then(|active| active.screen_share.take())
+                if let Some(active) = guard.as_mut().filter(|x| x.gen == gen) {
+                    let had_prev = active.screen_share.is_some();
+                    if had_prev {
+                        active.screen_share_updating = true;
+                    }
+                    active.screen_share.take()
+                } else {
+                    None
+                }
             };
             if let Some(prev) = prev_share {
                 prev.stop(&room).await;
             }
 
-            let new_share =
-                ActiveScreenShare::start(&room, req, video_server, on_closed).await?;
+            let new_share = match ActiveScreenShare::start(&room, req, video_server, on_closed).await {
+                Ok(share) => share,
+                Err(err) => {
+                    let mut guard = self.call.lock().await;
+                    if let Some(active) = guard.as_mut().filter(|x| x.gen == gen) {
+                        active.screen_share_updating = false;
+                        let snap = Self::build_snapshot(active);
+                        let _ = app.emit(EV_STATE, snap);
+                    }
+                    return Err(err);
+                }
+            };
 
             let mut guard = self.call.lock().await;
             let Some(active) = guard.as_mut().filter(|x| x.gen == gen) else {
@@ -1085,6 +1140,7 @@ mod imp {
             if let Some(prev) = active.screen_share.replace(new_share) {
                 prev.stop(&active.room).await;
             }
+            active.screen_share_updating = false;
             let snap = Self::build_snapshot(active);
             let _ = app.emit(EV_STATE, snap);
             Ok(true)

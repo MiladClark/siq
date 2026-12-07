@@ -32,6 +32,8 @@ import { preconnect } from "react-dom";
 import { useSystemNotify } from "@siq/shared/components/ui/NotificationCenter";
 import { RemoteAudioPlayer } from "@siq/shared/components/voice/AudioRenderer";
 import { voiceControls } from "@/lib/voice-controls";
+import { isHotkeyRecordingActive } from "@siq/shared/lib/hotkeys";
+import { pwaVoiceSession, registerPwaServiceWorker } from "@siq/shared/lib/pwa-voice";
 import type {
   NativeCaptureSourcesSnapshot,
   NativeConnectionState,
@@ -132,12 +134,16 @@ interface VoiceContextValue {
   hasNativeScreenPicker: boolean;
   listNativeScreenSources: () => Promise<NativeCaptureSourcesSnapshot | null>;
   isScreenSharing: boolean;
+  /** True while updating quality/source on an already-live stream so fullscreen & stage stay open */
+  isUpdatingScreenShare: boolean;
+  /** Last selected native screen/window capture target while live (pre-selected in Stream Settings) */
+  activeNativeScreenTarget: NativeScreenShareTarget | null;
   screenShareConfig: ScreenShareConfig;
   updateScreenShareConfig: (patch: Partial<ScreenShareConfig>) => void;
   /** `surface` preselects the Screen or Window tab of the picker; `nativeTarget` picks a direct WGC source */
   startScreenShare: (
     override?: Partial<ScreenShareConfig>,
-    opts?: { surface?: "monitor" | "window"; nativeTarget?: NativeScreenShareTarget }
+    opts?: { surface?: "monitor" | "window"; nativeTarget?: NativeScreenShareTarget; forceSwitchSource?: boolean }
   ) => Promise<boolean>;
   stopScreenShare: () => Promise<void>;
   noiseMode: NoiseCancellationMode;
@@ -482,6 +488,10 @@ export function VoiceProvider({
   const [isTouchDevice, setIsTouchDevice] = useState(false);
   const [supportsScreenShare, setSupportsScreenShare] = useState(true);
   const [isScreenSharing, setIsScreenSharing] = useState(false);
+  const [isUpdatingScreenShare, setIsUpdatingScreenShare] = useState(false);
+  const isUpdatingScreenShareRef = useRef(false);
+  const [activeNativeScreenTarget, setActiveNativeScreenTarget] =
+    useState<NativeScreenShareTarget | null>(null);
 
   useEffect(() => {
     setIsTouchDevice(
@@ -569,12 +579,11 @@ export function VoiceProvider({
   activeSpeakerIdsRef.current = activeSpeakerIds;
 
   /** On-demand screen share subscription: always subscribe to Mic & Camera,
-   *  and only subscribe to remote ScreenShare video/audio in server voice channels
-   *  when the user explicitly watches (or hovers to preview) that stream. */
+   *  and ONLY subscribe to remote ScreenShare video/audio when the user explicitly
+   *  watches (or hovers to preview) that stream — guaranteeing 0 background video bandwidth. */
   const syncTrackSubscriptions = useCallback(
     (room: Room | null, watchIdentity: string | null, previewIdentity: string | null = null) => {
       if (!room || room.state !== ConnectionState.Connected) return;
-      const isDmRoom = Boolean(room.name?.startsWith("dm-"));
 
       room.remoteParticipants.forEach((rp: RemoteParticipant) => {
         rp.trackPublications.forEach((pub) => {
@@ -583,31 +592,28 @@ export function VoiceProvider({
           const isScreenAudio = remotePub.source === Track.Source.ScreenShareAudio;
           const isScreen = isScreenVideo || isScreenAudio;
 
-          if (isScreen && !isDmRoom) {
+          if (isScreen) {
             const isWatching = watchIdentity === rp.identity;
             const isPreviewing = !isWatching && isScreenVideo && previewIdentity === rp.identity;
             const shouldSubscribe = isWatching || isPreviewing;
 
-            if (remotePub.isSubscribed !== shouldSubscribe) {
-              remotePub.setSubscribed(shouldSubscribe);
-            }
-            if (shouldSubscribe && remotePub.isSubscribed && isScreenVideo) {
-              try {
-                remotePub.setVideoQuality(isWatching ? VideoQuality.HIGH : VideoQuality.LOW);
-              } catch {
-                // ignore if track isn't simulcast
+            if (shouldSubscribe) {
+              if (!remotePub.isDesired) {
+                remotePub.setSubscribed(true);
               }
+              if (remotePub.isSubscribed && isScreenVideo) {
+                try {
+                  remotePub.setVideoQuality(isWatching ? VideoQuality.HIGH : VideoQuality.LOW);
+                } catch {
+                  // ignore if track isn't simulcast
+                }
+              }
+            } else if (remotePub.isSubscribed || remotePub.isDesired) {
+              remotePub.setSubscribed(false);
             }
           } else {
-            if (!remotePub.isSubscribed) {
+            if (!remotePub.isDesired) {
               remotePub.setSubscribed(true);
-            }
-            if (isScreenVideo && remotePub.isSubscribed) {
-              try {
-                remotePub.setVideoQuality(VideoQuality.HIGH);
-              } catch {
-                // ignore if track isn't simulcast
-              }
             }
           }
         });
@@ -845,6 +851,9 @@ export function VoiceProvider({
           } else if (ev === "peer-leave") {
             playSound("peer-leave");
             onOccupancyChanged?.();
+            setTimeout(() => {
+              onOccupancyChanged?.();
+            }, 850);
           } else if (ev === "stream-stop") {
             playSound("stream-stop");
             onOccupancyChanged?.();
@@ -1559,7 +1568,22 @@ export function VoiceProvider({
           setError(data.error ?? "Couldn't move that member.");
           return false;
         }
+        if (typeof window !== "undefined") {
+          window.dispatchEvent(
+            new CustomEvent("siq:voice-move-optimistic", {
+              detail: { targetIdentity, fromSlug: targetRoom, targetChannelId },
+            })
+          );
+        }
         onOccupancyChanged?.();
+        // The moved participant disconnects from the old room and joins the target room
+        // asynchronously (~300–1500 ms). Poll at staggered intervals so every viewer sees
+        // them land in the destination channel live without waiting for the 3s heartbeat.
+        for (const delayMs of [450, 1100, 2200]) {
+          setTimeout(() => {
+            onOccupancyChanged?.();
+          }, delayMs);
+        }
         return true;
       } catch {
         setError("Network error while moving the member.");
@@ -2105,6 +2129,9 @@ export function VoiceProvider({
             playSound("peer-leave");
             syncParticipants();
             onOccupancyChanged?.();
+            setTimeout(() => {
+              onOccupancyChanged?.();
+            }, 850);
           })
           .on(RoomEvent.TrackPublished, () => {
             if (roomRef.current !== room) return;
@@ -2133,7 +2160,7 @@ export function VoiceProvider({
           })
           .on(RoomEvent.LocalTrackUnpublished, (pub) => {
             if (roomRef.current !== room) return;
-            if (pub.source === Track.Source.ScreenShare) {
+            if (pub.source === Track.Source.ScreenShare && !isUpdatingScreenShareRef.current) {
               playSound("stream-stop");
             }
             syncParticipants();
@@ -2608,16 +2635,21 @@ export function VoiceProvider({
     return native.listScreenSources();
   }, []);
 
-  /** Start or seamlessly restart (change source / quality) screen share without dropping voice */
+  /** Start or seamlessly update (change quality / source) screen share without dropping voice or fullscreen */
   const startScreenShare = useCallback(
     async (
       override?: Partial<ScreenShareConfig>,
-      opts?: { surface?: "monitor" | "window"; nativeTarget?: NativeScreenShareTarget }
+      opts?: { surface?: "monitor" | "window"; nativeTarget?: NativeScreenShareTarget; forceSwitchSource?: boolean }
     ): Promise<boolean> => {
       const cfg: ScreenShareConfig = { ...screenShareConfig, ...(override ?? {}) };
+      const wasSharing = localIsScreenSharingRef.current;
       const native = voiceControls?.nativeEngine;
       if (native) {
         if (!nativeActiveRef.current) return false;
+        if (wasSharing) {
+          isUpdatingScreenShareRef.current = true;
+          setIsUpdatingScreenShare(true);
+        }
         try {
           let target = opts?.nativeTarget;
           if (!target) {
@@ -2644,18 +2676,21 @@ export function VoiceProvider({
           }
           const ok = await native.startScreenShare(cfg, target);
           if (!ok) return false;
+          setActiveNativeScreenTarget(target);
           updateScreenShareConfig(cfg);
-          if (localIsScreenSharingRef.current && localIdentityRef.current) {
-            pendingAutoWatchLocalRef.current = false;
-            setWatchTargetIdentity(localIdentityRef.current);
-          } else {
-            pendingAutoWatchLocalRef.current = true;
+          if (!wasSharing) {
+            if (localIsScreenSharingRef.current && localIdentityRef.current) {
+              pendingAutoWatchLocalRef.current = false;
+              setWatchTargetIdentity(localIdentityRef.current);
+            } else {
+              pendingAutoWatchLocalRef.current = true;
+            }
+            playSound("stream-start");
           }
-          playSound("stream-start");
           onOccupancyChanged?.();
           return true;
         } catch (err) {
-          pendingAutoWatchLocalRef.current = false;
+          if (!wasSharing) pendingAutoWatchLocalRef.current = false;
           const msg =
             typeof err === "string" && err.trim()
               ? err.trim()
@@ -2664,6 +2699,9 @@ export function VoiceProvider({
                 : "Could not start screen sharing.";
           setError(msg);
           return false;
+        } finally {
+          isUpdatingScreenShareRef.current = false;
+          setIsUpdatingScreenShare(false);
         }
       }
 
@@ -2673,6 +2711,66 @@ export function VoiceProvider({
       if (typeof navigator === "undefined" || !navigator.mediaDevices?.getDisplayMedia) {
         setError("Screen sharing is not supported in this mobile browser.");
         return false;
+      }
+
+      // Fast in-place Web update: if already sharing and only resolution/fps/mode/bitrate changed
+      // (same source, audio & codec), update track constraints + RTP sender parameters directly
+      // without restarting the stream, exiting fullscreen, or re-opening the OS source picker!
+      const existingScreenPub = room.localParticipant.getTrackPublication(Track.Source.ScreenShare);
+      const canUpdateInPlace =
+        wasSharing &&
+        !opts?.forceSwitchSource &&
+        Boolean(existingScreenPub?.track) &&
+        cfg.shareAudio === screenShareConfig.shareAudio &&
+        cfg.codec === screenShareConfig.codec;
+
+      if (canUpdateInPlace && existingScreenPub?.track) {
+        isUpdatingScreenShareRef.current = true;
+        setIsUpdatingScreenShare(true);
+        try {
+          const mediaTrack = existingScreenPub.track.mediaStreamTrack;
+          if (mediaTrack) {
+            const dims = getResolutionDimensions(cfg.resolution);
+            const constraints: MediaTrackConstraints = {
+              frameRate: { ideal: cfg.fps, max: cfg.fps },
+            };
+            if (dims) {
+              constraints.width = { ideal: dims.width, max: dims.width };
+              constraints.height = { ideal: dims.height, max: dims.height };
+            }
+            if ("contentHint" in mediaTrack) {
+              (mediaTrack as MediaStreamTrack & { contentHint: string }).contentHint = cfg.mode;
+            }
+            await mediaTrack.applyConstraints(constraints).catch(() => undefined);
+          }
+          const sender = (
+            existingScreenPub.track as LocalTrack & { sender?: RTCRtpSender }
+          ).sender;
+          if (sender && typeof sender.getParameters === "function") {
+            const params = sender.getParameters();
+            if (params.encodings && params.encodings.length > 0) {
+              const targetBitrate = cfg.bitrateMbps * 1_000_000;
+              for (const enc of params.encodings) {
+                enc.maxBitrate = targetBitrate;
+                enc.maxFramerate = cfg.fps;
+              }
+              params.degradationPreference =
+                cfg.mode === "detail" ? "maintain-resolution" : "maintain-framerate";
+              await sender.setParameters(params).catch(() => undefined);
+            }
+          }
+          updateScreenShareConfig(cfg);
+          syncParticipants();
+          return true;
+        } finally {
+          isUpdatingScreenShareRef.current = false;
+          setIsUpdatingScreenShare(false);
+        }
+      }
+
+      if (wasSharing) {
+        isUpdatingScreenShareRef.current = true;
+        setIsUpdatingScreenShare(true);
       }
 
       try {
@@ -2740,8 +2838,10 @@ export function VoiceProvider({
         }
         updateScreenShareConfig(cfg);
 
-        playSound("stream-start");
-        pendingAutoWatchLocalRef.current = true;
+        if (!wasSharing) {
+          playSound("stream-start");
+          pendingAutoWatchLocalRef.current = true;
+        }
         syncParticipants();
         onOccupancyChanged?.();
         return true;
@@ -2751,6 +2851,9 @@ export function VoiceProvider({
         }
         setError("Could not start screen sharing.");
         return false;
+      } finally {
+        isUpdatingScreenShareRef.current = false;
+        setIsUpdatingScreenShare(false);
       }
     },
     [onOccupancyChanged, screenShareConfig, setError, syncParticipants, updateScreenShareConfig]
@@ -2758,6 +2861,7 @@ export function VoiceProvider({
 
   const stopScreenShare = useCallback(async () => {
     pendingAutoWatchLocalRef.current = false;
+    setActiveNativeScreenTarget(null);
     const native = voiceControls?.nativeEngine;
     if (native) {
       if (!nativeActiveRef.current) return;
@@ -2850,26 +2954,71 @@ export function VoiceProvider({
   useEffect(() => {
     const inVoice =
       Boolean(activeChannel) && connectionState !== ConnectionState.Disconnected;
-    void voiceControls?.syncState({
+    const payload = {
       inVoice,
       muted: isMuted,
       deafened: isDeafened,
       channelName: activeChannel?.name ?? null,
-    });
+    };
+    void voiceControls?.syncState(payload);
+    pwaVoiceSession.syncState(payload);
   }, [activeChannel, connectionState, isDeafened, isMuted]);
 
   const toggleMuteRef = useRef(toggleMute);
   toggleMuteRef.current = toggleMute;
   const toggleDeafenRef = useRef(toggleDeafen);
   toggleDeafenRef.current = toggleDeafen;
+  const toggleCameraRef = useRef(toggleCamera);
+  toggleCameraRef.current = toggleCamera;
+  const stopScreenShareRef = useRef(stopScreenShare);
+  stopScreenShareRef.current = stopScreenShare;
+
+  useEffect(() => {
+    void registerPwaServiceWorker();
+    return pwaVoiceSession.attachHandlers({
+      onToggleMute: () => void toggleMuteRef.current(),
+      onToggleDeafen: () => void toggleDeafenRef.current(),
+      onDisconnect: () => {
+        if (typeof window !== "undefined") {
+          window.dispatchEvent(new CustomEvent("siq:hotkey-disconnect"));
+        } else {
+          void leaveVoiceChannelRef.current();
+        }
+      },
+    });
+  }, []);
 
   useEffect(() => {
     if (!voiceControls) return;
     let cleanup: (() => void) | null = null;
     let active = true;
     void voiceControls.subscribe({
-      onToggleMute: () => void toggleMuteRef.current(),
-      onToggleDeafen: () => void toggleDeafenRef.current(),
+      onToggleMute: () => {
+        if (isHotkeyRecordingActive()) return;
+        void toggleMuteRef.current();
+      },
+      onToggleDeafen: () => {
+        if (isHotkeyRecordingActive()) return;
+        void toggleDeafenRef.current();
+      },
+      onToggleCamera: () => {
+        if (isHotkeyRecordingActive()) return;
+        void toggleCameraRef.current();
+      },
+      onToggleScreenShare: () => {
+        if (isHotkeyRecordingActive()) return;
+        if (localIsScreenSharingRef.current) {
+          void stopScreenShareRef.current();
+        } else if (typeof window !== "undefined") {
+          window.dispatchEvent(new CustomEvent("siq:hotkey-screen-share"));
+        }
+      },
+      onDisconnectVoice: () => {
+        if (isHotkeyRecordingActive()) return;
+        if (typeof window !== "undefined") {
+          window.dispatchEvent(new CustomEvent("siq:hotkey-disconnect"));
+        }
+      },
     }).then((unlisten) => {
       if (active) {
         cleanup = unlisten;
@@ -2912,6 +3061,8 @@ export function VoiceProvider({
       hasNativeScreenPicker,
       listNativeScreenSources,
       isScreenSharing,
+      isUpdatingScreenShare,
+      activeNativeScreenTarget,
       screenShareConfig,
       updateScreenShareConfig,
       startScreenShare,
@@ -2977,6 +3128,8 @@ export function VoiceProvider({
       hasNativeScreenPicker,
       listNativeScreenSources,
       isScreenSharing,
+      isUpdatingScreenShare,
+      activeNativeScreenTarget,
       screenShareConfig,
       updateScreenShareConfig,
       startScreenShare,

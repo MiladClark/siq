@@ -75,6 +75,7 @@ export default async function JoinWithCodePage({
     <AuthView
       initialMode="register"
       initialInviteCode={normalized}
+      desktopDownloadHref="/api/desktop/download"
       dbConfigured={bootstrap.dbConfigured}
       schemaReady={bootstrap.schemaReady}
       hasUsers={bootstrap.hasUsers}

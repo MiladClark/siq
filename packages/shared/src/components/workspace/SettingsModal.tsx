@@ -6,6 +6,7 @@ import {
   Camera,
   Pencil,
   Check,
+  HeadphoneOff,
   Headphones,
   ImagePlus,
   KeyRound,
@@ -14,10 +15,13 @@ import {
   LogOut,
   Mail,
   Mic,
+  MicOff,
   Monitor,
   Palette,
+  PhoneOff,
   Radio,
   RotateCcw,
+  ScreenShare,
   Shield,
   ShieldCheck,
   Sliders,
@@ -25,6 +29,7 @@ import {
   Trash2,
   Type,
   UserCircle,
+  Video,
   Volume2,
   VolumeX,
   X,
@@ -42,6 +47,15 @@ import { useDialogEscape } from "@siq/shared/lib/use-dialog-escape";
 import { useVoice } from "@siq/shared/components/voice/VoiceProvider";
 import { LiveMicWaveform } from "@siq/shared/components/workspace/LiveMicWaveform";
 import { voiceControls } from "@/lib/voice-controls";
+import {
+  DEFAULT_APP_HOTKEYS,
+  formatComboKeys,
+  HOTKEY_DEFINITIONS,
+  keyboardEventToCombo,
+  setHotkeyRecordingActive,
+  type AppHotkeys,
+  type HotkeyAction,
+} from "@siq/shared/lib/hotkeys";
 import type { NoiseCancellationMode } from "@siq/shared/lib/noise-processor";
 import { NOISE_ENGINE_NAME, NOISE_ENGINES } from "@siq/shared/lib/noise-engines";
 import {
@@ -66,6 +80,7 @@ import { AVATAR_PALETTE, type PrivateUser } from "@siq/shared/lib/types";
 export type SettingsTab =
   | "account"
   | "voice"
+  | "keybinds"
   | "notifications"
   | "privacy"
   | "appearance"
@@ -366,11 +381,64 @@ export function SettingsModal({
   const bannerInputRef = useRef<HTMLInputElement | null>(null);
   const accountDraftRef = useRef<{ userId: string; initialTab: SettingsTab } | null>(null);
 
+  // Keybind recorder state
+  const [recordingHotkey, setRecordingHotkey] = useState<HotkeyAction | null>(null);
+  const [hotkeyFailedIds, setHotkeyFailedIds] = useState<string[]>([]);
+
+  useEffect(() => {
+    setHotkeyRecordingActive(recordingHotkey !== null);
+    if (recordingHotkey !== null) {
+      // Temporarily release OS global shortcuts while recording so the user can re-bind existing combos
+      void voiceControls?.syncHotkeys?.({
+        toggleMute: "",
+        toggleDeafen: "",
+        toggleCamera: "",
+        toggleScreenShare: "",
+        disconnectVoice: "",
+      });
+    } else if (voiceControls?.syncHotkeys) {
+      void voiceControls.syncHotkeys(appPrefs.hotkeys).then((res) => {
+        setHotkeyFailedIds(res.failed ?? []);
+      });
+    }
+    return () => {
+      setHotkeyRecordingActive(false);
+    };
+  }, [recordingHotkey, appPrefs.hotkeys]);
+
+  useEffect(() => {
+    if (!recordingHotkey) return;
+    const action = recordingHotkey;
+    function onKeyDown(e: KeyboardEvent) {
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.code === "Escape" && !e.ctrlKey && !e.altKey && !e.shiftKey && !e.metaKey) {
+        setRecordingHotkey(null);
+        return;
+      }
+      const combo = keyboardEventToCombo(e);
+      if (!combo) return;
+      const next: AppHotkeys = { ...appPrefs.hotkeys };
+      // Clear any duplicate binding on another action so every hotkey stays unique
+      for (const def of HOTKEY_DEFINITIONS) {
+        if (def.id !== action && next[def.id].toLowerCase() === combo.toLowerCase()) {
+          next[def.id] = "";
+        }
+      }
+      next[action] = combo;
+      onUpdatePrefs({ hotkeys: next });
+      setRecordingHotkey(null);
+    }
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
+  }, [recordingHotkey, appPrefs.hotkeys, onUpdatePrefs]);
+
   useEffect(() => {
     if (!open) {
       accountDraftRef.current = null;
       setCropRequest(null);
       setRecordingPtt(false);
+      setRecordingHotkey(null);
       return;
     }
     if (
@@ -400,7 +468,7 @@ export function SettingsModal({
 
   // Escape closes only the topmost layer: the image cropper first, then the modal.
   // Nested dialogs that register themselves (confirm, dropdowns) consume Escape first.
-  useDialogEscape(open, () => {
+  useDialogEscape(open && !recordingHotkey, () => {
     if (cropRequest) setCropRequest(null);
     else onClose();
   });
@@ -603,6 +671,7 @@ export function SettingsModal({
       title: "App Settings",
       items: [
         { id: "voice", label: "Voice & Video", icon: <Headphones className="h-4 w-4" /> },
+        { id: "keybinds", label: "Keybinds", icon: <Keyboard className="h-4 w-4" /> },
         {
           id: "notifications",
           label: "Notifications & Audio",
@@ -2101,6 +2170,139 @@ export function SettingsModal({
                           </span>
                         </div>
                       </>
+                    )}
+
+                    {/* KEYBINDS TAB */}
+                    {shownTab === "keybinds" && (
+                      <div className="space-y-4">
+                        <div className={`${CARD} space-y-4 p-4 sm:p-5`}>
+                          <div className="flex flex-wrap items-start justify-between gap-3">
+                            <div className="flex items-start gap-3">
+                              <span className={`${SECTION_ICON} mt-0.5`}>
+                                <Keyboard className="h-3.5 w-3.5" />
+                              </span>
+                              <div>
+                                <p className={SECTION_TITLE}>Voice &amp; Call Hotkeys</p>
+                                <p className="mt-0.5 text-[11.5px] text-zinc-500">
+                                  {voiceControls?.syncHotkeys
+                                    ? "System-wide shortcuts — work inside fullscreen games and when siqord is minimized."
+                                    : "Shortcuts work while siqord is focused and you are connected to voice."}
+                                </p>
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setRecordingHotkey(null);
+                                onUpdatePrefs({ hotkeys: { ...DEFAULT_APP_HOTKEYS } });
+                              }}
+                              className={`${GHOST_BUTTON} px-3 py-1.5 text-[11.5px]`}
+                            >
+                              <RotateCcw className="h-3.5 w-3.5" />
+                              <span>Reset defaults</span>
+                            </button>
+                          </div>
+
+                          <div className="space-y-2">
+                            {HOTKEY_DEFINITIONS.map((def) => {
+                              const isRecording = recordingHotkey === def.id;
+                              const combo = appPrefs.hotkeys[def.id] ?? "";
+                              const keys = formatComboKeys(combo);
+                              const failed = hotkeyFailedIds.includes(def.id);
+                              const ActionIcon =
+                                def.id === "toggleMute"
+                                  ? MicOff
+                                  : def.id === "toggleDeafen"
+                                    ? HeadphoneOff
+                                    : def.id === "toggleCamera"
+                                      ? Video
+                                      : def.id === "toggleScreenShare"
+                                        ? ScreenShare
+                                        : PhoneOff;
+
+                              return (
+                                <div
+                                  key={def.id}
+                                  className={`${SUBCARD} flex flex-wrap items-center justify-between gap-3 px-3.5 py-3`}
+                                >
+                                  <div className="flex min-w-0 flex-1 items-center gap-3">
+                                    <span className="grid size-8 shrink-0 place-items-center rounded-[var(--siq-r-sm)] bg-white/[0.05] text-zinc-300">
+                                      <ActionIcon className="size-4" />
+                                    </span>
+                                    <div className="min-w-0">
+                                      <p className="truncate text-[13px] font-semibold text-zinc-100">
+                                        {def.label}
+                                      </p>
+                                      <p className="truncate text-[11px] text-zinc-500">
+                                        {def.description}
+                                      </p>
+                                      {failed && combo && (
+                                        <p className="mt-0.5 text-[11px] text-amber-300">
+                                          Already reserved by another app — pick another combination.
+                                        </p>
+                                      )}
+                                    </div>
+                                  </div>
+
+                                  <div className="flex shrink-0 items-center gap-1.5">
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setRecordingHotkey((cur) => (cur === def.id ? null : def.id))
+                                      }
+                                      className={`siq-press inline-flex min-h-8 min-w-[126px] items-center justify-center gap-1 rounded-[var(--siq-r-sm)] px-2.5 py-1 text-[11.5px] font-medium transition-colors ${
+                                        isRecording
+                                          ? "bg-emerald-500/20 text-emerald-300 ring-1 ring-inset ring-emerald-500/40"
+                                          : "bg-white/[0.06] text-zinc-200 hover:bg-white/[0.1]"
+                                      }`}
+                                    >
+                                      {isRecording ? (
+                                        <span>Press keys…</span>
+                                      ) : keys.length > 0 ? (
+                                        <span className="inline-flex items-center gap-1">
+                                          {keys.map((k, idx) => (
+                                            <span key={`${k}-${idx}`} className="inline-flex items-center gap-1">
+                                              {idx > 0 && <span className="text-zinc-500">+</span>}
+                                              <kbd className="rounded bg-black/40 px-1.5 py-0.5 font-mono text-[10.5px] font-semibold text-zinc-100">
+                                                {k}
+                                              </kbd>
+                                            </span>
+                                          ))}
+                                        </span>
+                                      ) : (
+                                        <span className="text-zinc-500">Unbound</span>
+                                      )}
+                                    </button>
+                                    {combo && !isRecording && (
+                                      <button
+                                        type="button"
+                                        title={`Clear ${def.label} shortcut`}
+                                        aria-label={`Clear ${def.label} shortcut`}
+                                        onClick={() =>
+                                          onUpdatePrefs({
+                                            hotkeys: { ...appPrefs.hotkeys, [def.id]: "" },
+                                          })
+                                        }
+                                        className="siq-icon-btn !size-8 !text-zinc-500 hover:!bg-rose-500/15 hover:!text-rose-300"
+                                      >
+                                        <X className="size-3.5" />
+                                      </button>
+                                    )}
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+
+                          <p className="text-[11px] text-zinc-500">
+                            Click any shortcut to record a new key or combination (e.g.{" "}
+                            <span className="font-mono text-zinc-300">Ctrl+Shift+M</span>,{" "}
+                            <span className="font-mono text-zinc-300">Alt+M</span>, or{" "}
+                            <span className="font-mono text-zinc-300">F9</span>). Press{" "}
+                            <span className="font-mono text-zinc-300">Esc</span> to cancel.
+                          </p>
+                        </div>
+                      </div>
                     )}
 
                     {/* NOTIFICATIONS & AUDIO TAB */}

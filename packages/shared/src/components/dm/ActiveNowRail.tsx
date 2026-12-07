@@ -171,7 +171,7 @@ export function ActiveNowRail({
                           {server.name}
                         </p>
                         <p className="flex items-center gap-1 truncate text-[10px] text-zinc-500">
-                          <Volume2 className="h-3 w-3 shrink-0 text-emerald-400" />
+                          <Volume2 className="h-3 w-3 shrink-0 text-green-400" />
                           <span dir="auto" className="truncate">
                             {channel.name}
                           </span>

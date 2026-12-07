@@ -15,6 +15,7 @@ import {
   PictureInPicture2,
   Play,
   ScreenShare,
+  ScreenShareOff,
   Settings,
   Shrink,
   SlidersHorizontal,
@@ -141,6 +142,8 @@ export function VoiceStage({
     isSwitchingCamera,
     canSwitchCamera,
     isScreenSharing,
+    isUpdatingScreenShare,
+    stopScreenShare,
     userVolumes,
     setUserVolume,
     kickParticipant,
@@ -148,6 +151,7 @@ export function VoiceStage({
     serverMuteParticipant,
     watchTargetIdentity,
     setWatchTargetIdentity,
+    setPreviewTargetIdentity,
     toggleMute,
     toggleDeafen,
     toggleCamera,
@@ -212,19 +216,26 @@ export function VoiceStage({
     return () => document.removeEventListener("fullscreenchange", handleFsChange);
   }, []);
 
-  // Only clear watch target if the watched stream ends
+  // Only clear watch target if the watched stream ends (never during an in-place settings update)
   useEffect(() => {
-    if (!watchTargetIdentity) return;
+    if (!watchTargetIdentity || isUpdatingScreenShare) return;
     const stillLive = screenSharers.some((s) => s.identity === watchTargetIdentity);
     if (!stillLive) {
       setWatchTargetIdentity(null);
+      setPreviewTargetIdentity(null);
       setStreamZoom(1);
       setStreamPan({ x: 0, y: 0 });
       if (document.fullscreenElement) {
         void document.exitFullscreen().catch(() => {});
       }
     }
-  }, [screenSharers, setWatchTargetIdentity, watchTargetIdentity]);
+  }, [
+    isUpdatingScreenShare,
+    screenSharers,
+    setPreviewTargetIdentity,
+    setWatchTargetIdentity,
+    watchTargetIdentity,
+  ]);
 
   const focusedSharer: VoiceParticipantView | null = watchTargetIdentity
     ? (screenSharers.find((s) => s.identity === watchTargetIdentity) ?? null)
@@ -388,12 +399,21 @@ export function VoiceStage({
 
   function handleCloseStream() {
     setWatchTargetIdentity(null);
+    setPreviewTargetIdentity(null);
     resetZoomAndPan();
     if (document.fullscreenElement) {
       void document.exitFullscreen().catch(() => {});
     }
     if (isStageMaximized) {
       onToggleMaximize();
+    }
+  }
+
+  function handleStopOrCloseLive() {
+    const stoppingOwnStream = Boolean(focusedSharer?.isLocal);
+    handleCloseStream();
+    if (stoppingOwnStream) {
+      void stopScreenShare();
     }
   }
 
@@ -1055,12 +1075,12 @@ export function VoiceStage({
               </div>
               <button
                 type="button"
-                onClick={handleCloseStream}
-                title="Close stream"
-                aria-label="Close stream"
-                className="siq-glass-thin pointer-events-auto grid size-8 shrink-0 place-items-center rounded-full text-zinc-200 transition-colors hover:text-white"
+                onClick={handleStopOrCloseLive}
+                title={focusedSharer.isLocal ? "Stop sharing" : "Leave stream"}
+                aria-label={focusedSharer.isLocal ? "Stop sharing" : "Leave stream"}
+                className="pointer-events-auto grid size-8 shrink-0 place-items-center rounded-full bg-rose-500/90 text-white shadow-sm transition-colors hover:bg-rose-500"
               >
-                <X className="size-4" />
+                {focusedSharer.isLocal ? <ScreenShareOff className="size-4" /> : <X className="size-4" />}
               </button>
             </div>
 
@@ -1173,6 +1193,19 @@ export function VoiceStage({
                 >
                   {isBrowserFullscreen ? <Minimize className="size-4" /> : <Fullscreen className="size-4" />}
                 </StageToolButton>
+                <button
+                  type="button"
+                  onClick={handleStopOrCloseLive}
+                  title={focusedSharer.isLocal ? "Stop sharing" : "Leave stream"}
+                  aria-label={focusedSharer.isLocal ? "Stop sharing" : "Leave stream"}
+                  className="ml-0.5 grid size-8 place-items-center rounded-[var(--siq-r-sm)] bg-rose-500 text-white transition-colors hover:bg-rose-400 active:scale-95"
+                >
+                  {focusedSharer.isLocal ? (
+                    <ScreenShareOff className="size-4" />
+                  ) : (
+                    <X className="size-4" />
+                  )}
+                </button>
               </div>
             </div>
           </div>

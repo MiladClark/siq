@@ -994,7 +994,7 @@ body {
   color: var(--siq-text-2);
   font-size: 0.875rem;
   text-align: left;
-  transition: color 140ms ease, background-color 140ms ease;
+  transition: color 180ms var(--siq-ease-out), background-color 180ms var(--siq-ease-out);
 }
 .siq-nav-item::before {
   position: absolute;
@@ -1002,7 +1002,7 @@ body {
   inset: 0;
   border-radius: inherit;
   content: "";
-  transition: background-color 140ms ease;
+  transition: background-color 180ms var(--siq-ease-out);
 }
 .siq-nav-item:hover {
   color: var(--siq-text-1);

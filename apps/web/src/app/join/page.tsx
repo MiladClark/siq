@@ -18,6 +18,7 @@ export default async function JoinPage() {
   return (
     <AuthView
       initialMode="register"
+      desktopDownloadHref="/api/desktop/download"
       dbConfigured={bootstrap.dbConfigured}
       schemaReady={bootstrap.schemaReady}
       hasUsers={bootstrap.hasUsers}

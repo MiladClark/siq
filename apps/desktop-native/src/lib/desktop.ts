@@ -1,5 +1,6 @@
 "use client";
 
+import type { AppHotkeys } from "@siq/shared/lib/hotkeys";
 import type { VoiceControls } from "@siq/shared/lib/voice-controls";
 import { createNativeVoiceBridge } from "./native-voice";
 
@@ -50,6 +51,35 @@ export async function quitDesktopApp(): Promise<void> {
   await invoke("desktop_quit");
 }
 
+export async function getLaunchOnStartup(): Promise<boolean> {
+  if (!isTauriDesktop()) return false;
+  try {
+    const { invoke } = await import("@tauri-apps/api/core");
+    return Boolean(await invoke<boolean>("desktop_get_launch_on_startup"));
+  } catch {
+    return false;
+  }
+}
+
+export async function setLaunchOnStartup(enabled: boolean): Promise<boolean> {
+  if (!isTauriDesktop()) return false;
+  const { invoke } = await import("@tauri-apps/api/core");
+  return Boolean(await invoke<boolean>("desktop_set_launch_on_startup", { enabled }));
+}
+
+const syncDesktopHotkeys: NonNullable<VoiceControls["syncHotkeys"]> = async (
+  hotkeys: AppHotkeys
+) => {
+  if (!isTauriDesktop()) return { failed: [] };
+  try {
+    const { invoke } = await import("@tauri-apps/api/core");
+    const res = await invoke<{ failed?: string[] }>("desktop_set_hotkeys", { hotkeys });
+    return { failed: Array.isArray(res?.failed) ? res.failed : [] };
+  } catch {
+    return { failed: [] };
+  }
+};
+
 const syncDesktopVoiceState: VoiceControls["syncState"] = async (payload) => {
   if (!isTauriDesktop()) return;
   try {
@@ -69,15 +99,15 @@ const subscribeDesktopVoiceShortcuts: VoiceControls["subscribe"] = async (handle
   if (!isTauriDesktop()) return () => {};
   try {
     const { listen } = await import("@tauri-apps/api/event");
-    const unlistenMute = await listen("siq://toggle-mute", () => {
-      handlers.onToggleMute();
-    });
-    const unlistenDeafen = await listen("siq://toggle-deafen", () => {
-      handlers.onToggleDeafen();
-    });
+    const unlisteners = await Promise.all([
+      listen("siq://toggle-mute", () => handlers.onToggleMute()),
+      listen("siq://toggle-deafen", () => handlers.onToggleDeafen()),
+      listen("siq://toggle-camera", () => handlers.onToggleCamera?.()),
+      listen("siq://toggle-screen-share", () => handlers.onToggleScreenShare?.()),
+      listen("siq://disconnect-voice", () => handlers.onDisconnectVoice?.()),
+    ]);
     return () => {
-      unlistenMute();
-      unlistenDeafen();
+      for (const unlisten of unlisteners) unlisten();
     };
   } catch {
     return () => {};
@@ -89,6 +119,7 @@ const nativeBridge = createNativeVoiceBridge();
 export const voiceControls: VoiceControls = {
   syncState: syncDesktopVoiceState,
   subscribe: subscribeDesktopVoiceShortcuts,
+  syncHotkeys: syncDesktopHotkeys,
   get nativeEngine() {
     return isTauriDesktop() ? nativeBridge : undefined;
   },

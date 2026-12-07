@@ -4,6 +4,7 @@ pub mod devices;
 pub mod df3;
 pub mod dsp;
 pub mod engine;
+pub mod models;
 pub mod rnnoise;
 pub mod screen_share;
 pub mod sources;
