@@ -17,7 +17,7 @@ const config = [
   ...compat.extends("next/core-web-vitals", "next/typescript"),
   {
     settings: {
-      next: { rootDir: ["apps/web", "apps/desktop"].map((app) => fileURLToPath(new URL(app, import.meta.url))) },
+      next: { rootDir: ["apps/web", "apps/desktop", "apps/desktop-native"].map((app) => fileURLToPath(new URL(app, import.meta.url))) },
     },
   },
 ];

@@ -4617,6 +4617,15 @@ function WorkspaceInner({
       <ScreenShareModal
         open={screenShareModalOpen}
         onClose={() => setScreenShareModalOpen(false)}
+        onStarted={() => {
+          const ch = voice.activeChannel;
+          if (!ch) return;
+          if (ch.slug.startsWith("dm-")) {
+            selectDmConversation(ch.id);
+          } else {
+            selectChannel(ch.id, ch.serverId ?? undefined);
+          }
+        }}
       />
 
       <UserProfilePopover

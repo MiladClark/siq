@@ -32,6 +32,15 @@ import { preconnect } from "react-dom";
 import { useSystemNotify } from "@siq/shared/components/ui/NotificationCenter";
 import { RemoteAudioPlayer } from "@siq/shared/components/voice/AudioRenderer";
 import { voiceControls } from "@/lib/voice-controls";
+import type {
+  NativeCaptureSourcesSnapshot,
+  NativeConnectionState,
+  NativeEngineAudioConfig,
+  NativeParticipantState,
+  NativeRoomSnapshot,
+  NativeScreenShareTarget,
+  NativeVoiceBridge,
+} from "@siq/shared/lib/voice-controls";
 import {
   createNoiseProcessor,
   prewarmSiqNeural,
@@ -119,13 +128,16 @@ interface VoiceContextValue {
   isSwitchingCamera: boolean;
   canSwitchCamera: boolean;
   supportsScreenShare: boolean;
+  /** True on desktop-native when the custom in-app Rust source picker replaces OS/browser pickers */
+  hasNativeScreenPicker: boolean;
+  listNativeScreenSources: () => Promise<NativeCaptureSourcesSnapshot | null>;
   isScreenSharing: boolean;
   screenShareConfig: ScreenShareConfig;
   updateScreenShareConfig: (patch: Partial<ScreenShareConfig>) => void;
-  /** `surface` preselects the Screen or Window tab of the picker */
+  /** `surface` preselects the Screen or Window tab of the picker; `nativeTarget` picks a direct WGC source */
   startScreenShare: (
     override?: Partial<ScreenShareConfig>,
-    opts?: { surface?: "monitor" | "window" }
+    opts?: { surface?: "monitor" | "window"; nativeTarget?: NativeScreenShareTarget }
   ) => Promise<boolean>;
   stopScreenShare: () => Promise<void>;
   noiseMode: NoiseCancellationMode;
@@ -178,6 +190,88 @@ interface VoiceContextValue {
 }
 
 const VOLUME_STORAGE_KEY = "siq_user_volumes_v1";
+
+/** Marker indicating remote screen audio is active in the native Rust mixer (lets existing UI show the stream volume slider without creating a browser <audio> player). */
+const NATIVE_SCREEN_AUDIO_SENTINEL = {
+  mediaStreamTrack: undefined,
+} as unknown as RemoteAudioTrack;
+
+function mapNativeConnectionState(state: NativeConnectionState): ConnectionState {
+  switch (state) {
+    case "connected":
+      return ConnectionState.Connected;
+    case "connecting":
+      return ConnectionState.Connecting;
+    case "reconnecting":
+      return ConnectionState.Reconnecting;
+    case "signalReconnecting":
+      return ConnectionState.SignalReconnecting;
+    default:
+      return ConnectionState.Disconnected;
+  }
+}
+
+function parseRawMetadata(
+  metadata: string,
+  identity: string
+): {
+  username?: string;
+  avatarColor: string;
+  avatarUrl: string | null;
+  role?: "admin" | "member";
+} {
+  if (metadata) {
+    try {
+      const parsed = JSON.parse(metadata) as {
+        username?: string;
+        avatarColor?: string;
+        avatarUrl?: string | null;
+        role?: "admin" | "member";
+      };
+      return {
+        username: parsed.username,
+        avatarColor: parsed.avatarColor || pickAvatarColor(identity),
+        avatarUrl: parsed.avatarUrl ?? null,
+        role: parsed.role,
+      };
+    } catch {
+      // ignore
+    }
+  }
+  return { avatarColor: pickAvatarColor(identity), avatarUrl: null };
+}
+
+function buildNativeParticipantView(
+  p: NativeParticipantState,
+  native: NativeVoiceBridge,
+  activeSpeakerIds: Set<string>
+): VoiceParticipantView {
+  const meta = parseRawMetadata(p.metadata, p.identity);
+  return {
+    identity: p.identity,
+    name: p.name || meta.username || "Member",
+    username: meta.username,
+    avatarColor: meta.avatarColor,
+    avatarUrl: meta.avatarUrl,
+    role: meta.role,
+    isLocal: p.isLocal,
+    isSpeaking: (p.isSpeaking || activeSpeakerIds.has(p.identity)) && !p.isMuted,
+    isMuted: p.isMuted,
+    isDeafened: p.isDeafened,
+    isCameraOn: p.isCameraOn,
+    isScreenSharing: p.isScreenSharing,
+    cameraTrack:
+      p.isCameraOn && p.cameraTrackKey
+        ? (native.getVideoTrack(p.cameraTrackKey) as unknown as Track | null)
+        : null,
+    screenTrack:
+      p.isScreenSharing && p.screenTrackKey
+        ? (native.getVideoTrack(p.screenTrackKey) as unknown as Track | null)
+        : null,
+    micAudioTrack: null,
+    screenAudioTrack: !p.isLocal && p.hasScreenAudio ? NATIVE_SCREEN_AUDIO_SENTINEL : null,
+  };
+}
 
 const EMPTY_NETWORK_STATS: VoiceNetworkStats = {
   lastPingMs: null,
@@ -317,6 +411,8 @@ export function VoiceProvider({
 }) {
   const notify = useSystemNotify();
   const roomRef = useRef<Room | null>(null);
+  const nativeActiveRef = useRef<boolean>(false);
+  const nativeSeenIcePingRef = useRef<boolean>(false);
   const switchingRef = useRef<boolean>(false);
   const joinAttemptIdRef = useRef<number>(0);
   const joinRequestRef = useRef<{ channelId: string; controller: AbortController } | null>(null);
@@ -366,6 +462,9 @@ export function VoiceProvider({
   const [watchTargetIdentity, setWatchTargetIdentity] = useState<string | null>(null);
   const watchTargetIdentityRef = useRef<string | null>(null);
   watchTargetIdentityRef.current = watchTargetIdentity;
+  const localIdentityRef = useRef<string | null>(null);
+  const localIsScreenSharingRef = useRef(false);
+  const pendingAutoWatchLocalRef = useRef(false);
   const [previewTargetIdentity, setPreviewTargetIdentity] = useState<string | null>(null);
   const previewTargetIdentityRef = useRef<string | null>(null);
   previewTargetIdentityRef.current = previewTargetIdentity;
@@ -389,7 +488,8 @@ export function VoiceProvider({
       typeof window !== "undefined" && window.matchMedia("(pointer: coarse)").matches
     );
     setSupportsScreenShare(
-      typeof navigator !== "undefined" && Boolean(navigator.mediaDevices?.getDisplayMedia)
+      Boolean(voiceControls?.nativeEngine) ||
+        (typeof navigator !== "undefined" && Boolean(navigator.mediaDevices?.getDisplayMedia))
     );
   }, []);
 
@@ -421,11 +521,24 @@ export function VoiceProvider({
   const pttReleaseTimerRef = useRef<number | null>(null);
   const pttHeldRef = useRef<boolean>(false);
 
+  const normalizeNativeNoiseMode = (mode: NoiseCancellationMode): NoiseCancellationMode => {
+    if (mode === "krisp") return "siq";
+    if (mode === "gtcrn" || mode === "speex") return "rnnoise";
+    return mode;
+  };
+
   // Hydrate persisted audio/screen preferences on mount
   useEffect(() => {
     const prefs = loadAppPreferences();
-    setNoiseModeState(prefs.noiseMode);
-    setActiveNoiseEngine(prefs.noiseMode);
+    const initialMode = voiceControls?.nativeEngine
+      ? normalizeNativeNoiseMode(prefs.noiseMode)
+      : prefs.noiseMode === "krisp"
+        ? "siq"
+        : prefs.noiseMode === "speex"
+          ? "rnnoise"
+          : prefs.noiseMode;
+    setNoiseModeState(initialMode);
+    setActiveNoiseEngine(initialMode);
     setActiveSiqEngine(prefs.voiceAudio.siqDsp.aiEngine);
     setEchoCancellationState(prefs.echoCancellation);
     setAutoGainControlState(prefs.autoGainControl);
@@ -505,6 +618,11 @@ export function VoiceProvider({
 
   useEffect(() => {
     if (connectionState === ConnectionState.Connected) {
+      const native = voiceControls?.nativeEngine;
+      if (native && nativeActiveRef.current) {
+        void native.setWatchTargets(watchTargetIdentity, previewTargetIdentity);
+        return;
+      }
       syncTrackSubscriptions(roomRef.current, watchTargetIdentity, previewTargetIdentity);
     }
   }, [connectionState, previewTargetIdentity, syncTrackSubscriptions, watchTargetIdentity]);
@@ -514,12 +632,18 @@ export function VoiceProvider({
     // Never wipe optimistic/seeded participants while a new room is still connecting.
     if (!room) {
       if (!switchingRef.current) {
+        localIdentityRef.current = null;
+        localIsScreenSharingRef.current = false;
+        pendingAutoWatchLocalRef.current = false;
         setParticipants([]);
       }
       return;
     }
     if (room.state === ConnectionState.Disconnected) {
       if (!switchingRef.current) {
+        localIdentityRef.current = null;
+        localIsScreenSharingRef.current = false;
+        pendingAutoWatchLocalRef.current = false;
         setParticipants([]);
       }
       return;
@@ -531,10 +655,15 @@ export function VoiceProvider({
     const speakers = activeSpeakerIdsRef.current;
     const liveMap = new Map<string, VoiceParticipantView>();
 
-    liveMap.set(
-      room.localParticipant.identity,
-      buildParticipantView(room.localParticipant, true, speakers, isDeafenedRef.current)
+    const localView = buildParticipantView(
+      room.localParticipant,
+      true,
+      speakers,
+      isDeafenedRef.current
     );
+    localIdentityRef.current = localView.identity;
+    localIsScreenSharingRef.current = localView.isScreenSharing;
+    liveMap.set(room.localParticipant.identity, localView);
 
     room.remoteParticipants.forEach((rp: RemoteParticipant) => {
       liveMap.set(rp.identity, buildParticipantView(rp, false, speakers));
@@ -562,6 +691,11 @@ export function VoiceProvider({
       return ordered;
     });
 
+    if (pendingAutoWatchLocalRef.current && localView.isScreenSharing) {
+      pendingAutoWatchLocalRef.current = false;
+      setWatchTargetIdentity(localView.identity);
+    }
+
     const local: LocalParticipant = room.localParticipant;
     setIsMuted(!local.isMicrophoneEnabled);
     setIsCameraOn(local.isCameraEnabled);
@@ -569,6 +703,30 @@ export function VoiceProvider({
   }, []);
 
   const refreshDevices = useCallback(async () => {
+    const native = voiceControls?.nativeEngine;
+    if (native) {
+      try {
+        const list = await native.enumerateDevices();
+        const toMediaInfo = (d: (typeof list)[number]): MediaDeviceInfo => ({
+          deviceId: d.deviceId,
+          label: d.label,
+          kind: d.kind,
+          groupId: d.groupId,
+          toJSON() {
+            return { deviceId: d.deviceId, label: d.label, kind: d.kind, groupId: d.groupId };
+          },
+        });
+        const all = list.map(toMediaInfo);
+        setDevices({
+          audioInputs: all.filter((d) => d.kind === "audioinput"),
+          audioOutputs: all.filter((d) => d.kind === "audiooutput"),
+          videoInputs: all.filter((d) => d.kind === "videoinput"),
+        });
+      } catch {
+        // ignore
+      }
+      return;
+    }
     if (typeof navigator === "undefined" || !navigator.mediaDevices?.enumerateDevices) return;
     try {
       const all = await navigator.mediaDevices.enumerateDevices();
@@ -581,6 +739,212 @@ export function VoiceProvider({
       // ignore
     }
   }, []);
+
+  // Populate native Windows audio/video devices immediately on desktop mount
+  useEffect(() => {
+    if (voiceControls?.nativeEngine) {
+      void refreshDevices();
+    }
+  }, [refreshDevices]);
+
+  // Keep native Rust WASAPI playback volumes synced live
+  useEffect(() => {
+    const native = voiceControls?.nativeEngine;
+    if (native && nativeActiveRef.current) {
+      void native.setUserVolumes(userVolumes, voiceAudio.outputVolumePct);
+    }
+  }, [userVolumes, voiceAudio.outputVolumePct]);
+
+  // Subscribe once to native Rust engine state, speaking indicators, data packets & network stats
+  useEffect(() => {
+    const native = voiceControls?.nativeEngine;
+    if (!native) return;
+    let active = true;
+    let cleanup: (() => void) | null = null;
+
+    const applySnapshot = (snap: NativeRoomSnapshot) => {
+      if (!active) return;
+      const mappedState = mapNativeConnectionState(snap.connectionState);
+      if (mappedState === ConnectionState.Disconnected && switchingRef.current) {
+        return;
+      }
+      setConnectionState(mappedState);
+      if (mappedState === ConnectionState.Connected) {
+        switchingRef.current = false;
+      }
+      if (mappedState === ConnectionState.Disconnected) {
+        localIdentityRef.current = null;
+        localIsScreenSharingRef.current = false;
+        pendingAutoWatchLocalRef.current = false;
+        setParticipants([]);
+        setIsMuted(false);
+        setIsDeafened(false);
+        isDeafenedRef.current = false;
+        setIsCameraOn(false);
+        setIsScreenSharing(false);
+        return;
+      }
+      const speakers = activeSpeakerIdsRef.current;
+      const liveMap = new Map<string, VoiceParticipantView>();
+      let localParticipantView: VoiceParticipantView | null = null;
+      for (const p of snap.participants) {
+        const view = buildNativeParticipantView(p, native, speakers);
+        liveMap.set(p.identity, view);
+        if (view.isLocal) {
+          localParticipantView = view;
+        }
+      }
+      localIdentityRef.current = localParticipantView?.identity ?? null;
+      localIsScreenSharingRef.current = Boolean(localParticipantView?.isScreenSharing);
+      setParticipants((prev) => {
+        const ordered: VoiceParticipantView[] = [];
+        const added = new Set<string>();
+        for (const item of prev) {
+          const fresh = liveMap.get(item.identity);
+          if (fresh) {
+            ordered.push(fresh);
+            added.add(item.identity);
+          }
+        }
+        liveMap.forEach((view, identity) => {
+          if (!added.has(identity)) ordered.push(view);
+        });
+        return ordered;
+      });
+      if (pendingAutoWatchLocalRef.current && localParticipantView?.isScreenSharing) {
+        pendingAutoWatchLocalRef.current = false;
+        setWatchTargetIdentity(localParticipantView.identity);
+      }
+      setIsMuted(snap.isMuted);
+      setIsDeafened(snap.isDeafened);
+      isDeafenedRef.current = snap.isDeafened;
+      setIsCameraOn(snap.isCameraOn);
+      setIsScreenSharing(snap.isScreenSharing);
+    };
+
+    void native
+      .subscribeEvents({
+        onSnapshot: applySnapshot,
+        onSpeakers: (ids) => {
+          if (!active) return;
+          const nextSet = new Set(ids);
+          activeSpeakerIdsRef.current = nextSet;
+          setActiveSpeakerIds(nextSet);
+          setParticipants((prev) =>
+            prev.map((p) => {
+              const speaking = nextSet.has(p.identity) && !p.isMuted;
+              return p.isSpeaking === speaking ? p : { ...p, isSpeaking: speaking };
+            })
+          );
+        },
+        onPeerEvent: (ev) => {
+          if (!active) return;
+          if (ev === "peer-join") {
+            playSound("peer-join");
+            onOccupancyChanged?.();
+          } else if (ev === "peer-leave") {
+            playSound("peer-leave");
+            onOccupancyChanged?.();
+          } else if (ev === "stream-stop") {
+            playSound("stream-stop");
+            onOccupancyChanged?.();
+          } else if (ev === "disconnected") {
+            if (nativeActiveRef.current && !switchingRef.current) {
+              nativeActiveRef.current = false;
+              native.releaseAllVideoTracks();
+              playSound("leave");
+              setActiveChannel(null);
+              setConnectionState(ConnectionState.Disconnected);
+              setParticipants([]);
+              setActiveSpeakerIds(new Set());
+              setNetworkStats(EMPTY_NETWORK_STATS);
+              setWatchTargetIdentity(null);
+              setIsCameraOn(false);
+              setIsScreenSharing(false);
+              onOccupancyChanged?.();
+            }
+          }
+        },
+        onData: (payloadJson) => {
+          if (!active) return;
+          try {
+            const msg = JSON.parse(payloadJson) as {
+              type?: string;
+              byDisplayName?: string;
+              channelId?: string;
+              serverId?: string;
+              channelName?: string;
+            };
+            if (msg.type === "siq-move" && msg.channelId) {
+              window.dispatchEvent(
+                new CustomEvent("siq:voice-move", {
+                  detail: {
+                    channelId: msg.channelId,
+                    serverId: msg.serverId ?? null,
+                    channelName: msg.channelName ?? "",
+                    byDisplayName: msg.byDisplayName ?? "",
+                  },
+                })
+              );
+              return;
+            }
+            if (msg.type === "dm-call-declined") {
+              playCallDeclinedSound();
+              notify({
+                kind: "warning",
+                title: "Call Declined",
+                message: msg.byDisplayName
+                  ? `${msg.byDisplayName} declined your call.`
+                  : "The call was declined.",
+                source: "Direct Call",
+              });
+              void leaveVoiceChannelRef.current({ silent: true });
+            }
+          } catch {
+            // ignore non-JSON data packets
+          }
+        },
+        onStats: (sample) => {
+          if (!active || !nativeActiveRef.current) return;
+          if (sample.hasIcePing) nativeSeenIcePingRef.current = true;
+          const effectivePing =
+            !nativeSeenIcePingRef.current || sample.hasIcePing ? sample.pingMs : null;
+          const timestamp = Date.now();
+          const serverHost = serverHostRef.current;
+          setNetworkStats((prev) => {
+            const history =
+              effectivePing === null
+                ? prev.history
+                : [...prev.history.slice(-39), { timestamp, pingMs: effectivePing }];
+            const sum = history.reduce((total, entry) => total + entry.pingMs, 0);
+            return {
+              ...prev,
+              lastPingMs: effectivePing ?? prev.lastPingMs,
+              avgPingMs: history.length ? Math.round(sum / history.length) : null,
+              packetLossPct: sample.packetLossPct,
+              history,
+              serverHost,
+              transport: sample.transport ?? prev.transport,
+            };
+          });
+        },
+        onNotice: (msg) => {
+          if (active) setNotice(msg);
+        },
+        onError: (msg) => {
+          if (active) setError(msg);
+        },
+      })
+      .then((unlisten) => {
+        if (active) cleanup = unlisten;
+        else unlisten();
+      });
+
+    return () => {
+      active = false;
+      cleanup?.();
+    };
+  }, [notify, onOccupancyChanged, setError, setNotice]);
 
   /**
    * Brings the live microphone to the requested processing state.
@@ -600,6 +964,40 @@ export function VoiceProvider({
       const mode: MicApplyAction =
         action === true ? "recapture" : action === false ? "attach" : action;
       const currentAudio = audioOverride ?? voiceAudioRef.current;
+      const native = voiceControls?.nativeEngine;
+      if (native) {
+        const effMode: NoiseCancellationMode = normalizeNativeNoiseMode(targetMode);
+        setActiveNoiseEngine(effMode);
+        setActiveSiqEngine(currentAudio.siqDsp.aiEngine);
+        setSiqNeuralState(
+          (effMode === "siq" && currentAudio.siqDsp.aiEngine !== "pure") ||
+            effMode === "dfn3" ||
+            effMode === "rnnoise" ||
+            effMode === "rnnoise-gate"
+            ? "active"
+            : "off"
+        );
+        if (nativeActiveRef.current) {
+          const nativeCfg: NativeEngineAudioConfig = {
+            noiseMode: effMode,
+            echoCancellation: aec,
+            autoGainControl: agc,
+            inputGainPct: currentAudio.inputGainPct,
+            outputVolumePct: currentAudio.outputVolumePct,
+            siqDsp: {
+              ...currentAudio.siqDsp,
+              inputGainPct: currentAudio.inputGainPct,
+              autoLevel: agc,
+            },
+            voiceQuality: currentAudio.voiceQuality,
+            dtxEnabled: currentAudio.dtxEnabled,
+            packetLossRecovery: currentAudio.packetLossRecovery,
+          };
+          await native.updateAudioConfig(nativeCfg).catch(() => {});
+        }
+        return;
+      }
+
       const room = roomRef.current;
       if (!room || room.state !== ConnectionState.Connected) {
         activeProcessorRef.current = null;
@@ -741,7 +1139,10 @@ export function VoiceProvider({
       const prefs = loadAppPreferences();
       saveAppPreferences({ ...prefs, noiseMode: mode });
       setNotice(null);
-      if ((mode === "siq" && voiceAudioRef.current.siqDsp.aiEngine === "ultra") || mode === "dfn3") {
+      if (
+        !voiceControls?.nativeEngine &&
+        ((mode === "siq" && voiceAudioRef.current.siqDsp.aiEngine === "ultra") || mode === "dfn3")
+      ) {
         prewarmSiqNeural(voiceAudioRef.current.siqDsp);
       }
       // Only re-open the microphone when the browser's own WebRTC noise suppression flips
@@ -793,6 +1194,29 @@ export function VoiceProvider({
 
       const prefs = loadAppPreferences();
       saveAppPreferences({ ...prefs, voiceAudio: next });
+
+      const native = voiceControls?.nativeEngine;
+      if (native) {
+        if (nativeActiveRef.current) {
+          if (patch.inputMode && patch.inputMode !== prev.inputMode) {
+            setIsPttActive(false);
+            pttHeldRef.current = false;
+            if (patch.inputMode === "push-to-talk") {
+              await native.setMicMuted(true).catch(() => {});
+            } else if (!isDeafened) {
+              await native.setMicMuted(false).catch(() => {});
+            }
+          }
+          await applyNoiseProcessorToCurrentMic(
+            noiseModeRef.current,
+            echoCancellation,
+            autoGainControl,
+            "attach",
+            next
+          );
+        }
+        return;
+      }
 
       // Live hot-update input gain with zero interruption if a processor is already running
       if (patch.inputGainPct !== undefined && patch.inputGainPct !== prev.inputGainPct) {
@@ -883,6 +1307,17 @@ export function VoiceProvider({
 
       const engineChanged =
         patch.aiEngine !== undefined && patch.aiEngine !== prev.siqDsp.aiEngine;
+      if (voiceControls?.nativeEngine) {
+        if (engineChanged) setActiveSiqEngine(nextSiq.aiEngine);
+        void applyNoiseProcessorToCurrentMic(
+          noiseModeRef.current,
+          echoCancellation,
+          autoGainControl,
+          "attach",
+          next
+        );
+        return;
+      }
       if (engineChanged) {
         setActiveSiqEngine(nextSiq.aiEngine);
         if (nextSiq.aiEngine === "ultra") prewarmSiqNeural(nextSiq);
@@ -989,6 +1424,11 @@ export function VoiceProvider({
       if (!pttHeldRef.current) {
         pttHeldRef.current = true;
         setIsPttActive(true);
+        const native = voiceControls?.nativeEngine;
+        if (native && nativeActiveRef.current) {
+          void native.setMicMuted(false).catch(() => {});
+          return;
+        }
         const track = getLocalMicTrack();
         if (track) {
           void track.unmute().then(() => syncParticipants()).catch(() => {});
@@ -1006,6 +1446,11 @@ export function VoiceProvider({
         pttReleaseTimerRef.current = null;
         pttHeldRef.current = false;
         setIsPttActive(false);
+        const native = voiceControls?.nativeEngine;
+        if (native && nativeActiveRef.current) {
+          void native.setMicMuted(true).catch(() => {});
+          return;
+        }
         const track = getLocalMicTrack();
         if (track) {
           void track.mute().then(() => syncParticipants()).catch(() => {});
@@ -1154,6 +1599,7 @@ export function VoiceProvider({
   // Instant low-latency Web Audio RMS Voice Activity Detection (~45ms attack, ~140ms release)
   // Eliminates LiveKit's ~500-800ms server-side ActiveSpeakersChanged delay.
   useEffect(() => {
+    if (voiceControls?.nativeEngine) return;
     if (connectionState !== ConnectionState.Connected) {
       activeSpeakerIdsRef.current = new Set();
       setActiveSpeakerIds(new Set());
@@ -1173,7 +1619,7 @@ export function VoiceProvider({
     }
 
     const meters = new Map<string, MeterEntry>();
-    const SPEAK_THRESHOLD = 0.015;
+    const SPEAK_THRESHOLD = 0.005;
     const HOLD_MS = 140;
 
     const tick = () => {
@@ -1285,7 +1731,7 @@ export function VoiceProvider({
       }
     };
 
-    const timer = setInterval(tick, 45);
+    const timer = setInterval(tick, 16);
 
     return () => {
       clearInterval(timer);
@@ -1349,6 +1795,19 @@ export function VoiceProvider({
   }, [activeChannel?.id, connectionState]);
 
   const disconnectCurrentRoom = useCallback(() => {
+    const native = voiceControls?.nativeEngine;
+    if (native) {
+      if (!nativeActiveRef.current) return roomDisconnectRef.current;
+      nativeActiveRef.current = false;
+      const closing = native
+        .leaveRoom()
+        .catch(() => {})
+        .finally(() => {
+          if (roomDisconnectRef.current === closing) roomDisconnectRef.current = null;
+        });
+      roomDisconnectRef.current = closing;
+      return closing;
+    }
     const room = roomRef.current;
     if (!room) return roomDisconnectRef.current;
     roomRef.current = null;
@@ -1366,7 +1825,7 @@ export function VoiceProvider({
       joinRequestRef.current?.controller.abort();
       joinRequestRef.current = null;
       switchingRef.current = false;
-      const hadRoom = Boolean(roomRef.current);
+      const hadRoom = Boolean(roomRef.current) || nativeActiveRef.current;
       const disconnect = disconnectCurrentRoom();
       setActiveChannel(null);
       setConnectionState(ConnectionState.Disconnected);
@@ -1398,23 +1857,29 @@ export function VoiceProvider({
       if (joinRequestRef.current?.channelId === channel.id) return;
       if (
         activeChannel?.id === channel.id &&
-        roomRef.current &&
-        (roomRef.current.state === ConnectionState.Connected ||
-          roomRef.current.state === ConnectionState.Connecting)
+        ((roomRef.current &&
+          (roomRef.current.state === ConnectionState.Connected ||
+            roomRef.current.state === ConnectionState.Connecting)) ||
+          (nativeActiveRef.current &&
+            (connectionState === ConnectionState.Connected ||
+              connectionState === ConnectionState.Connecting)))
       ) {
         return;
       }
 
       const attemptId = ++joinAttemptIdRef.current;
       joinRequestRef.current?.controller.abort();
-      // Start fetching/compiling the neural model in parallel with token + connect
-      if (
-        (noiseModeRef.current === "siq" && voiceAudioRef.current.siqDsp.aiEngine === "ultra") ||
-        noiseModeRef.current === "dfn3"
-      ) {
-        prewarmSiqNeural(voiceAudioRef.current.siqDsp);
+      const native = voiceControls?.nativeEngine;
+      if (!native) {
+        // Start fetching/compiling the neural model in parallel with token + connect
+        if (
+          (noiseModeRef.current === "siq" && voiceAudioRef.current.siqDsp.aiEngine === "ultra") ||
+          noiseModeRef.current === "dfn3"
+        ) {
+          prewarmSiqNeural(voiceAudioRef.current.siqDsp);
+        }
+        ensurePlaybackRunning();
       }
-      ensurePlaybackRunning();
       const request = { channelId: channel.id, controller: new AbortController() };
       joinRequestRef.current = request;
       setError(null);
@@ -1513,6 +1978,68 @@ export function VoiceProvider({
           noiseModeRef.current = "siq";
           setNoiseModeState("siq");
           saveAppPreferences({ ...loadAppPreferences(), noiseMode: "siq" });
+        }
+
+        if (native) {
+          nativeSeenIcePingRef.current = false;
+          const currentAudio = voiceAudioRef.current;
+          const startMuted = isDeafenedRef.current || currentAudio.inputMode === "push-to-talk";
+          const { connectMs } = await native.joinRoom({
+            url: data.url,
+            token: data.token,
+            roomName: channel.slug ?? channel.id,
+            audioInputId: selectedAudioInput || "",
+            audioOutputId: selectedAudioOutput || "",
+            videoInputId: selectedVideoInput || "",
+            noiseMode: noiseModeRef.current,
+            echoCancellation,
+            autoGainControl,
+            inputGainPct: currentAudio.inputGainPct,
+            outputVolumePct: currentAudio.outputVolumePct,
+            siqDsp: {
+              ...currentAudio.siqDsp,
+              inputGainPct: currentAudio.inputGainPct,
+              autoLevel: autoGainControl,
+            },
+            voiceQuality: currentAudio.voiceQuality,
+            dtxEnabled: currentAudio.dtxEnabled,
+            packetLossRecovery: currentAudio.packetLossRecovery,
+            startMuted,
+            deafened: isDeafenedRef.current,
+            startWithVideo: Boolean(options?.startWithVideo),
+            userVolumes,
+          });
+          if (attemptId !== joinAttemptIdRef.current) {
+            await native.leaveRoom().catch(() => {});
+            return;
+          }
+          nativeActiveRef.current = true;
+          const serverHost = serverHostRef.current;
+          setNetworkStats((prev) => ({
+            ...prev,
+            serverHost,
+            joinTiming: { tokenMs, connectMs },
+          }));
+          setActiveNoiseEngine(noiseModeRef.current);
+          setActiveSiqEngine(currentAudio.siqDsp.aiEngine);
+          setSiqNeuralState(
+            noiseModeRef.current === "siq" && currentAudio.siqDsp.aiEngine === "ultra"
+              ? "active"
+              : "off"
+          );
+          switchingRef.current = false;
+          playSound("join");
+          if (watchTargetIdentityRef.current || previewTargetIdentityRef.current) {
+            void native.setWatchTargets(
+              watchTargetIdentityRef.current,
+              previewTargetIdentityRef.current
+            );
+          }
+          await refreshDevices();
+          if (attemptId !== joinAttemptIdRef.current) return;
+          onOccupancyChanged?.();
+          setTimeout(() => onOccupancyChanged?.(), 600);
+          return;
         }
 
         const pubAudioDefaults = getAudioPublishOptions(voiceAudioRef.current);
@@ -1750,6 +2277,7 @@ export function VoiceProvider({
       activeChannel?.id,
       applyNoiseProcessorToCurrentMic,
       autoGainControl,
+      connectionState,
       disconnectCurrentRoom,
       echoCancellation,
       noiseMode,
@@ -1757,15 +2285,31 @@ export function VoiceProvider({
       onOccupancyChanged,
       refreshDevices,
       selectedAudioInput,
+      selectedAudioOutput,
       selectedVideoInput,
       setError,
       setNotice,
       syncParticipants,
       syncTrackSubscriptions,
+      userVolumes,
     ]
   );
 
   const toggleMute = useCallback(async () => {
+    const native = voiceControls?.nativeEngine;
+    if (native) {
+      if (!nativeActiveRef.current) return;
+      const nextMuted = !isMuted;
+      if (!nextMuted && isDeafened) {
+        setIsDeafened(false);
+        isDeafenedRef.current = false;
+        await native.setDeafened(false).catch(() => {});
+      }
+      await native.setMicMuted(nextMuted).catch(() => {});
+      setIsMuted(nextMuted);
+      playSound(nextMuted ? "mute" : "unmute");
+      return;
+    }
     const room = roomRef.current;
     if (!room) return;
     const nextEnabled = !room.localParticipant.isMicrophoneEnabled;
@@ -1806,6 +2350,7 @@ export function VoiceProvider({
     autoGainControl,
     echoCancellation,
     isDeafened,
+    isMuted,
     noiseMode,
     selectedAudioInput,
     setError,
@@ -1813,6 +2358,31 @@ export function VoiceProvider({
   ]);
 
   const toggleDeafen = useCallback(async () => {
+    const native = voiceControls?.nativeEngine;
+    if (native) {
+      if (!nativeActiveRef.current) return;
+      if (!isDeafened) {
+        preDeafenMutedRef.current = isMuted;
+        setIsDeafened(true);
+        isDeafenedRef.current = true;
+        playSound("deafen");
+        await native.setDeafened(true).catch(() => {});
+        if (!isMuted) {
+          setIsMuted(true);
+          await native.setMicMuted(true).catch(() => {});
+        }
+      } else {
+        setIsDeafened(false);
+        isDeafenedRef.current = false;
+        playSound("undeafen");
+        await native.setDeafened(false).catch(() => {});
+        if (!preDeafenMutedRef.current) {
+          setIsMuted(false);
+          await native.setMicMuted(false).catch(() => {});
+        }
+      }
+      return;
+    }
     const room = roomRef.current;
     if (!room) return;
     const publishDeafened = (value: boolean) =>
@@ -1838,9 +2408,31 @@ export function VoiceProvider({
       }
     }
     syncParticipants();
-  }, [isDeafened, syncParticipants]);
+  }, [isDeafened, isMuted, syncParticipants]);
 
   const toggleCamera = useCallback(async () => {
+    const native = voiceControls?.nativeEngine;
+    if (native) {
+      if (!nativeActiveRef.current) return;
+      const nextEnabled = !isCameraOn;
+      try {
+        const ok = await native.setCameraEnabled(nextEnabled, selectedVideoInput || undefined);
+        if (ok) {
+          setIsCameraOn(nextEnabled);
+          playSound(nextEnabled ? "unmute" : "mute");
+          if (nextEnabled) void refreshDevices();
+        }
+      } catch (err) {
+        const msg =
+          typeof err === "string" && err.trim()
+            ? err.trim()
+            : err instanceof Error && err.message
+              ? err.message
+              : "Could not access webcam.";
+        setError(msg);
+      }
+      return;
+    }
     const room = roomRef.current;
     if (!room) return;
     const nextEnabled = !room.localParticipant.isCameraEnabled;
@@ -1864,7 +2456,7 @@ export function VoiceProvider({
     } catch {
       setError("Could not access webcam.");
     }
-  }, [cameraFacingMode, refreshDevices, selectedVideoInput, setError, syncParticipants]);
+  }, [cameraFacingMode, isCameraOn, refreshDevices, selectedVideoInput, setError, syncParticipants]);
 
   const switchCameraFacingMode = useCallback(
     async (target?: CameraFacingMode) => {
@@ -1949,6 +2541,22 @@ export function VoiceProvider({
 
   const enableCameraWithFacing = useCallback(
     async (facing: CameraFacingMode): Promise<boolean> => {
+      const native = voiceControls?.nativeEngine;
+      if (native) {
+        if (!nativeActiveRef.current) return false;
+        try {
+          const ok = await native.setCameraEnabled(true, selectedVideoInput || undefined);
+          if (ok) {
+            setIsCameraOn(true);
+            playSound("unmute");
+            void refreshDevices();
+          }
+          return ok;
+        } catch {
+          setError("Could not start camera.");
+          return false;
+        }
+      }
       const room = roomRef.current;
       if (!room) return false;
       if (room.localParticipant.isCameraEnabled) {
@@ -1989,15 +2597,76 @@ export function VoiceProvider({
         return false;
       }
     },
-    [refreshDevices, setError, switchCameraFacingMode, syncParticipants]
+    [refreshDevices, selectedVideoInput, setError, switchCameraFacingMode, syncParticipants]
   );
+
+  const hasNativeScreenPicker = Boolean(voiceControls?.nativeEngine);
+
+  const listNativeScreenSources = useCallback(async (): Promise<NativeCaptureSourcesSnapshot | null> => {
+    const native = voiceControls?.nativeEngine;
+    if (!native) return null;
+    return native.listScreenSources();
+  }, []);
 
   /** Start or seamlessly restart (change source / quality) screen share without dropping voice */
   const startScreenShare = useCallback(
     async (
       override?: Partial<ScreenShareConfig>,
-      opts?: { surface?: "monitor" | "window" }
+      opts?: { surface?: "monitor" | "window"; nativeTarget?: NativeScreenShareTarget }
     ): Promise<boolean> => {
+      const cfg: ScreenShareConfig = { ...screenShareConfig, ...(override ?? {}) };
+      const native = voiceControls?.nativeEngine;
+      if (native) {
+        if (!nativeActiveRef.current) return false;
+        try {
+          let target = opts?.nativeTarget;
+          if (!target) {
+            const snap = await native.listScreenSources();
+            const preferred =
+              opts?.surface === "window"
+                ? (snap.windows[0] ?? snap.monitors[0])
+                : (snap.monitors.find((m) => m.isPrimary) ?? snap.monitors[0] ?? snap.windows[0]);
+            if (!preferred) {
+              setError("No screen or window available to share.");
+              return false;
+            }
+            target = {
+              sourceKind: preferred.kind,
+              sourceHandle: preferred.handle,
+              sourcePid: preferred.pid,
+              audioMode: cfg.shareAudio
+                ? preferred.kind === "window"
+                  ? "app"
+                  : "system"
+                : "none",
+              hideBorder: true,
+            };
+          }
+          const ok = await native.startScreenShare(cfg, target);
+          if (!ok) return false;
+          updateScreenShareConfig(cfg);
+          if (localIsScreenSharingRef.current && localIdentityRef.current) {
+            pendingAutoWatchLocalRef.current = false;
+            setWatchTargetIdentity(localIdentityRef.current);
+          } else {
+            pendingAutoWatchLocalRef.current = true;
+          }
+          playSound("stream-start");
+          onOccupancyChanged?.();
+          return true;
+        } catch (err) {
+          pendingAutoWatchLocalRef.current = false;
+          const msg =
+            typeof err === "string" && err.trim()
+              ? err.trim()
+              : err instanceof Error && err.message
+                ? err.message
+                : "Could not start screen sharing.";
+          setError(msg);
+          return false;
+        }
+      }
+
       const room = roomRef.current;
       if (!room) return false;
 
@@ -2005,8 +2674,6 @@ export function VoiceProvider({
         setError("Screen sharing is not supported in this mobile browser.");
         return false;
       }
-
-      const cfg: ScreenShareConfig = { ...screenShareConfig, ...(override ?? {}) };
 
       try {
         // "Native" keeps the source size (downscaled only above 4K) but still honours the FPS
@@ -2074,6 +2741,7 @@ export function VoiceProvider({
         updateScreenShareConfig(cfg);
 
         playSound("stream-start");
+        pendingAutoWatchLocalRef.current = true;
         syncParticipants();
         onOccupancyChanged?.();
         return true;
@@ -2089,6 +2757,15 @@ export function VoiceProvider({
   );
 
   const stopScreenShare = useCallback(async () => {
+    pendingAutoWatchLocalRef.current = false;
+    const native = voiceControls?.nativeEngine;
+    if (native) {
+      if (!nativeActiveRef.current) return;
+      await native.stopScreenShare().catch(() => {});
+      playSound("stream-stop");
+      onOccupancyChanged?.();
+      return;
+    }
     const room = roomRef.current;
     if (!room) return;
     if (room.localParticipant.isScreenShareEnabled) {
@@ -2105,6 +2782,15 @@ export function VoiceProvider({
       previous = p;
       return deviceId;
     });
+    const native = voiceControls?.nativeEngine;
+    if (native) {
+      const ok = await native.setAudioInput(deviceId).catch(() => false);
+      if (!ok) {
+        setSelectedAudioInput(previous);
+        setError("Couldn't switch to that microphone. It may be unplugged or in use by another app.");
+      }
+      return;
+    }
     const room = roomRef.current;
     if (room) {
       const ok = await room.switchActiveDevice("audioinput", deviceId).then(() => true, () => false);
@@ -2118,11 +2804,21 @@ export function VoiceProvider({
 
   const setAudioOutput = useCallback((deviceId: string) => {
     setSelectedAudioOutput(deviceId);
+    const native = voiceControls?.nativeEngine;
+    if (native) {
+      void native.setAudioOutput(deviceId);
+      return;
+    }
     void setPlaybackOutputDevice(deviceId);
   }, []);
 
   // Route all voice playback (shared context) to the chosen output device
   useEffect(() => {
+    const native = voiceControls?.nativeEngine;
+    if (native) {
+      void native.setAudioOutput(selectedAudioOutput);
+      return;
+    }
     void setPlaybackOutputDevice(selectedAudioOutput);
   }, [selectedAudioOutput]);
 
@@ -2132,6 +2828,15 @@ export function VoiceProvider({
       previous = p;
       return deviceId;
     });
+    const native = voiceControls?.nativeEngine;
+    if (native) {
+      const ok = await native.setVideoInput(deviceId).catch(() => false);
+      if (!ok) {
+        setSelectedVideoInput(previous);
+        setError("Couldn't switch to that camera. It may be unplugged or in use by another app.");
+      }
+      return;
+    }
     const room = roomRef.current;
     if (room) {
       const ok = await room.switchActiveDevice("videoinput", deviceId).then(() => true, () => false);
@@ -2204,6 +2909,8 @@ export function VoiceProvider({
       isSwitchingCamera,
       canSwitchCamera,
       supportsScreenShare,
+      hasNativeScreenPicker,
+      listNativeScreenSources,
       isScreenSharing,
       screenShareConfig,
       updateScreenShareConfig,
@@ -2267,6 +2974,8 @@ export function VoiceProvider({
       isSwitchingCamera,
       canSwitchCamera,
       supportsScreenShare,
+      hasNativeScreenPicker,
+      listNativeScreenSources,
       isScreenSharing,
       screenShareConfig,
       updateScreenShareConfig,
@@ -2316,33 +3025,37 @@ export function VoiceProvider({
     ]
   );
 
+  const usingNativeEngine = Boolean(voiceControls?.nativeEngine);
+
   return (
     <VoiceContext.Provider value={value}>
       {children}
-      <div className="hidden" aria-hidden="true">
-        {participants.map((p) => (
-          <div key={p.identity}>
-            {p.micAudioTrack && (
-              <RemoteAudioPlayer
-                track={p.micAudioTrack}
-                volume={(userVolumes[p.identity] ?? 1) * (voiceAudio.outputVolumePct / 100)}
-                deafened={isDeafened}
-                outputDeviceId={selectedAudioOutput || undefined}
-              />
-            )}
-            {p.screenAudioTrack && (
-              <RemoteAudioPlayer
-                track={p.screenAudioTrack}
-                volume={
-                  (userVolumes[`${p.identity}:screen`] ?? 1) * (voiceAudio.outputVolumePct / 100)
-                }
-                deafened={isDeafened}
-                outputDeviceId={selectedAudioOutput || undefined}
-              />
-            )}
-          </div>
-        ))}
-      </div>
+      {!usingNativeEngine && (
+        <div className="hidden" aria-hidden="true">
+          {participants.map((p) => (
+            <div key={p.identity}>
+              {p.micAudioTrack && (
+                <RemoteAudioPlayer
+                  track={p.micAudioTrack}
+                  volume={(userVolumes[p.identity] ?? 1) * (voiceAudio.outputVolumePct / 100)}
+                  deafened={isDeafened}
+                  outputDeviceId={selectedAudioOutput || undefined}
+                />
+              )}
+              {p.screenAudioTrack && (
+                <RemoteAudioPlayer
+                  track={p.screenAudioTrack}
+                  volume={
+                    (userVolumes[`${p.identity}:screen`] ?? 1) * (voiceAudio.outputVolumePct / 100)
+                  }
+                  deafened={isDeafened}
+                  outputDeviceId={selectedAudioOutput || undefined}
+                />
+              )}
+            </div>
+          ))}
+        </div>
+      )}
     </VoiceContext.Provider>
   );
 }

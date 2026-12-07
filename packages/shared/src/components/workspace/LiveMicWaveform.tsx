@@ -3,6 +3,7 @@
 import { Track } from "livekit-client";
 import { Headphones, Mic, SplitSquareHorizontal, Volume2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { voiceControls } from "@/lib/voice-controls";
 import { NOISE_ENGINE_NAME } from "@siq/shared/lib/noise-engines";
 import {
   createNoiseProcessor,
@@ -176,6 +177,11 @@ function MicPreview({
 
   // Hot-update DSP config & gain without restarting the microphone stream
   useEffect(() => {
+    const native = voiceControls?.nativeEngine;
+    if (native) {
+      void native.updateMicTest({ inputGainPct, siqDsp: { ...siqDsp, inputGainPct } });
+      return;
+    }
     const proc = processorRef.current;
     if (!proc) return;
     if (proc.updateSiqConfig) {
@@ -187,11 +193,21 @@ function MicPreview({
 
   // Glitch-free live A/B Bypass toggle
   useEffect(() => {
+    const native = voiceControls?.nativeEngine;
+    if (native) {
+      void native.updateMicTest({ rawBypass });
+      return;
+    }
     processorRef.current?.setBypass?.(rawBypass);
   }, [rawBypass]);
 
   // Smoothly toggle sidetone monitoring without glitches
   useEffect(() => {
+    const native = voiceControls?.nativeEngine;
+    if (native) {
+      void native.updateMicTest({ hearMyself });
+      return;
+    }
     const gain = monitorGainRef.current;
     const ctx = audioContextRef.current;
     if (!gain || !ctx) return;
@@ -205,6 +221,105 @@ function MicPreview({
     const canvas = canvasRef.current;
     const drawing = canvas?.getContext("2d");
     if (!canvas || !drawing) return;
+
+    const native = voiceControls?.nativeEngine;
+    if (native) {
+      let active = true;
+      let unlisten: (() => void) | null = null;
+      let frame = 0;
+      let latestWave: number[] = new Array(128).fill(0);
+
+      const draw = () => {
+        if (!active || !canvas || !drawing) return;
+        const { clientWidth, clientHeight } = canvas;
+        const dpr = window.devicePixelRatio || 1;
+        const width = Math.round(clientWidth * dpr);
+        const height = Math.round(clientHeight * dpr);
+        if (canvas.width !== width) canvas.width = width;
+        if (canvas.height !== height) canvas.height = height;
+
+        drawing.clearRect(0, 0, width, height);
+        drawing.strokeStyle = getComputedStyle(canvas).color;
+        drawing.lineWidth = 1.5 * dpr;
+        drawing.beginPath();
+        const len = latestWave.length;
+        for (let index = 0; index < len; index++) {
+          const x = (index / Math.max(1, len - 1)) * width;
+          const y = height * (0.5 + 0.45 * Math.max(-1, Math.min(1, latestWave[index] * 2.2)));
+          if (index === 0) drawing.moveTo(x, y);
+          else drawing.lineTo(x, y);
+        }
+        drawing.stroke();
+        frame = requestAnimationFrame(draw);
+      };
+
+      void (async () => {
+        try {
+          unlisten = await native.subscribeMicTest((sample) => {
+            if (!active) return;
+            latestWave = sample.waveform;
+            setTelemetry(sample.telemetry);
+            setFallbackDb(sample.telemetry.outputDb);
+          });
+          if (!active) {
+            unlisten?.();
+            return;
+          }
+          await native.startMicTest({
+            deviceId: deviceId || "",
+            outputDeviceId: outputDeviceId || "",
+            echoCancellation,
+            autoGainControl,
+            noiseMode,
+            inputGainPct: latestGainRef.current,
+            siqDsp: latestSiqRef.current,
+            hearMyself,
+            rawBypass: latestBypassRef.current,
+          });
+          if (!active) {
+            void native.stopMicTest().catch(() => {});
+            return;
+          }
+          const effMode: NoiseCancellationMode = noiseMode === "krisp" ? "siq" : noiseMode;
+          setEngineStatus(
+            effMode === "siq"
+              ? {
+                  requested: latestSiqRef.current.aiEngine,
+                  active: latestSiqRef.current.aiEngine,
+                  neuralState: latestSiqRef.current.aiEngine === "ultra" ? "active" : "off",
+                  message: null,
+                }
+              : null
+          );
+          setStatus(
+            effMode === "off"
+              ? "Raw microphone (no noise filter)"
+              : effMode === "siq"
+                ? ""
+                : `Active filter: ${NOISE_MODE_LABEL[effMode]} (48 kHz)`
+          );
+          draw();
+        } catch (err) {
+          if (active) {
+            setError(true);
+            const detail =
+              typeof err === "string" && err.trim()
+                ? err.trim()
+                : err instanceof Error && err.message
+                  ? err.message
+                  : "Unknown audio error";
+            setStatus(`Could not start microphone filter: ${detail}`);
+          }
+        }
+      })();
+
+      return () => {
+        active = false;
+        cancelAnimationFrame(frame);
+        unlisten?.();
+        void native.stopMicTest().catch(() => {});
+      };
+    }
 
     let active = true;
     let stream: MediaStream | undefined;

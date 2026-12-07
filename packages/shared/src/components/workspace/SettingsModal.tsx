@@ -41,6 +41,7 @@ import { SelectDropdown } from "@siq/shared/components/ui/SelectDropdown";
 import { useDialogEscape } from "@siq/shared/lib/use-dialog-escape";
 import { useVoice } from "@siq/shared/components/voice/VoiceProvider";
 import { LiveMicWaveform } from "@siq/shared/components/workspace/LiveMicWaveform";
+import { voiceControls } from "@/lib/voice-controls";
 import type { NoiseCancellationMode } from "@siq/shared/lib/noise-processor";
 import { NOISE_ENGINE_NAME, NOISE_ENGINES } from "@siq/shared/lib/noise-engines";
 import {
@@ -55,7 +56,6 @@ import {
 } from "@siq/shared/lib/preferences";
 import {
   SIQ_DSP_PRESETS,
-  suppressionPctToAttenLimDb,
   type SiqAiEngine,
   type SiqHighPassHz,
   type SiqVoiceTone,
@@ -117,6 +117,29 @@ const SIQ_AI_ENGINE_OPTIONS: Array<{
 ];
 
 const NOISE_MODE_LABEL: Record<NoiseCancellationMode, string> = NOISE_ENGINE_NAME;
+
+function nativeDf3AttenLabel(pct: number): string {
+  const clamped = Math.max(0, Math.min(100, pct));
+  if (clamped <= 0) return "0 dB";
+  if (clamped >= 88) return "Full (-100 dB)";
+  const db = Math.round(8 + 78 * Math.pow(clamped / 100, 1.35));
+  return `-${db} dB`;
+}
+
+function farFieldLabel(pct: number): string {
+  if (pct <= 0) return "Off";
+  if (pct <= 40) return `Light · ${pct}%`;
+  if (pct <= 70) return `Balanced · ${pct}%`;
+  if (pct <= 90) return `Strong · ${pct}%`;
+  return `Strict · ${pct}%`;
+}
+
+const FAR_FIELD_PRESETS: Array<{ label: string; value: number }> = [
+  { label: "Off", value: 0 },
+  { label: "Light", value: 35 },
+  { label: "Balanced", value: 65 },
+  { label: "Strict", value: 85 },
+];
 
 const SIQ_ENGINE_LABEL: Record<SiqAiEngine, string> = {
   ultra: "Ultra",
@@ -1306,7 +1329,7 @@ export function SettingsModal({
                           </div>
 
                           <div role="radiogroup" aria-label="Noise suppression engine" className="grid grid-cols-1 gap-2 md:grid-cols-2">
-                            {NOISE_ENGINES.map((m, index) => {
+                            {(voiceControls?.nativeEngine?.noiseEngines ?? NOISE_ENGINES).map((m, index) => {
                               const selected = voice.noiseMode === m.id;
                               // Krisp is licensed through LiveKit Cloud only — say so instead of
                               // letting it look selectable and silently swapping in SIQ.
@@ -1358,6 +1381,56 @@ export function SettingsModal({
                             })}
                           </div>
 
+                          {/* Distant Voice Rejection (shown for standalone smart-gated engines across web & desktop) */}
+                          {(voice.noiseMode === "dfn3" ||
+                            voice.noiseMode === "rnnoise-gate" ||
+                            voice.noiseMode === "gate") && (
+                              <div className={`${SUBCARD} space-y-2.5 p-3.5`}>
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                  <div>
+                                    <p className="text-xs font-semibold text-zinc-200">
+                                      Distant Voice Rejection
+                                    </p>
+                                    <p className="text-[10px] text-zinc-500">
+                                      Locks onto your close-mic voice level and blocks people talking across the room, TVs, keyboards, and impacts.
+                                    </p>
+                                  </div>
+                                  <span className={VALUE_CHIP}>
+                                    {farFieldLabel(voice.voiceAudio.siqDsp.farFieldRejection ?? 65)}
+                                  </span>
+                                </div>
+                                <div className="grid grid-cols-4 gap-1.5">
+                                  {FAR_FIELD_PRESETS.map((p) => {
+                                    const cur = voice.voiceAudio.siqDsp.farFieldRejection ?? 65;
+                                    const active = cur === p.value;
+                                    return (
+                                      <button
+                                        key={p.label}
+                                        type="button"
+                                        onClick={() => voice.updateSiqDsp({ farFieldRejection: p.value })}
+                                        className={`${CHIP} px-2 py-1.5 text-[11px] font-semibold ${active ? CHIP_ON : CHIP_OFF}`}
+                                      >
+                                        {p.label}
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                                <input
+                                  id="s-far-field-standalone"
+                                  aria-label="Distant Voice Rejection"
+                                  type="range"
+                                  min={0}
+                                  max={100}
+                                  step={5}
+                                  value={voice.voiceAudio.siqDsp.farFieldRejection ?? 65}
+                                  onChange={(e) =>
+                                    voice.updateSiqDsp({ farFieldRejection: Number(e.target.value) })
+                                  }
+                                  className="h-1.5 w-full cursor-pointer accent-emerald-400 transition-[filter] hover:brightness-110"
+                                />
+                              </div>
+                            )}
+
                           {/* SIQ AI Studio Console */}
                           <AnimatePresence initial={false}>
                           {(voice.noiseMode === "siq" || voice.activeNoiseEngine === "siq") && (
@@ -1379,9 +1452,11 @@ export function SettingsModal({
                                   </span>
                                 </div>
                                 {(() => {
+                                  const tiers =
+                                    voiceControls?.nativeEngine?.siqAiTiers ?? SIQ_AI_ENGINE_OPTIONS;
                                   const engine =
-                                    SIQ_AI_ENGINE_OPTIONS.find((e) => e.id === voice.voiceAudio.siqDsp.aiEngine) ??
-                                    SIQ_AI_ENGINE_OPTIONS[0];
+                                    tiers.find((e) => e.id === voice.voiceAudio.siqDsp.aiEngine) ??
+                                    tiers[0];
                                   return (
                                     <span
                                       title={engine.tech}
@@ -1399,7 +1474,7 @@ export function SettingsModal({
                                   Engine
                                 </p>
                                 <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-3">
-                                  {SIQ_AI_ENGINE_OPTIONS.map((eng) => {
+                                  {(voiceControls?.nativeEngine?.siqAiTiers ?? SIQ_AI_ENGINE_OPTIONS).map((eng) => {
                                     const active = voice.voiceAudio.siqDsp.aiEngine === eng.id;
                                     return (
                                       <button
@@ -1466,7 +1541,7 @@ export function SettingsModal({
                                   <span className={VALUE_CHIP}>
                                     {voice.voiceAudio.siqDsp.suppressionStrength}%
                                     {voice.voiceAudio.siqDsp.aiEngine === "ultra"
-                                      ? ` · -${suppressionPctToAttenLimDb(voice.voiceAudio.siqDsp.suppressionStrength)} dB`
+                                      ? ` · ${nativeDf3AttenLabel(voice.voiceAudio.siqDsp.suppressionStrength)}`
                                       : ""}
                                   </span>
                                 </div>
@@ -1580,6 +1655,52 @@ export function SettingsModal({
                                   </motion.div>
                                 )}
                                 </AnimatePresence>
+                              </div>
+
+                              {/* Distant Voice Rejection (Near-Field Lock inside SIQ AI) */}
+                              <div className={`${SUBCARD} space-y-2.5 p-3.5`}>
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                  <div>
+                                    <p className="text-xs font-semibold text-zinc-200">
+                                      Distant Voice Rejection
+                                    </p>
+                                    <p className="text-[10px] text-zinc-500">
+                                      Locks onto your close-mic voice level and blocks people talking across the room, TVs, keyboards, and sharp impacts.
+                                    </p>
+                                  </div>
+                                  <span className={VALUE_CHIP}>
+                                    {farFieldLabel(voice.voiceAudio.siqDsp.farFieldRejection ?? 65)}
+                                  </span>
+                                </div>
+                                <div className="grid grid-cols-4 gap-1.5">
+                                  {FAR_FIELD_PRESETS.map((p) => {
+                                    const cur = voice.voiceAudio.siqDsp.farFieldRejection ?? 65;
+                                    const active = cur === p.value;
+                                    return (
+                                      <button
+                                        key={p.label}
+                                        type="button"
+                                        onClick={() => voice.updateSiqDsp({ farFieldRejection: p.value })}
+                                        className={`${CHIP} px-2 py-1.5 text-[11px] font-semibold ${active ? CHIP_ON : CHIP_OFF}`}
+                                      >
+                                        {p.label}
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                                <input
+                                  id="s-far-field-siq"
+                                  aria-label="Distant Voice Rejection"
+                                  type="range"
+                                  min={0}
+                                  max={100}
+                                  step={5}
+                                  value={voice.voiceAudio.siqDsp.farFieldRejection ?? 65}
+                                  onChange={(e) =>
+                                    voice.updateSiqDsp({ farFieldRejection: Number(e.target.value) })
+                                  }
+                                  className="h-1.5 w-full cursor-pointer accent-emerald-400 transition-[filter] hover:brightness-110"
+                                />
                               </div>
 
                               {/* High-Pass Rumble Filter (Pre-AI) */}

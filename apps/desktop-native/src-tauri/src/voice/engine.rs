@@ -1,0 +1,1244 @@
+#[cfg(windows)]
+mod imp {
+    use std::collections::{HashMap, HashSet};
+    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::sync::Arc;
+    use std::time::{Duration, Instant};
+
+    use futures_util::StreamExt;
+    use livekit::options::{AudioEncoding, TrackPublishOptions};
+    use livekit::prelude::*;
+    use livekit::track::VideoQuality;
+    use livekit::webrtc::audio_source::native::NativeAudioSource;
+    use livekit::webrtc::audio_source::AudioSourceOptions;
+    use livekit::webrtc::audio_stream::native::NativeAudioStream;
+    use livekit::webrtc::prelude::{RtcAudioSource, VideoBuffer};
+    use livekit::webrtc::stats::{IceCandidateType, IceServerTransportProtocol, RtcStats};
+    use livekit::webrtc::video_stream::native::NativeVideoStream;
+    use parking_lot::Mutex as SyncMutex;
+    use tauri::{AppHandle, Emitter};
+    use tokio::sync::{Mutex, Notify};
+    use tokio::task::JoinHandle;
+
+    use crate::voice::audio_io::{NativeAudioPlayback, NativeMicCapture};
+    use crate::voice::camera::{ActiveCamera, LOCAL_CAMERA_TRACK_KEY};
+    use crate::voice::dsp::SAMPLE_RATE;
+    use crate::voice::screen_share::{ActiveScreenShare, LOCAL_SCREEN_TRACK_KEY};
+    use crate::voice::types::{
+        NativeEngineAudioConfig, NativeJoinRequest, NativeJoinResponse, NativeMicTestStartRequest,
+        NativeMicTestUpdateRequest, NativeNetworkSample, NativeParticipantState,
+        NativeRoomSnapshot, NativeScreenShareRequest, VideoStreamInfo,
+    };
+    use crate::voice::video_stream::LocalVideoFrameServer;
+
+    const EV_STATE: &str = "siq://native-voice-state";
+    const EV_SPEAKERS: &str = "siq://native-voice-speakers";
+    const EV_PEER: &str = "siq://native-voice-peer-event";
+    const EV_DATA: &str = "siq://native-voice-data";
+    const EV_STATS: &str = "siq://native-voice-stats";
+    const EV_NOTICE: &str = "siq://native-voice-notice";
+    const EV_ERROR: &str = "siq://native-voice-error";
+    const EV_MIC_TEST: &str = "siq://native-voice-mic-test";
+
+    fn audio_publish_options(cfg: &NativeEngineAudioConfig) -> TrackPublishOptions {
+        let max_bitrate = match cfg.voice_quality.as_str() {
+            "low-bandwidth" => 32_000,
+            "studio" => 96_000,
+            _ => 64_000,
+        };
+        let dtx = if cfg.voice_quality == "studio" {
+            false
+        } else {
+            cfg.dtx_enabled
+        };
+        TrackPublishOptions {
+            source: TrackSource::Microphone,
+            dtx,
+            red: cfg.packet_loss_recovery,
+            audio_encoding: Some(AudioEncoding { max_bitrate }),
+            ..Default::default()
+        }
+    }
+
+    fn remote_video_key(identity: &str, source: TrackSource) -> String {
+        match source {
+            TrackSource::Screenshare => format!("remote:{identity}:screen"),
+            _ => format!("remote:{identity}:camera"),
+        }
+    }
+
+    fn remote_audio_key(identity: &str, source: TrackSource) -> String {
+        match source {
+            TrackSource::ScreenshareAudio => format!("remote:{identity}:screen-audio"),
+            _ => format!("remote:{identity}:mic"),
+        }
+    }
+
+    fn connection_state_str(state: ConnectionState) -> &'static str {
+        match state {
+            ConnectionState::Connected => "connected",
+            ConnectionState::Reconnecting => "reconnecting",
+            ConnectionState::Disconnected => "disconnected",
+        }
+    }
+
+    fn summarize_stats(stats: &[RtcStats]) -> NativeNetworkSample {
+        let mut pairs: HashMap<&str, &livekit::webrtc::stats::CandidatePairStats> = HashMap::new();
+        let mut local_cands: HashMap<&str, &livekit::webrtc::stats::LocalCandidateStats> =
+            HashMap::new();
+        let mut remote_cands: HashMap<&str, &livekit::webrtc::stats::RemoteCandidateStats> =
+            HashMap::new();
+        let mut remote_inbound: HashMap<&str, &livekit::webrtc::stats::RemoteInboundRtpStats> =
+            HashMap::new();
+
+        for st in stats {
+            match st {
+                RtcStats::CandidatePair(cp) => {
+                    pairs.insert(cp.rtc.id.as_str(), cp);
+                }
+                RtcStats::LocalCandidate(lc) => {
+                    local_cands.insert(lc.rtc.id.as_str(), lc);
+                }
+                RtcStats::RemoteCandidate(rc) => {
+                    remote_cands.insert(rc.rtc.id.as_str(), rc);
+                }
+                RtcStats::RemoteInboundRtp(ri) => {
+                    remote_inbound.insert(ri.rtc.id.as_str(), ri);
+                }
+                _ => {}
+            }
+        }
+
+        let mut selected_ping_ms: Option<u64> = None;
+        let mut transport: Option<String> = None;
+
+        for st in stats {
+            if let RtcStats::Transport(tr) = st {
+                let pair_id = tr.transport.selected_candidate_pair_id.as_str();
+                if pair_id.is_empty() {
+                    continue;
+                }
+                if let Some(cp) = pairs.get(pair_id) {
+                    let local = local_cands.get(cp.candidate_pair.local_candidate_id.as_str());
+                    let remote = remote_cands.get(cp.candidate_pair.remote_candidate_id.as_str());
+                    let is_relay = local
+                        .and_then(|l| l.local_candidate.candidate_type)
+                        == Some(IceCandidateType::Relay)
+                        || remote.and_then(|r| r.remote_candidate.candidate_type)
+                            == Some(IceCandidateType::Relay);
+                    let proto_label = if is_relay {
+                        match local.and_then(|l| l.local_candidate.relay_protocol) {
+                            Some(IceServerTransportProtocol::Udp) => Some("TURN/UDP".to_string()),
+                            Some(IceServerTransportProtocol::Tcp) => Some("TURN/TCP".to_string()),
+                            Some(IceServerTransportProtocol::Tls) => Some("TURN/TLS".to_string()),
+                            None => Some("TURN".to_string()),
+                        }
+                    } else {
+                        let proto = local
+                            .map(|l| l.local_candidate.protocol.as_str())
+                            .filter(|s| !s.is_empty())
+                            .or_else(|| {
+                                remote
+                                    .map(|r| r.remote_candidate.protocol.as_str())
+                                    .filter(|s| !s.is_empty())
+                            });
+                        proto.map(|p| p.to_ascii_uppercase())
+                    };
+                    if transport.is_none() {
+                        transport = proto_label;
+                    }
+                    let rtt = cp.candidate_pair.current_round_trip_time;
+                    if selected_ping_ms.is_none() && rtt.is_finite() && rtt > 0.0 {
+                        selected_ping_ms = Some((rtt * 1000.0).round() as u64);
+                    }
+                }
+            }
+        }
+
+        let mut audio_ping_ms: Option<u64> = None;
+        let mut packets_sent: u64 = 0;
+        let mut packets_lost: u64 = 0;
+
+        for st in stats {
+            if let RtcStats::OutboundRtp(ob) = st {
+                if ob.stream.kind != "audio" || ob.outbound.remote_id.is_empty() {
+                    continue;
+                }
+                if let Some(ri) = remote_inbound.get(ob.outbound.remote_id.as_str()) {
+                    let rtt = ri.remote_inbound.round_trip_time;
+                    if audio_ping_ms.is_none() && rtt.is_finite() && rtt > 0.0 {
+                        audio_ping_ms = Some((rtt * 1000.0).round() as u64);
+                    }
+                    packets_sent = packets_sent.saturating_add(ob.sent.packets_sent);
+                    if ri.received.packets_lost > 0 {
+                        packets_lost = packets_lost.saturating_add(ri.received.packets_lost as u64);
+                    }
+                }
+            }
+        }
+
+        NativeNetworkSample {
+            ping_ms: selected_ping_ms.or(audio_ping_ms),
+            has_ice_ping: selected_ping_ms.is_some(),
+            packet_loss_pct: if packets_sent > 0 {
+                Some(((packets_lost as f64 / packets_sent as f64) * 100.0).min(100.0))
+            } else {
+                None
+            },
+            transport,
+        }
+    }
+
+    struct ActiveCall {
+        gen: u64,
+        room: Arc<Room>,
+        mic_source: NativeAudioSource,
+        mic_pub: Option<LocalTrackPublication>,
+        mic_capture: NativeMicCapture,
+        audio_config: NativeEngineAudioConfig,
+        audio_input_id: String,
+        video_input_id: String,
+        muted: bool,
+        deafened: bool,
+        watch_identity: Option<String>,
+        preview_identity: Option<String>,
+        screen_share: Option<ActiveScreenShare>,
+        camera: Option<ActiveCamera>,
+        latest_speakers: Arc<SyncMutex<HashSet<String>>>,
+        remote_tasks: HashMap<String, JoinHandle<()>>,
+        bg_tasks: Vec<JoinHandle<()>>,
+    }
+
+    struct ActiveMicTest {
+        capture: NativeMicCapture,
+        config: NativeEngineAudioConfig,
+        bypassed: bool,
+        hear_myself: bool,
+    }
+
+    pub struct NativeVoiceEngine {
+        call: Arc<Mutex<Option<ActiveCall>>>,
+        mic_test: Arc<Mutex<Option<ActiveMicTest>>>,
+        playback: Arc<SyncMutex<Option<NativeAudioPlayback>>>,
+        output_device_id: Arc<SyncMutex<String>>,
+        video_server: Arc<SyncMutex<Option<LocalVideoFrameServer>>>,
+        speaker_notify: Arc<Notify>,
+        next_gen: Arc<AtomicU64>,
+    }
+
+    impl Default for NativeVoiceEngine {
+        fn default() -> Self {
+            Self {
+                call: Arc::new(Mutex::new(None)),
+                mic_test: Arc::new(Mutex::new(None)),
+                playback: Arc::new(SyncMutex::new(None)),
+                output_device_id: Arc::new(SyncMutex::new(String::new())),
+                video_server: Arc::new(SyncMutex::new(None)),
+                speaker_notify: Arc::new(Notify::new()),
+                next_gen: Arc::new(AtomicU64::new(1)),
+            }
+        }
+    }
+
+    impl NativeVoiceEngine {
+        pub fn ensure_video_server(&self) -> Result<LocalVideoFrameServer, String> {
+            let mut guard = self.video_server.lock();
+            if let Some(ref srv) = *guard {
+                return Ok(srv.clone());
+            }
+            let handle = tokio::runtime::Handle::try_current()
+                .map_err(|e| format!("Async runtime unavailable for video stream server: {e}"))?;
+            let srv = LocalVideoFrameServer::start(&handle)?;
+            *guard = Some(srv.clone());
+            Ok(srv)
+        }
+
+        pub fn video_stream_info(&self) -> Result<VideoStreamInfo, String> {
+            Ok(self.ensure_video_server()?.info())
+        }
+
+        fn ensure_playback(&self, device_id: &str) {
+            let mut dev_guard = self.output_device_id.lock();
+            if !device_id.is_empty() {
+                *dev_guard = device_id.to_string();
+            }
+            let target = dev_guard.clone();
+            drop(dev_guard);
+
+            let mut pb = self.playback.lock();
+            if let Some(ref existing) = *pb {
+                if !device_id.is_empty() {
+                    existing.set_device(target);
+                }
+            } else {
+                *pb = Some(NativeAudioPlayback::start(
+                    target,
+                    self.speaker_notify.clone(),
+                ));
+            }
+        }
+
+        fn maybe_stop_playback_if_idle(&self, has_call: bool, has_mic_test: bool) {
+            if !has_call && !has_mic_test {
+                if let Some(mut pb) = self.playback.lock().take() {
+                    pb.stop();
+                }
+            }
+        }
+
+        fn build_snapshot(call: &ActiveCall) -> NativeRoomSnapshot {
+            let speakers = call.latest_speakers.lock().clone();
+            let room = &call.room;
+            let local = room.local_participant();
+            let local_id = local.identity().0;
+
+            let mut participants = Vec::new();
+            participants.push(NativeParticipantState {
+                identity: local_id.clone(),
+                name: local.name(),
+                metadata: local.metadata(),
+                attributes: local.attributes(),
+                is_local: true,
+                is_speaking: speakers.contains(&local_id) && !call.muted,
+                is_muted: call.muted,
+                is_deafened: call.deafened,
+                is_camera_on: call.camera.is_some(),
+                is_screen_sharing: call.screen_share.is_some(),
+                has_mic_audio: false,
+                has_screen_audio: false,
+                camera_track_key: call
+                    .camera
+                    .as_ref()
+                    .map(|_| LOCAL_CAMERA_TRACK_KEY.to_string()),
+                screen_track_key: call
+                    .screen_share
+                    .as_ref()
+                    .map(|_| LOCAL_SCREEN_TRACK_KEY.to_string()),
+            });
+
+            for (_, rp) in room.remote_participants() {
+                let id = rp.identity().0;
+                let attrs = rp.attributes();
+                let mut is_muted = true;
+                let mut is_camera_on = false;
+                let mut is_screen_sharing = false;
+                let mut has_mic_audio = false;
+                let mut has_screen_audio = false;
+                let mut camera_track_key = None;
+                let mut screen_track_key = None;
+
+                for (_, pub_) in rp.track_publications() {
+                    match pub_.source() {
+                        TrackSource::Microphone => {
+                            if !pub_.is_muted() {
+                                is_muted = false;
+                            }
+                            if pub_.is_subscribed() {
+                                has_mic_audio = true;
+                            }
+                        }
+                        TrackSource::Camera => {
+                            if !pub_.is_muted() && pub_.is_subscribed() {
+                                is_camera_on = true;
+                                camera_track_key = Some(remote_video_key(&id, TrackSource::Camera));
+                            }
+                        }
+                        TrackSource::Screenshare => {
+                            if !pub_.is_muted() {
+                                is_screen_sharing = true;
+                                if pub_.is_subscribed() {
+                                    screen_track_key =
+                                        Some(remote_video_key(&id, TrackSource::Screenshare));
+                                }
+                            }
+                        }
+                        TrackSource::ScreenshareAudio => {
+                            if !pub_.is_muted() && pub_.is_subscribed() {
+                                has_screen_audio = true;
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+
+                participants.push(NativeParticipantState {
+                    identity: id.clone(),
+                    name: rp.name(),
+                    metadata: rp.metadata(),
+                    is_deafened: attrs.get("deafened").map(|v| v == "1").unwrap_or(false),
+                    attributes: attrs,
+                    is_local: false,
+                    is_speaking: speakers.contains(&id) && !is_muted,
+                    is_muted,
+                    is_camera_on,
+                    is_screen_sharing,
+                    has_mic_audio,
+                    has_screen_audio,
+                    camera_track_key,
+                    screen_track_key,
+                });
+            }
+
+            NativeRoomSnapshot {
+                connection_state: connection_state_str(room.connection_state()).to_string(),
+                participants,
+                is_muted: call.muted,
+                is_deafened: call.deafened,
+                is_camera_on: call.camera.is_some(),
+                is_screen_sharing: call.screen_share.is_some(),
+            }
+        }
+
+        fn apply_subscriptions(
+            room: &Room,
+            watch_identity: Option<&str>,
+            preview_identity: Option<&str>,
+        ) {
+            if room.connection_state() != ConnectionState::Connected {
+                return;
+            }
+            let is_dm_room = room.name().starts_with("dm-");
+
+            for (_, rp) in room.remote_participants() {
+                let id = rp.identity().0;
+                for (_, pub_) in rp.track_publications() {
+                    let is_screen_video = pub_.source() == TrackSource::Screenshare;
+                    let is_screen_audio = pub_.source() == TrackSource::ScreenshareAudio;
+                    let is_screen = is_screen_video || is_screen_audio;
+
+                    if is_screen && !is_dm_room {
+                        let is_watching = watch_identity == Some(id.as_str());
+                        let is_previewing =
+                            !is_watching && is_screen_video && preview_identity == Some(id.as_str());
+                        let should_sub = is_watching || is_previewing;
+                        if pub_.is_desired() != should_sub {
+                            pub_.set_subscribed(should_sub);
+                        }
+                        if should_sub && is_screen_video && pub_.simulcasted() {
+                            pub_.set_video_quality(if is_watching {
+                                VideoQuality::High
+                            } else {
+                                VideoQuality::Low
+                            });
+                        }
+                    } else {
+                        if !pub_.is_desired() {
+                            pub_.set_subscribed(true);
+                        }
+                        if is_screen_video && pub_.simulcasted() {
+                            pub_.set_video_quality(VideoQuality::High);
+                        }
+                    }
+                }
+            }
+        }
+
+        pub async fn join(
+            &self,
+            app: AppHandle,
+            req: NativeJoinRequest,
+        ) -> Result<NativeJoinResponse, String> {
+            // Stop any existing call cleanly first
+            self.leave_internal(false, None).await;
+
+            let gen = self.next_gen.fetch_add(1, Ordering::SeqCst);
+            let video_server = self.ensure_video_server()?;
+            video_server.clear_all();
+
+            self.ensure_playback(&req.audio_output_id);
+            if let Some(ref pb) = *self.playback.lock() {
+                pb.clear_tracks();
+                pb.set_deafened(req.deafened);
+                pb.set_volumes(req.user_volumes.clone(), req.output_volume_pct);
+            }
+
+            let started = Instant::now();
+            let mut room_opts = RoomOptions::default();
+            room_opts.auto_subscribe = false;
+            room_opts.adaptive_stream = false;
+            room_opts.dynacast = true;
+
+            let (room, mut events) = Room::connect(&req.url, &req.token, room_opts)
+                .await
+                .map_err(|e| format!("Could not connect to voice server: {e}"))?;
+            let connect_ms = started.elapsed().as_millis() as u64;
+            let room = Arc::new(room);
+
+            // Sync initial deafened attribute if joining deafened
+            if req.deafened {
+                let mut attrs = HashMap::new();
+                attrs.insert("deafened".to_string(), "1".to_string());
+                let _ = room.local_participant().set_attributes(attrs).await;
+            }
+
+            let audio_config = req.to_audio_config();
+
+            // Create and publish native microphone audio source (DSP + APM run directly in Rust)
+            let mic_source = NativeAudioSource::new(
+                AudioSourceOptions {
+                    echo_cancellation: false,
+                    noise_suppression: false,
+                    auto_gain_control: false,
+                },
+                SAMPLE_RATE,
+                1,
+                0,
+            );
+            let mic_track = LocalAudioTrack::create_audio_track(
+                "siq-mic",
+                RtcAudioSource::Native(mic_source.clone()),
+            );
+            let mic_pub = room
+                .local_participant()
+                .publish_track(
+                    LocalTrack::Audio(mic_track),
+                    audio_publish_options(&audio_config),
+                )
+                .await
+                .ok();
+            if req.start_muted {
+                if let Some(ref p) = mic_pub {
+                    p.mute();
+                }
+            }
+
+            let mic_capture = NativeMicCapture::start(
+                req.audio_input_id.clone(),
+                audio_config.clone(),
+                req.start_muted,
+                false,
+                false,
+                Some(mic_source.clone()),
+                tokio::runtime::Handle::current(),
+                self.playback.clone(),
+                None,
+                Some(self.speaker_notify.clone()),
+            );
+
+            // Optionally start camera immediately (e.g. DM video call)
+            let camera = if req.start_with_video {
+                ActiveCamera::start(&room, req.video_input_id.clone(), video_server.clone())
+                    .await
+                    .ok()
+            } else {
+                None
+            };
+
+            Self::apply_subscriptions(&room, None, None);
+
+            // Background task 1: LiveKit room event loop
+            let call_arc = self.call.clone();
+            let pb_arc = self.playback.clone();
+            let vs_clone = video_server.clone();
+            let app_ev = app.clone();
+            let event_task = tokio::spawn(async move {
+                while let Some(ev) = events.recv().await {
+                    let mut guard = call_arc.lock().await;
+                    let Some(active) = guard.as_mut() else {
+                        break;
+                    };
+                    if active.gen != gen {
+                        break;
+                    }
+
+                    match ev {
+                        RoomEvent::ConnectionStateChanged(st) => {
+                            if st == ConnectionState::Connected {
+                                Self::apply_subscriptions(
+                                    &active.room,
+                                    active.watch_identity.as_deref(),
+                                    active.preview_identity.as_deref(),
+                                );
+                            }
+                            let snap = Self::build_snapshot(active);
+                            let _ = app_ev.emit(EV_STATE, snap);
+                        }
+                        RoomEvent::ParticipantConnected(_) => {
+                            Self::apply_subscriptions(
+                                &active.room,
+                                active.watch_identity.as_deref(),
+                                active.preview_identity.as_deref(),
+                            );
+                            let _ = app_ev.emit(EV_PEER, "peer-join");
+                            let snap = Self::build_snapshot(active);
+                            let _ = app_ev.emit(EV_STATE, snap);
+                        }
+                        RoomEvent::ParticipantDisconnected(rp) => {
+                            let id = rp.identity().0;
+                            let keys: Vec<String> = active
+                                .remote_tasks
+                                .keys()
+                                .filter(|k| k.starts_with(&format!("remote:{id}:")))
+                                .cloned()
+                                .collect();
+                            for k in keys {
+                                if let Some(h) = active.remote_tasks.remove(&k) {
+                                    h.abort();
+                                }
+                                if let Some(ref pb) = *pb_arc.lock() {
+                                    pb.remove_track(&k);
+                                }
+                                vs_clone.remove_track(&k);
+                            }
+                            let _ = app_ev.emit(EV_PEER, "peer-leave");
+                            let snap = Self::build_snapshot(active);
+                            let _ = app_ev.emit(EV_STATE, snap);
+                        }
+                        RoomEvent::TrackPublished { .. } => {
+                            Self::apply_subscriptions(
+                                &active.room,
+                                active.watch_identity.as_deref(),
+                                active.preview_identity.as_deref(),
+                            );
+                            let snap = Self::build_snapshot(active);
+                            let _ = app_ev.emit(EV_STATE, snap);
+                        }
+                        RoomEvent::TrackUnpublished { .. }
+                        | RoomEvent::TrackMuted { .. }
+                        | RoomEvent::TrackUnmuted { .. }
+                        | RoomEvent::ParticipantAttributesChanged { .. }
+                        | RoomEvent::ParticipantMetadataChanged { .. }
+                        | RoomEvent::LocalTrackPublished { .. } => {
+                            let snap = Self::build_snapshot(active);
+                            let _ = app_ev.emit(EV_STATE, snap);
+                        }
+                        RoomEvent::LocalTrackUnpublished { publication, .. } => {
+                            if publication.source() == TrackSource::Screenshare {
+                                let _ = app_ev.emit(EV_PEER, "stream-stop");
+                            }
+                            let snap = Self::build_snapshot(active);
+                            let _ = app_ev.emit(EV_STATE, snap);
+                        }
+                        RoomEvent::TrackSubscribed {
+                            track,
+                            publication,
+                            participant,
+                        } => {
+                            let id = participant.identity().0;
+                            let source = publication.source();
+                            match track {
+                                RemoteTrack::Audio(audio_track) => {
+                                    let key = remote_audio_key(&id, source);
+                                    let is_screen_audio = source == TrackSource::ScreenshareAudio;
+                                    if let Some(old) = active.remote_tasks.remove(&key) {
+                                        old.abort();
+                                    }
+                                    let pb_reader = pb_arc.clone();
+                                    let key_c = key.clone();
+                                    let id_c = id.clone();
+                                    let handle = tokio::spawn(async move {
+                                        let mut stream = NativeAudioStream::new(
+                                            audio_track.rtc_track(),
+                                            SAMPLE_RATE as i32,
+                                            2,
+                                        );
+                                        while let Some(frame) = stream.next().await {
+                                            if let Some(ref pb) = *pb_reader.lock() {
+                                                pb.push_remote_frame(
+                                                    &key_c,
+                                                    &id_c,
+                                                    is_screen_audio,
+                                                    &frame.data,
+                                                    frame.num_channels,
+                                                );
+                                            }
+                                        }
+                                    });
+                                    active.remote_tasks.insert(key, handle);
+                                }
+                                RemoteTrack::Video(video_track) => {
+                                    let key = remote_video_key(&id, source);
+                                    if let Some(old) = active.remote_tasks.remove(&key) {
+                                        old.abort();
+                                    }
+                                    let vs_reader = vs_clone.clone();
+                                    let key_c = key.clone();
+                                    let handle = tokio::spawn(async move {
+                                        let mut stream =
+                                            NativeVideoStream::new(video_track.rtc_track());
+                                        while let Some(frame) = stream.next().await {
+                                            let i420 = frame.buffer.to_i420();
+                                            let w = i420.width();
+                                            let h = i420.height();
+                                            let (sy, su, sv) = i420.strides();
+                                            let (dy, du, dv) = i420.data();
+                                            vs_reader.push_i420(
+                                                &key_c,
+                                                w,
+                                                h,
+                                                frame.timestamp_us,
+                                                dy,
+                                                sy,
+                                                du,
+                                                su,
+                                                dv,
+                                                sv,
+                                            );
+                                        }
+                                    });
+                                    active.remote_tasks.insert(key, handle);
+                                }
+                            }
+                            let snap = Self::build_snapshot(active);
+                            let _ = app_ev.emit(EV_STATE, snap);
+                        }
+                        RoomEvent::TrackUnsubscribed {
+                            track,
+                            publication,
+                            participant,
+                        } => {
+                            let id = participant.identity().0;
+                            let source = publication.source();
+                            let is_video = matches!(track, RemoteTrack::Video(_));
+                            let key = match track {
+                                RemoteTrack::Audio(_) => remote_audio_key(&id, source),
+                                RemoteTrack::Video(_) => remote_video_key(&id, source),
+                            };
+                            if let Some(h) = active.remote_tasks.remove(&key) {
+                                h.abort();
+                            }
+                            if is_video {
+                                vs_clone.remove_track(&key);
+                            } else if let Some(ref pb) = *pb_arc.lock() {
+                                pb.remove_track(&key);
+                            }
+                            let snap = Self::build_snapshot(active);
+                            let _ = app_ev.emit(EV_STATE, snap);
+                        }
+                        RoomEvent::DataReceived { payload, .. } => {
+                            if let Ok(text) = String::from_utf8(payload.as_ref().clone()) {
+                                let _ = app_ev.emit(EV_DATA, text);
+                            }
+                        }
+                        RoomEvent::Disconnected { .. } => {
+                            // Tear down session cleanly
+                            if let Some(mut sc) = active.screen_share.take() {
+                                sc.stop_capture_only();
+                            }
+                            if let Some(mut cam) = active.camera.take() {
+                                cam.stop_capture_only();
+                            }
+                            active.mic_capture.stop();
+                            for (_, h) in active.remote_tasks.drain() {
+                                h.abort();
+                            }
+                            for h in active.bg_tasks.drain(..) {
+                                h.abort();
+                            }
+                            if let Some(ref pb) = *pb_arc.lock() {
+                                pb.clear_tracks();
+                            }
+                            vs_clone.clear_all();
+                            *guard = None;
+                            let _ = app_ev.emit(EV_PEER, "disconnected");
+                            break;
+                        }
+                        _ => {}
+                    }
+                }
+            });
+
+            let latest_speakers = Arc::new(SyncMutex::new(HashSet::new()));
+            let spk_store = latest_speakers.clone();
+
+            // Background task 2: event-driven instant RMS speaker detector (<1 ms wake on
+            // voice onset/mute, 20 ms hold release check while active, zero polling waste when quiet)
+            let call_spk = self.call.clone();
+            let pb_spk = self.playback.clone();
+            let app_spk = app.clone();
+            let spk_notify = self.speaker_notify.clone();
+            let speaker_task = tokio::spawn(async move {
+                let mut prev: HashSet<String> = HashSet::new();
+                loop {
+                    let wait_ms = if prev.is_empty() { 200 } else { 20 };
+                    tokio::select! {
+                        _ = spk_notify.notified() => {}
+                        _ = tokio::time::sleep(Duration::from_millis(wait_ms)) => {}
+                    }
+                    let guard = call_spk.lock().await;
+                    let Some(active) = guard.as_ref() else {
+                        break;
+                    };
+                    if active.gen != gen {
+                        break;
+                    }
+                    let mut next = HashSet::new();
+                    if !active.muted && active.mic_capture.is_speaking() {
+                        next.insert(active.room.local_participant().identity().0);
+                    }
+                    if let Some(ref pb) = *pb_spk.lock() {
+                        for id in pb.speaking_remote_identities() {
+                            next.insert(id);
+                        }
+                    }
+                    drop(guard);
+
+                    if next != prev {
+                        prev = next.clone();
+                        *spk_store.lock() = next.clone();
+                        let list: Vec<String> = next.into_iter().collect();
+                        let _ = app_spk.emit(EV_SPEAKERS, list);
+                    }
+                }
+            });
+
+            // Background task 3: fast initial (600ms) then 2s WebRTC network telemetry
+            let call_stats = self.call.clone();
+            let app_stats = app.clone();
+            let stats_task = tokio::spawn(async move {
+                tokio::time::sleep(Duration::from_millis(600)).await;
+                let mut interval = tokio::time::interval(Duration::from_secs(2));
+                loop {
+                    interval.tick().await;
+                    let room_opt = {
+                        let guard = call_stats.lock().await;
+                        guard
+                            .as_ref()
+                            .filter(|a| a.gen == gen)
+                            .map(|a| a.room.clone())
+                    };
+                    let Some(room_ref) = room_opt else {
+                        break;
+                    };
+                    if room_ref.connection_state() != ConnectionState::Connected {
+                        continue;
+                    }
+                    if let Ok(sess_stats) = room_ref.get_stats().await {
+                        let mut combined = Vec::with_capacity(
+                            sess_stats.publisher_stats.len() + sess_stats.subscriber_stats.len(),
+                        );
+                        combined.extend(sess_stats.publisher_stats);
+                        combined.extend(sess_stats.subscriber_stats);
+                        let summary = summarize_stats(&combined);
+                        let _ = app_stats.emit(EV_STATS, summary);
+                    }
+                }
+            });
+
+            let active_call = ActiveCall {
+                gen,
+                room,
+                mic_source,
+                mic_pub,
+                mic_capture,
+                audio_config,
+                audio_input_id: req.audio_input_id,
+                video_input_id: req.video_input_id,
+                muted: req.start_muted,
+                deafened: req.deafened,
+                watch_identity: None,
+                preview_identity: None,
+                screen_share: None,
+                camera,
+                latest_speakers,
+                remote_tasks: HashMap::new(),
+                bg_tasks: vec![event_task, speaker_task, stats_task],
+            };
+
+            let initial_snap = Self::build_snapshot(&active_call);
+            *self.call.lock().await = Some(active_call);
+            let _ = app.emit(EV_STATE, initial_snap);
+
+            Ok(NativeJoinResponse { connect_ms })
+        }
+
+        async fn leave_internal(&self, emit_disconnected: bool, app: Option<&AppHandle>) {
+            let removed = self.call.lock().await.take();
+            if let Some(mut active) = removed {
+                if let Some(sc) = active.screen_share.take() {
+                    sc.stop(&active.room).await;
+                }
+                if let Some(cam) = active.camera.take() {
+                    cam.stop(&active.room).await;
+                }
+                active.mic_capture.stop();
+                for (_, h) in active.remote_tasks.drain() {
+                    h.abort();
+                }
+                for h in active.bg_tasks.drain(..) {
+                    h.abort();
+                }
+                let _ = active.room.close().await;
+            }
+            if let Some(ref pb) = *self.playback.lock() {
+                pb.clear_tracks();
+            }
+            if let Some(ref vs) = *self.video_server.lock() {
+                vs.clear_all();
+            }
+            let has_mic_test = self.mic_test.lock().await.is_some();
+            self.maybe_stop_playback_if_idle(false, has_mic_test);
+
+            if emit_disconnected {
+                if let Some(a) = app {
+                    let _ = a.emit(
+                        EV_STATE,
+                        NativeRoomSnapshot {
+                            connection_state: "disconnected".to_string(),
+                            participants: Vec::new(),
+                            is_muted: false,
+                            is_deafened: false,
+                            is_camera_on: false,
+                            is_screen_sharing: false,
+                        },
+                    );
+                }
+            }
+        }
+
+        pub async fn leave(&self, app: AppHandle) {
+            self.leave_internal(true, Some(&app)).await;
+        }
+
+        pub async fn set_muted(&self, app: AppHandle, muted: bool) {
+            let mut guard = self.call.lock().await;
+            let Some(active) = guard.as_mut() else {
+                return;
+            };
+            active.muted = muted;
+            active.mic_capture.set_muted(muted);
+            if let Some(ref pub_) = active.mic_pub {
+                if muted {
+                    pub_.mute();
+                } else {
+                    pub_.unmute();
+                }
+            }
+            let snap = Self::build_snapshot(active);
+            let _ = app.emit(EV_STATE, snap);
+        }
+
+        pub async fn set_deafened(&self, app: AppHandle, deafened: bool) {
+            let mut guard = self.call.lock().await;
+            let Some(active) = guard.as_mut() else {
+                return;
+            };
+            active.deafened = deafened;
+            if let Some(ref pb) = *self.playback.lock() {
+                pb.set_deafened(deafened);
+            }
+            let room = active.room.clone();
+            let snap = Self::build_snapshot(active);
+            drop(guard);
+
+            let mut attrs = HashMap::new();
+            attrs.insert(
+                "deafened".to_string(),
+                if deafened { "1" } else { "0" }.to_string(),
+            );
+            let _ = room.local_participant().set_attributes(attrs).await;
+            let _ = app.emit(EV_STATE, snap);
+        }
+
+        pub async fn set_audio_input(&self, device_id: String) -> bool {
+            let mut guard = self.call.lock().await;
+            if let Some(active) = guard.as_mut() {
+                active.audio_input_id = device_id.clone();
+                active.mic_capture.set_device(device_id);
+            }
+            true
+        }
+
+        pub async fn set_audio_output(&self, device_id: String) -> bool {
+            *self.output_device_id.lock() = device_id.clone();
+            if let Some(ref pb) = *self.playback.lock() {
+                pb.set_device(device_id);
+            }
+            true
+        }
+
+        pub async fn set_video_input(&self, app: AppHandle, device_id: String) -> bool {
+            let mut guard = self.call.lock().await;
+            let Some(active) = guard.as_mut() else {
+                return true;
+            };
+            active.video_input_id = device_id.clone();
+            if let Some(old_cam) = active.camera.take() {
+                old_cam.stop(&active.room).await;
+                if let Ok(vs) = self.ensure_video_server() {
+                    if let Ok(new_cam) = ActiveCamera::start(&active.room, device_id, vs).await {
+                        active.camera = Some(new_cam);
+                    }
+                }
+                let snap = Self::build_snapshot(active);
+                let _ = app.emit(EV_STATE, snap);
+            }
+            true
+        }
+
+        pub async fn update_audio_config(&self, config: NativeEngineAudioConfig) {
+            let mut guard = self.call.lock().await;
+            let Some(active) = guard.as_mut() else {
+                return;
+            };
+            let network_changed = active.audio_config.voice_quality != config.voice_quality
+                || active.audio_config.dtx_enabled != config.dtx_enabled
+                || active.audio_config.packet_loss_recovery != config.packet_loss_recovery;
+
+            active.audio_config = config.clone();
+            active.mic_capture.update_config(config.clone());
+
+            if network_changed {
+                if let Some(old_pub) = active.mic_pub.take() {
+                    let _ = active
+                        .room
+                        .local_participant()
+                        .unpublish_track(&old_pub.sid())
+                        .await;
+                }
+                let track = LocalAudioTrack::create_audio_track(
+                    "siq-mic",
+                    RtcAudioSource::Native(active.mic_source.clone()),
+                );
+                if let Ok(new_pub) = active
+                    .room
+                    .local_participant()
+                    .publish_track(LocalTrack::Audio(track), audio_publish_options(&config))
+                    .await
+                {
+                    if active.muted {
+                        new_pub.mute();
+                    }
+                    active.mic_pub = Some(new_pub);
+                }
+            }
+        }
+
+        pub async fn set_volumes(&self, volumes: HashMap<String, f32>, output_volume_pct: f32) {
+            if let Some(ref pb) = *self.playback.lock() {
+                pb.set_volumes(volumes, output_volume_pct);
+            }
+        }
+
+        pub async fn set_watch_targets(
+            &self,
+            watch_identity: Option<String>,
+            preview_identity: Option<String>,
+        ) {
+            let mut guard = self.call.lock().await;
+            let Some(active) = guard.as_mut() else {
+                return;
+            };
+            active.watch_identity = watch_identity;
+            active.preview_identity = preview_identity;
+            Self::apply_subscriptions(
+                &active.room,
+                active.watch_identity.as_deref(),
+                active.preview_identity.as_deref(),
+            );
+        }
+
+        pub async fn start_screen_share(
+            &self,
+            app: AppHandle,
+            req: NativeScreenShareRequest,
+        ) -> Result<bool, String> {
+            let (room, gen) = {
+                let guard = self.call.lock().await;
+                let Some(active) = guard.as_ref() else {
+                    return Ok(false);
+                };
+                (active.room.clone(), active.gen)
+            };
+
+            let video_server = self.ensure_video_server()?;
+            let call_close = self.call.clone();
+            let app_close = app.clone();
+            let on_closed: Arc<dyn Fn() + Send + Sync> = Arc::new(move || {
+                let c = call_close.clone();
+                let a = app_close.clone();
+                tauri::async_runtime::spawn(async move {
+                    let mut guard = c.lock().await;
+                    if let Some(active) = guard.as_mut().filter(|x| x.gen == gen) {
+                        if let Some(sc) = active.screen_share.take() {
+                            sc.stop(&active.room).await;
+                            let _ = a.emit(EV_PEER, "stream-stop");
+                            let snap = Self::build_snapshot(active);
+                            let _ = a.emit(EV_STATE, snap);
+                        }
+                    }
+                });
+            });
+
+            // Stop any previously active screen share cleanly before publishing the new track
+            // so LiveKit never sees two simultaneous Screenshare publications from the same user.
+            let prev_share = {
+                let mut guard = self.call.lock().await;
+                guard
+                    .as_mut()
+                    .filter(|x| x.gen == gen)
+                    .and_then(|active| active.screen_share.take())
+            };
+            if let Some(prev) = prev_share {
+                prev.stop(&room).await;
+            }
+
+            let new_share =
+                ActiveScreenShare::start(&room, req, video_server, on_closed).await?;
+
+            let mut guard = self.call.lock().await;
+            let Some(active) = guard.as_mut().filter(|x| x.gen == gen) else {
+                new_share.stop(&room).await;
+                return Ok(false);
+            };
+
+            if let Some(prev) = active.screen_share.replace(new_share) {
+                prev.stop(&active.room).await;
+            }
+            let snap = Self::build_snapshot(active);
+            let _ = app.emit(EV_STATE, snap);
+            Ok(true)
+        }
+
+        pub async fn stop_screen_share(&self, app: AppHandle) {
+            let mut guard = self.call.lock().await;
+            let Some(active) = guard.as_mut() else {
+                return;
+            };
+            if let Some(sc) = active.screen_share.take() {
+                sc.stop(&active.room).await;
+                let snap = Self::build_snapshot(active);
+                let _ = app.emit(EV_STATE, snap);
+            }
+        }
+
+        pub async fn set_camera(
+            &self,
+            app: AppHandle,
+            enabled: bool,
+            device_id: String,
+        ) -> Result<bool, String> {
+            let mut guard = self.call.lock().await;
+            let Some(active) = guard.as_mut() else {
+                return Ok(false);
+            };
+            if !device_id.is_empty() {
+                active.video_input_id = device_id;
+            }
+            if !enabled {
+                if let Some(cam) = active.camera.take() {
+                    cam.stop(&active.room).await;
+                }
+                let snap = Self::build_snapshot(active);
+                let _ = app.emit(EV_STATE, snap);
+                return Ok(true);
+            }
+            if active.camera.is_some() {
+                return Ok(true);
+            }
+            let vs = self.ensure_video_server()?;
+            let cam = ActiveCamera::start(&active.room, active.video_input_id.clone(), vs).await?;
+            active.camera = Some(cam);
+            let snap = Self::build_snapshot(active);
+            let _ = app.emit(EV_STATE, snap);
+            Ok(true)
+        }
+
+        pub async fn start_mic_test(
+            &self,
+            app: AppHandle,
+            req: NativeMicTestStartRequest,
+        ) -> Result<(), String> {
+            self.stop_mic_test().await;
+
+            self.ensure_playback(&req.output_device_id);
+            if let Some(ref pb) = *self.playback.lock() {
+                pb.set_sidetone_enabled(req.hear_myself);
+            }
+
+            let config = NativeEngineAudioConfig {
+                noise_mode: req.noise_mode,
+                echo_cancellation: req.echo_cancellation,
+                auto_gain_control: req.auto_gain_control,
+                input_gain_pct: req.input_gain_pct,
+                output_volume_pct: 100.0,
+                siq_dsp: req.siq_dsp,
+                voice_quality: "balanced".to_string(),
+                dtx_enabled: true,
+                packet_loss_recovery: true,
+            };
+
+            let app_cb = app.clone();
+            let cb = Arc::new(move |sample| {
+                let _ = app_cb.emit(EV_MIC_TEST, sample);
+            });
+
+            let capture = NativeMicCapture::start(
+                req.device_id,
+                config.clone(),
+                false,
+                req.raw_bypass,
+                req.hear_myself,
+                None,
+                tokio::runtime::Handle::current(),
+                self.playback.clone(),
+                Some(cb),
+                None,
+            );
+
+            *self.mic_test.lock().await = Some(ActiveMicTest {
+                capture,
+                config,
+                bypassed: req.raw_bypass,
+                hear_myself: req.hear_myself,
+            });
+            let _ = EV_NOTICE;
+            let _ = EV_ERROR;
+            Ok(())
+        }
+
+        pub async fn update_mic_test(&self, req: NativeMicTestUpdateRequest) {
+            let mut guard = self.mic_test.lock().await;
+            let Some(test) = guard.as_mut() else {
+                return;
+            };
+            let mut cfg_dirty = false;
+            if let Some(gain) = req.input_gain_pct {
+                test.config.input_gain_pct = gain;
+                test.config.siq_dsp.input_gain_pct = gain;
+                cfg_dirty = true;
+            }
+            if let Some(dsp) = req.siq_dsp {
+                test.config.siq_dsp = dsp;
+                cfg_dirty = true;
+            }
+            if cfg_dirty {
+                test.capture.update_config(test.config.clone());
+            }
+            if let Some(byp) = req.raw_bypass {
+                test.bypassed = byp;
+                test.capture.set_bypassed(byp);
+            }
+            if let Some(hear) = req.hear_myself {
+                test.hear_myself = hear;
+                test.capture.set_sidetone(hear);
+                if let Some(ref pb) = *self.playback.lock() {
+                    pb.set_sidetone_enabled(hear);
+                }
+            }
+        }
+
+        pub async fn stop_mic_test(&self) {
+            let removed = self.mic_test.lock().await.take();
+            if let Some(mut test) = removed {
+                test.capture.stop();
+            }
+            if let Some(ref pb) = *self.playback.lock() {
+                pb.set_sidetone_enabled(false);
+            }
+            let has_call = self.call.lock().await.is_some();
+            self.maybe_stop_playback_if_idle(has_call, false);
+        }
+
+        pub async fn shutdown(&self) {
+            self.stop_mic_test().await;
+            self.leave_internal(false, None).await;
+            if let Some(mut pb) = self.playback.lock().take() {
+                pb.stop();
+            }
+        }
+    }
+}
+
+#[cfg(windows)]
+pub use imp::NativeVoiceEngine;

@@ -14,7 +14,11 @@ import {
   users,
 } from "@/db/schema";
 import { serializeUser } from "@/lib/auth";
-import { fetchVoiceOccupancySnapshot, isLiveKitConfigured } from "@/lib/livekit";
+import {
+  fetchVoiceOccupancySnapshot,
+  isLiveKitConfigured,
+  type VoiceOccupancySnapshot,
+} from "@/lib/livekit";
 import { canUserAccessChannel, computeEffectivePermissions } from "@siq/shared/lib/permissions";
 import { isBlobStorageConfigured } from "@/lib/storage";
 import type {
@@ -281,6 +285,44 @@ export async function loadUserDms(
   return result;
 }
 
+export function collectAllowedVoiceRooms(
+  userServers: ServerDetail[],
+  dms: DmConversationItem[]
+): Set<string> {
+  const allowed = new Set<string>();
+  for (const srv of userServers) {
+    for (const ch of srv.channels) {
+      if (ch.type === "voice") {
+        allowed.add(ch.slug);
+      }
+    }
+  }
+  for (const dm of dms) {
+    allowed.add(`dm-${dm.id}`);
+  }
+  return allowed;
+}
+
+export function filterVoiceSnapshotForRooms(
+  snap: VoiceOccupancySnapshot | null,
+  allowedRooms: Set<string>
+): VoiceOccupancySnapshot | null {
+  if (!snap) return null;
+  const occupancy: VoiceOccupancySnapshot["occupancy"] = {};
+  const roomCreatedAt: VoiceOccupancySnapshot["roomCreatedAt"] = {};
+  for (const [room, occupants] of Object.entries(snap.occupancy)) {
+    if (allowedRooms.has(room)) {
+      occupancy[room] = occupants;
+    }
+  }
+  for (const [room, createdAt] of Object.entries(snap.roomCreatedAt)) {
+    if (allowedRooms.has(room)) {
+      roomCreatedAt[room] = createdAt;
+    }
+  }
+  return { occupancy, roomCreatedAt };
+}
+
 export async function getWorkspaceInitialData(userId: string): Promise<WorkspaceInitialData> {
   await ensureAppSchema();
   const db = getDb();
@@ -301,13 +343,16 @@ export async function getWorkspaceInitialData(userId: string): Promise<Workspace
     loadUserDms(userId, userMap),
   ]);
 
+  const allowedRooms = collectAllowedVoiceRooms(userServers, dms);
+  const filteredVoice = filterVoiceSnapshotForRooms(voiceSnap, allowedRooms);
+
   return {
     servers: userServers,
     friends,
     dmConversations: dms,
     members: serializedMembers,
-    voiceOccupancy: voiceSnap?.occupancy ?? {},
-    voiceRoomCreatedAt: voiceSnap?.roomCreatedAt ?? {},
+    voiceOccupancy: filteredVoice?.occupancy ?? {},
+    voiceRoomCreatedAt: filteredVoice?.roomCreatedAt ?? {},
     capabilities: {
       livekitReady: isLiveKitConfigured(),
       blobReady: isBlobStorageConfigured(),

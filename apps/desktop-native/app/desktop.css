@@ -1,0 +1,142 @@
+/* ============================================================================
+ * siq desktop shell
+ * The window is opaque and Windows 11 rounds its corners (8px). The inset
+ * panels use the same 8px radius so every corner in the app reads as one
+ * family. The window never gets narrower than 1080px (tauri.conf.json), so
+ * none of the web app's phone/tablet layouts apply here.
+ * ========================================================================== */
+
+html:has(.siq-desktop-host),
+body:has(.siq-desktop-host) {
+  overflow: hidden;
+  background: var(--siq-frame);
+}
+
+.siq-desktop-host {
+  --siq-desktop-rail-width: 64px;
+  --siq-desktop-controls-height: 128px;
+  --siq-shell-radius: 8px;
+  height: 100dvh;
+  overflow: clip;
+  background: var(--siq-frame);
+}
+
+.siq-desktop-host .siq-workspace {
+  position: relative;
+  --workspace-tab-width: var(--siq-desktop-rail-width);
+}
+
+/* the rail leaves room for the window controls pinned at its foot */
+.siq-desktop-host .siq-workspace-tabs {
+  padding-bottom: var(--siq-desktop-controls-height);
+}
+
+.siq-desktop-host [data-tauri-drag-region="deep"] {
+  cursor: default;
+}
+
+.siq-desktop-host [data-tauri-drag-region="deep"] :is(button, a[href]) {
+  cursor: pointer;
+}
+
+.siq-desktop-host [data-tauri-drag-region="false"] {
+  cursor: auto;
+}
+
+.siq-desktop-compact-drag {
+  display: none;
+}
+
+/* signed-out screens */
+.siq-desktop-entry {
+  display: flex;
+  height: 100%;
+}
+
+.siq-desktop-entry-rail {
+  display: flex;
+  flex: 0 0 var(--siq-desktop-rail-width);
+  flex-direction: column;
+  background: var(--siq-frame);
+}
+
+.siq-desktop-entry-body {
+  flex: 1;
+  min-width: 0;
+  overflow: auto;
+}
+
+.siq-desktop-entry-body .siq-auth {
+  min-height: 100%;
+}
+
+/* window controls: three quiet 40px squares at the foot of the rail */
+.siq-desktop-window-controls {
+  display: grid;
+  width: var(--siq-desktop-rail-width);
+  flex: none;
+  justify-items: center;
+  gap: 2px;
+  padding: 8px 0 10px;
+}
+
+.siq-desktop-host .siq-workspace > .siq-desktop-window-controls {
+  position: absolute;
+  z-index: 41;
+  inset: auto auto 0 0;
+  background: var(--siq-frame);
+}
+
+.siq-desktop-window-controls button {
+  display: grid;
+  width: 40px;
+  height: 36px;
+  place-items: center;
+  cursor: pointer;
+  border-radius: var(--siq-r-sm);
+  color: var(--siq-text-3);
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+.siq-desktop-window-controls button:hover {
+  background: var(--siq-fill-2);
+  color: var(--siq-text-1);
+}
+
+.siq-desktop-window-controls button:focus-visible {
+  outline: 2px solid rgb(var(--siq-accent-rgb) / 0.7);
+  outline-offset: -2px;
+}
+
+.siq-desktop-window-controls .siq-desktop-close:hover {
+  background: #e81123;
+  color: #fff;
+}
+
+/* close prompt (native <dialog>, in the top layer) */
+.siq-close-dialog {
+  position: fixed;
+  inset: 0;
+  width: min(400px, calc(100% - 32px));
+  max-height: calc(100% - 32px);
+  margin: auto;
+  overflow: auto;
+  border: 0;
+  border-radius: var(--siq-r-xl);
+  background: var(--siq-float-bg);
+  box-shadow: var(--siq-float-hi), var(--siq-float-shadow);
+  -webkit-backdrop-filter: blur(var(--siq-float-blur)) saturate(var(--siq-float-sat));
+  padding: 20px;
+  color: var(--siq-text-1);
+}
+
+@supports (backdrop-filter: blur(1px)) {
+  .siq-close-dialog {
+    backdrop-filter: blur(var(--siq-float-blur)) saturate(var(--siq-float-sat));
+  }
+}
+
+.siq-close-dialog::backdrop {
+  background: rgb(4 4 6 / 0.5);
+}
+

@@ -56,6 +56,8 @@ export interface SiqDspConfig {
   compressor: boolean;
   /** Speech-gated auto level (replaces the browser AGC in SIQ mode). Defaults to on. */
   autoLevel?: boolean;
+  /** Native desktop distant / background human voice rejection (0 = Off, 65 = Balanced, 100 = Strict close-mic). */
+  farFieldRejection?: number;
 }
 
 export interface SiqPresetSpec {
@@ -78,6 +80,7 @@ export const SIQ_DSP_PRESETS: SiqPresetSpec[] = [
       voiceTone: "natural",
       deEsser: true,
       compressor: true,
+      farFieldRejection: 35,
     },
   },
   {
@@ -92,6 +95,7 @@ export const SIQ_DSP_PRESETS: SiqPresetSpec[] = [
       voiceTone: "clarity",
       deEsser: true,
       compressor: true,
+      farFieldRejection: 65,
     },
   },
   {
@@ -106,6 +110,7 @@ export const SIQ_DSP_PRESETS: SiqPresetSpec[] = [
       voiceTone: "warm",
       deEsser: true,
       compressor: true,
+      farFieldRejection: 55,
     },
   },
   {
@@ -120,6 +125,7 @@ export const SIQ_DSP_PRESETS: SiqPresetSpec[] = [
       voiceTone: "crisp",
       deEsser: true,
       compressor: true,
+      farFieldRejection: 85,
     },
   },
 ];
@@ -134,18 +140,20 @@ export const DEFAULT_SIQ_DSP_CONFIG: SiqDspConfig = {
   voiceTone: "clarity",
   deEsser: true,
   compressor: true,
+  farFieldRejection: 65,
 };
 
 /**
  * Maps Suppression Strength (0–100 %) to the DeepFilterNet3 attenuation limit (dB).
- * A bounded limit keeps speech natural; 98 %+ means unlimited (100 dB).
- *   45 % → 15 dB · 78 % → 27 dB · 96 % → 35 dB
+ * Scales up to full 100 dB suppression (at >= 88 %) so mechanical keyboards, claps,
+ * and room noise are aggressively eliminated instead of capping at 27 dB.
+ *   45 % → 34 dB · 78 % → 64 dB · 88 %+ → 100 dB (unlimited)
  */
 export function suppressionPctToAttenLimDb(pct: number): number {
   const clamped = Math.max(0, Math.min(100, pct));
   if (clamped <= 0) return 0;
-  if (clamped >= 98) return 100;
-  return Math.round(4 + 32 * Math.pow(clamped / 100, 1.3));
+  if (clamped >= 88) return 100;
+  return Math.round(8 + 78 * Math.pow(clamped / 100, 1.35));
 }
 
 export interface SiqAudioTelemetry {
@@ -522,12 +530,11 @@ class StudioMasteringChain {
       y -= s * (1 - this.deEssGain);
     }
 
-    // Speech-gated AGC: levels every voice to about −18 dBFS RMS (−6…+15 dB range), learning
-    // only while speech is present so pauses are never pumped up. Replaces the browser's AGC,
-    // which ran before denoising and could move the system mic volume.
+    // Speech-gated AGC: levels confirmed close-mic speech to about −20 dBFS RMS with a safe
+    // +7.6 dB boost cap (2.4x instead of 5.6x) so distant background voices are never pumped up.
     if (this.agcEnabled) {
       if (speechActive) this.agcPow += (y * y - this.agcPow) * this.agcPowC;
-      const tgt = clamp(0.0965 / Math.sqrt(this.agcPow + 1e-12), 0.5, 5.6); // speech held at about -20 dBFS RMS
+      const tgt = clamp(0.0965 / Math.sqrt(this.agcPow + 1e-12), 0.5, 2.4);
       this.agcGain += (tgt - this.agcGain) * (tgt > this.agcGain ? this.agcUp : this.agcDown);
       y *= this.agcGain;
     }
@@ -628,26 +635,31 @@ class SiqEngineProcessor extends AudioWorkletProcessor {
     this.nMinHead = Infinity; this.nWinBlocks = 0; this.nCleanWindows = 0;
     this.nRecentUnderruns = 0; this.nCooldown = 0; this.nUnderrunScore = 0;
 
-    // Post stage: look-ahead voice expander. 8 ms look-ahead covers detection + gain ramp,
-    // so soft first consonants are never clipped off.
-    this.laLen = role === "pre" ? 0 : Math.max(1, Math.round(sr * 0.008));
+    // Post stage: Discord-grade 30 ms look-ahead anti-transient + near-field voice gate.
+    // 30 ms look-ahead completely covers multi-frame speech onset confirmation so first
+    // syllables are never clipped while sharp keyboard clicks, claps & impacts stay muted.
+    this.laLen = role === "pre" ? 0 : Math.max(1, Math.round(sr * 0.030));
     this.laBuf = new Float32Array(Math.max(1, this.laLen));
     this.laPos = 0;
     this.autoGate = true; this.gateThresholdDb = -48;
-    this.env = 1e-10;
-    // Mean-square envelope averaged over a few ms so it tracks RMS (not noise peaks) and
-    // compares like-for-like with the RMS floor; look-ahead hides the short attack.
-    this.envAtk = coef(sr, 0.0015); this.envRel = coef(sr, 0.03);
-    this.gateOpen = false; this.gateGain = 0.3; this.gateHold = 0;
-    this.gateHoldLen = Math.round(sr * 0.25);
-    this.gateOpenCoef = coef(sr, 0.002);
-    this.gateCloseCoef = coef(sr, 0.15);
-    this.cleanFloor = 3e-4; this.dryFloor = 2e-3;
+    this.farFieldPct = 65;
+    this.voiceBand = new Biquad(); this.voiceBand.setBandPass(sr, 520, 0.55);
+    this.highBand = new Biquad(); this.highBand.setHighPass(sr, 3500, 0.70710678);
+    this.gateOpen = false; this.gateGain = 0.0008; this.gateHold = 0;
+    this.gateHoldLen = Math.round(sr * 0.20);
+    this.confirmStreak = 0;
+    this.gateOpenCoef = coef(sr, 0.0035);
+    this.gateCloseCoef = coef(sr, 0.042);
+    this.cleanFloor = 2.5e-4; this.dryFloor = 1.5e-3;
     this.wetPow = 1e-7; this.dryPow = 4e-6;
     const blockSec = 128 / sr;
     this.powSmooth = 1 - Math.exp(-blockSec / 0.06);
     this.floorDown = 1 - Math.exp(-blockSec / 0.15);
     this.floorUp = 1 - Math.exp(-blockSec / 2.5);
+    this.primaryVoiceDb = -30;
+    this.voiceCalibrated = false;
+    this.calibratedBlocks = 0;
+    this.quietBlocksSinceVoice = 0;
     this.master = new StudioMasteringChain(sr);
     this.bypassed = false; this.bypassMix = 0; this.bypassCoef = coef(sr, 0.006);
 
@@ -694,6 +706,10 @@ class SiqEngineProcessor extends AudioWorkletProcessor {
     }
     if (typeof cfg.autoGate === "boolean") this.autoGate = cfg.autoGate;
     if (num(cfg.gateThresholdDb)) this.gateThresholdDb = clamp(cfg.gateThresholdDb, -65, -15);
+    if (num(cfg.farFieldRejection)) {
+      this.farFieldPct = clamp(cfg.farFieldRejection, 0, 100);
+      this.gateHoldLen = Math.round(this.sr * (this.farFieldPct >= 70 ? 0.18 : 0.22));
+    }
     this.master.applyConfig(cfg);
   }
 
@@ -877,42 +893,108 @@ class SiqEngineProcessor extends AudioWorkletProcessor {
   }
 
   runPost(wet, dry, out, len) {
-    const sup = this.supp;
-    // Gentle pause attenuation: the denoiser already removed the noise, so dipping another
-    // 20+ dB between words only made the residual "breathe". 78 % → about −10 dB.
-    const closedGain = sup <= 0.001 ? 1 : dbToLin(-(3 + 9 * sup));
+    const inv = 1 / Math.max(1, len);
+    const closedGain = dbToLin(-62);
     const cleanFloorDb = linToDb(this.cleanFloor);
-    const openDb = this.autoGate ? clamp(cleanFloorDb + 9 + 4 * sup, -62, -30) : this.gateThresholdDb;
+    const dryFloorDb = linToDb(this.dryFloor);
     const vad = this.spec ? this.spec.vad : 0;
-    // Detector works in the mean-square domain so it compares like-for-like with RMS floors.
-    // Close threshold always sits 4 dB below the (VAD-lowered) open threshold.
-    const effOpenDb = vad > 0.6 ? openDb - 6 : openDb;
-    const openLin = dbToLin(effOpenDb);
-    const closeLin = dbToLin(effOpenDb - 4);
-    const openSq = openLin * openLin;
-    const closeSq = closeLin * closeLin;
+
+    // Acoustic block features on pre-denoiser dry input & denoised wet output
+    let wetSq = 0, drySq = 0, dryPeak = 0, vbSq = 0, hbSq = 0;
+    const vb = this.voiceBand, hb = this.highBand;
+    for (let i = 0; i < len; i++) {
+      const w = wet[i], d = dry[i];
+      wetSq += w * w;
+      drySq += d * d;
+      const ad = d < 0 ? -d : d;
+      if (ad > dryPeak) dryPeak = ad;
+      const vbs = vb.process(d), hbs = hb.process(d);
+      vbSq += vbs * vbs;
+      hbSq += hbs * hbs;
+    }
+    const rawRms = Math.sqrt(drySq * inv);
+    const rawDb = linToDb(rawRms);
+    const wetRms = Math.sqrt(wetSq * inv);
+    const wetDb = linToDb(wetRms);
+    const crest = dryPeak / (rawRms + 1e-9);
+    const voiceRatio = vbSq / (vbSq + hbSq + 1e-12);
+
+    // Impulsive keyboard / clap / breaking-impact detector
+    const isImpulsive = (crest > 4.6 && vad < 0.72) || (voiceRatio < 0.24 && vad < 0.75);
+
+    // Near-Field Primary Speaker Loudness Lock (blocks people talking across the room / TV)
+    const ffNorm = this.farFieldPct / 100;
+    const marginDb = 24 - 14 * ffNorm;
+    const strongCloseSpeech = !isImpulsive && voiceRatio >= 0.34 && rawDb > dryFloorDb + 13 && rawDb > -35 && (this.spec ? vad >= 0.45 : true);
+    if (strongCloseSpeech) {
+      const sampleDb = clamp(rawDb, -34, -10);
+      if (!this.voiceCalibrated) {
+        this.primaryVoiceDb = this.calibratedBlocks === 0 ? sampleDb : this.primaryVoiceDb * 0.94 + sampleDb * 0.06;
+        if (++this.calibratedBlocks >= 45) this.voiceCalibrated = true;
+      } else if (sampleDb > this.primaryVoiceDb) {
+        this.primaryVoiceDb += (sampleDb - this.primaryVoiceDb) * 0.005;
+      } else if (sampleDb > this.primaryVoiceDb - marginDb + 2) {
+        this.primaryVoiceDb += (sampleDb - this.primaryVoiceDb) * 0.0012;
+      }
+      this.quietBlocksSinceVoice = 0;
+    } else {
+      this.quietBlocksSinceVoice++;
+      if (this.voiceCalibrated && this.quietBlocksSinceVoice > 3750 && this.primaryVoiceDb > -30) {
+        this.primaryVoiceDb = Math.max(-30, this.primaryVoiceDb - 0.0004);
+      }
+    }
+
+    const nearFieldOpenDb = this.farFieldPct <= 1
+      ? -90
+      : this.voiceCalibrated
+        ? clamp(this.primaryVoiceDb - marginDb, -52, -20)
+        : clamp(-54 + 16 * ffNorm, -54, -34);
+
+    const baseOpenDb = this.autoGate ? clamp(cleanFloorDb + 10 + 4 * this.supp, -58, -28) : this.gateThresholdDb;
+    const effOpenDb = Math.max(baseOpenDb, nearFieldOpenDb);
+
+    // Multi-frame onset confirmation (20–30 ms = 8–11 blocks of 2.67 ms) protected by 30 ms look-ahead
+    const confirmBlocks = this.farFieldPct >= 55 ? 10 : 7;
+    const wetSurvived = wetDb >= Math.max(-58, effOpenDb - 12);
+    const wetKeepSurvived = wetDb >= Math.max(-64, effOpenDb - 16);
+    const vadOkOpen = this.spec ? vad >= 0.22 + 0.22 * ffNorm : true;
+    const vadOkKeep = this.spec ? vad >= 0.14 : true;
+
+    const isOpenCandidate = !isImpulsive && voiceRatio >= 0.28 && vadOkOpen && rawDb >= effOpenDb && wetSurvived;
+    const isKeepCandidate = !isImpulsive && vadOkKeep && rawDb >= effOpenDb - 5 && wetKeepSurvived;
+
+    if (!this.bypassed) {
+      if (this.gateOpen) {
+        if (isKeepCandidate) {
+          this.gateHold = this.gateHoldLen;
+        } else if (this.gateHold > len) {
+          this.gateHold -= len;
+        } else {
+          this.gateHold = 0;
+          this.gateOpen = false;
+          this.confirmStreak = 0;
+        }
+      } else if (isOpenCandidate) {
+        if (++this.confirmStreak >= confirmBlocks) {
+          this.gateOpen = true;
+          this.gateHold = this.gateHoldLen;
+        }
+      } else {
+        this.confirmStreak = 0;
+      }
+    } else {
+      this.gateOpen = true;
+      this.confirmStreak = 0;
+    }
+
+    const confirmedPrimarySpeech = this.gateOpen && !isImpulsive && voiceRatio >= 0.30 && rawDb >= nearFieldOpenDb + 3;
+    const tg = this.gateOpen ? 1 : closedGain;
     const laLen = this.laLen, laBuf = this.laBuf;
     const master = this.master;
-    let wetSq = 0, drySq = 0;
 
     for (let i = 0; i < len; i++) {
       const w = wet[i];
       const d = dry[i];
-      wetSq += w * w; drySq += d * d;
-
-      const w2 = w * w;
-      this.env += (w2 - this.env) * (w2 > this.env ? this.envAtk : this.envRel);
-      if (this.gateOpen) {
-        if (this.env < closeSq) {
-          if (this.gateHold > 0) this.gateHold--; else this.gateOpen = false;
-        } else {
-          this.gateHold = this.gateHoldLen;
-        }
-      } else if (this.env > openSq) {
-        this.gateOpen = true;
-        this.gateHold = this.gateHoldLen;
-      }
-      const tg = this.gateOpen ? 1 : closedGain;
       this.gateGain += (tg - this.gateGain) * (tg > this.gateGain ? this.gateOpenCoef : this.gateCloseCoef);
       if (this.gateGain < this.mMinGate) this.mMinGate = this.gateGain;
 
@@ -920,7 +1002,9 @@ class SiqEngineProcessor extends AudioWorkletProcessor {
       laBuf[this.laPos] = w;
       if (++this.laPos >= laLen) this.laPos = 0;
 
-      let y = master.processSample(delayed * this.gateGain, this.gateOpen);
+      const hardMuted = !this.gateOpen && this.gateGain <= 0.0011;
+      let y = master.processSample(hardMuted ? 0 : delayed * this.gateGain, confirmedPrimarySpeech);
+      if (hardMuted) y = 0;
 
       const tb = this.bypassed ? 1 : 0;
       this.bypassMix += (tb - this.bypassMix) * this.bypassCoef;
@@ -929,15 +1013,11 @@ class SiqEngineProcessor extends AudioWorkletProcessor {
       this.mOut += y * y;
     }
 
-    // Adaptive floors on ~60 ms smoothed power (a minimum of raw 2.7 ms blocks would sit far
-    // below the true noise mean); frozen during confirmed speech.
-    const inv = 1 / len;
+    // Adaptive floors on ~60 ms smoothed power; frozen during confirmed speech.
     this.wetPow += (wetSq * inv - this.wetPow) * this.powSmooth;
     this.dryPow += (drySq * inv - this.dryPow) * this.powSmooth;
     const rmsW = Math.sqrt(this.wetPow), rmsD = Math.sqrt(this.dryPow);
-    // Freeze on real speech only: the spectral VAD when available, else a clear +12 dB margin
-    // (using the gate state here would deadlock: a stuck-low floor keeps the gate open).
-    const speech = this.spec ? vad > 0.5 : this.gateOpen && rmsW > this.cleanFloor * 4;
+    const speech = this.spec ? vad > 0.45 : this.gateOpen && rmsW > this.cleanFloor * 4;
     if (rmsW < this.cleanFloor) this.cleanFloor += (rmsW - this.cleanFloor) * this.floorDown;
     else if (!speech) this.cleanFloor += (Math.min(rmsW, 0.03) - this.cleanFloor) * this.floorUp;
     this.cleanFloor = clamp(this.cleanFloor, 3e-5, 0.03);
@@ -947,7 +1027,7 @@ class SiqEngineProcessor extends AudioWorkletProcessor {
 
     this.mDry += drySq; this.mWet += wetSq; this.mN += len;
     if (++this.mCount >= this.mInterval) {
-      this.emitTelemetry(openDb);
+      this.emitTelemetry(effOpenDb);
     }
   }
 
@@ -1023,12 +1103,16 @@ class SiqEngineProcessor extends AudioWorkletProcessor {
       }
       if (this.muted) {
         // Back from mute: drop the few ms of pre-mute audio still held in delay lines,
-        // so a released word's tail is never replayed after unmuting.
+        // and reset the gate closed so unmuting into background noise never leaks a burst.
         this.muted = false;
         this.dly.fill(0);
         this.laBuf.fill(0);
         if (this.spec) { this.spec.frame.fill(0); this.spec.ola.fill(0); }
         if (this.gOut) this.gOut.fill(0);
+        this.gateOpen = false;
+        this.gateGain = 0.0008;
+        this.confirmStreak = 0;
+        this.gateHold = 0;
         this.nResumeAt = this.nSent;
         this.nMix = 0;
       }

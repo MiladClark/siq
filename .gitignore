@@ -44,6 +44,11 @@ Thumbs.db
 /apps/desktop/src-tauri/target/
 /apps/desktop/src-tauri/target-dist/
 /apps/desktop/src-tauri/gen/
+/apps/desktop-native/src-tauri/target/
+/apps/desktop-native/src-tauri/target-dist/
+/apps/desktop-native/src-tauri/gen/
+/apps/desktop-native/src-tauri/resources/*.dll
+/apps/desktop-native/src-tauri/resources/*.bin
 .claude/launch.json
 butterfly-necklace-portrait-2k.png
 dubai-waterfront-night-2k.png

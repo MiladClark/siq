@@ -78,12 +78,12 @@ export function Avatar({
 
   return (
     <span
-      className={`relative inline-flex aspect-square shrink-0 items-center justify-center rounded-full leading-none transition-shadow duration-100 ${
+      className={`relative inline-flex aspect-square shrink-0 items-center justify-center rounded-full leading-none ${
         SIZE_CLASSES[size]
       } ${
         speaking
-          ? `ring-2 ring-emerald-400 ring-offset-2 ${speakingOffsetClassName}`
-          : ""
+          ? `siq-keep-border transition-none ring-2 ring-[#22c55e] ring-offset-2 ${speakingOffsetClassName}`
+          : "transition-shadow duration-75"
       }`}
     >
       {avatarUrl ? (

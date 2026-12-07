@@ -67,6 +67,49 @@ importers:
         specifier: ^5.8.3
         version: 5.9.3
 
+  apps/desktop-native:
+    dependencies:
+      '@siq/shared':
+        specifier: workspace:*
+        version: link:../../packages/shared
+      '@tauri-apps/api':
+        specifier: ^2.12.5
+        version: 2.12.5
+      lucide-react:
+        specifier: ^1.77.0
+        version: 1.77.0(@types/react@19.3.0)(react@19.3.1)
+      next:
+        specifier: ^15.3.3
+        version: 15.5.29(@babel/core@7.29.16(supports-color@7.2.0))(@types/node@22.20.5)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      react:
+        specifier: ^19.1.0
+        version: 19.3.1
+      react-dom:
+        specifier: ^19.1.0
+        version: 19.3.1(react@19.3.1)
+    devDependencies:
+      '@tailwindcss/postcss':
+        specifier: ^4.1.8
+        version: 4.3.5
+      '@tauri-apps/cli':
+        specifier: ^2.12.6
+        version: 2.12.6
+      '@types/node':
+        specifier: ^22.15.29
+        version: 22.20.5
+      '@types/react':
+        specifier: ^19.1.6
+        version: 19.3.0
+      '@types/react-dom':
+        specifier: ^19.1.5
+        version: 19.3.0(@types/react@19.3.0)
+      tailwindcss:
+        specifier: ^4.1.8
+        version: 4.3.5
+      typescript:
+        specifier: ^5.8.3
+        version: 5.9.3
+
   apps/web:
     dependencies:
       '@neondatabase/serverless':

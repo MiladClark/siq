@@ -220,10 +220,13 @@ export async function POST(request: Request) {
           }))
         );
       }
-    } else {
-      // Join the invited server (or default server if none specified)
+    } else if (validInviteId) {
+      // Only enroll the new user into a server when registering with a valid invite code.
+      // Without an invite, the user starts with an empty server list (Discord-style) and
+      // must join a server later via a valid invite link or code.
       let targetServerId = inviteServerId;
       if (!targetServerId) {
+        // Legacy invite rows created before multi-server support had serverId = null
         const [defaultSrv] = await db
           .select({ id: servers.id })
           .from(servers)

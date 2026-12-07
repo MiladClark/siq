@@ -417,7 +417,7 @@ export function DmConversationView({
                             : "h-28 w-[calc(50%-0.375rem)] sm:h-32 sm:w-48"
                       } ${
                         p.isSpeaking
-                          ? "border-emerald-500/75 ring-1 ring-emerald-500/35"
+                          ? "siq-keep-border transition-none border-[#22c55e]/80 ring-1 ring-[#22c55e]/40"
                           : "border-white/[0.08]"
                       }`}
                     >

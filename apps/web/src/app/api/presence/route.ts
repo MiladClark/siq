@@ -7,6 +7,8 @@ import { fetchVoiceOccupancySnapshot, isLiveKitConfigured } from "@/lib/livekit"
 import { mentionsUsername } from "@siq/shared/lib/mentions";
 import { isBlobStorageConfigured } from "@/lib/storage";
 import {
+  collectAllowedVoiceRooms,
+  filterVoiceSnapshotForRooms,
   loadUserDms,
   loadUserFriends,
   loadUserServers,
@@ -164,6 +166,9 @@ export async function GET(request: Request) {
         })
       : [];
 
+    const allowedVoiceRooms = collectAllowedVoiceRooms(userServers, dms);
+    const filteredVoice = filterVoiceSnapshotForRooms(voiceSnap, allowedVoiceRooms);
+
     return NextResponse.json(
       {
         serverTime: now.toISOString(),
@@ -171,8 +176,8 @@ export async function GET(request: Request) {
         servers: userServers,
         friends,
         dmConversations: dms,
-        voiceOccupancy: voiceSnap ? voiceSnap.occupancy : null,
-        voiceRoomCreatedAt: voiceSnap ? voiceSnap.roomCreatedAt : null,
+        voiceOccupancy: filteredVoice ? filteredVoice.occupancy : null,
+        voiceRoomCreatedAt: filteredVoice ? filteredVoice.roomCreatedAt : null,
         incomingCalls,
         recentNotifications: combinedNotifications,
         capabilities: {

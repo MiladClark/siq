@@ -3,14 +3,17 @@
 import {
   AppWindow,
   Camera,
+  Check,
   Monitor,
+  RefreshCw,
   ScreenShare,
   ScreenShareOff,
   SwitchCamera,
+  Volume2,
   X,
 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
 import { useVoice } from "@siq/shared/components/voice/VoiceProvider";
 import { useDialogEscape } from "@siq/shared/lib/use-dialog-escape";
 import type {
@@ -20,10 +23,16 @@ import type {
   ScreenResolutionOption,
   ScreenShareConfig,
 } from "@siq/shared/lib/preferences";
+import type {
+  NativeCaptureSource,
+  NativeCaptureSourcesSnapshot,
+  NativeScreenAudioMode,
+} from "@siq/shared/lib/voice-controls";
 
 interface ScreenShareModalProps {
   open: boolean;
   onClose: () => void;
+  onStarted?: () => void;
 }
 
 type Surface = "monitor" | "window";
@@ -90,6 +99,12 @@ function resolutionLabel(res: ScreenResolutionOption) {
   return RESOLUTIONS.find((r) => r.id === res)?.label ?? res;
 }
 
+function prettyAppLabel(processName: string | null): string | null {
+  if (!processName) return null;
+  const trimmed = processName.replace(/\.exe$/i, "").trim();
+  return trimmed || null;
+}
+
 function Segmented<T extends string | number>({
   value,
   options,
@@ -143,10 +158,12 @@ function Field({ label, hint, children }: { label: string; hint?: ReactNode; chi
   );
 }
 
-export function ScreenShareModal({ open, onClose }: ScreenShareModalProps) {
+export function ScreenShareModal({ open, onClose, onStarted }: ScreenShareModalProps) {
   const {
     isScreenSharing,
     supportsScreenShare,
+    hasNativeScreenPicker,
+    listNativeScreenSources,
     screenShareConfig,
     startScreenShare,
     stopScreenShare,
@@ -157,17 +174,80 @@ export function ScreenShareModal({ open, onClose }: ScreenShareModalProps) {
   const [surface, setSurface] = useState<Surface>("monitor");
   const [busy, setBusy] = useState(false);
 
+  // Native in-app source picker state (Windows desktop-native)
+  const [sources, setSources] = useState<NativeCaptureSourcesSnapshot | null>(null);
+  const [loadingSources, setLoadingSources] = useState(false);
+  const [sourcesError, setSourcesError] = useState<string | null>(null);
+  const [selectedSourceId, setSelectedSourceId] = useState<string | null>(null);
+  const [windowAudioMode, setWindowAudioMode] = useState<"app" | "system">("app");
+
+  const loadNativeSources = useCallback(async () => {
+    if (!hasNativeScreenPicker) return;
+    setLoadingSources(true);
+    setSourcesError(null);
+    try {
+      const snap = await listNativeScreenSources();
+      if (!snap) return;
+      setSources(snap);
+      setSelectedSourceId((prev) => {
+        const all = [...snap.monitors, ...snap.windows];
+        if (prev && all.some((item) => item.id === prev)) return prev;
+        const primary = snap.monitors.find((m) => m.isPrimary) ?? snap.monitors[0] ?? snap.windows[0];
+        return primary?.id ?? null;
+      });
+    } catch (err) {
+      const msg =
+        typeof err === "string" && err.trim()
+          ? err.trim()
+          : err instanceof Error && err.message
+            ? err.message
+            : "Could not load available screens and windows.";
+      setSourcesError(msg);
+    } finally {
+      setLoadingSources(false);
+    }
+  }, [hasNativeScreenPicker, listNativeScreenSources]);
+
   // Reset only when the dialog opens: re-running on config changes would clear "busy" while
   // the source picker is still open and re-enable Go live.
   useEffect(() => {
     if (open) {
       setDraft(screenShareConfig);
       setBusy(false);
+      if (hasNativeScreenPicker) {
+        void loadNativeSources();
+      }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open]);
+  }, [open, hasNativeScreenPicker]);
 
   useDialogEscape(open, onClose);
+
+  const visibleNativeSources: NativeCaptureSource[] = useMemo(() => {
+    if (!sources) return [];
+    return surface === "monitor" ? sources.monitors : sources.windows;
+  }, [sources, surface]);
+
+  const selectedNativeSource: NativeCaptureSource | null = useMemo(() => {
+    if (!sources) return null;
+    const all = [...sources.monitors, ...sources.windows];
+    return (
+      all.find((s) => s.id === selectedSourceId) ??
+      visibleNativeSources[0] ??
+      sources.monitors[0] ??
+      sources.windows[0] ??
+      null
+    );
+  }, [selectedSourceId, sources, visibleNativeSources]);
+
+  function handleSwitchSurface(next: Surface) {
+    setSurface(next);
+    if (!sources) return;
+    const list = next === "monitor" ? sources.monitors : sources.windows;
+    if (list.length > 0 && !list.some((item) => item.id === selectedSourceId)) {
+      setSelectedSourceId(list[0].id);
+    }
+  }
 
   const qualityChanged =
     draft.resolution !== screenShareConfig.resolution ||
@@ -199,11 +279,42 @@ export function ScreenShareModal({ open, onClose }: ScreenShareModalProps) {
     setDraft((d) => ({ ...d, fps, bitrateMbps: RECOMMENDED_MBPS[d.resolution][fps] }));
   }
 
-  async function handleStart() {
+  async function startWithSource(overrideSource?: NativeCaptureSource | null) {
     setBusy(true);
-    const ok = await startScreenShare(draft, { surface });
+    let ok = false;
+    if (hasNativeScreenPicker) {
+      const chosen = overrideSource ?? selectedNativeSource;
+      if (!chosen) {
+        setBusy(false);
+        return;
+      }
+      const audioMode: NativeScreenAudioMode = !draft.shareAudio
+        ? "none"
+        : chosen.kind === "window" && (sources?.supportsPerAppAudio ?? true)
+          ? windowAudioMode
+          : "system";
+      ok = await startScreenShare(draft, {
+        surface: chosen.kind,
+        nativeTarget: {
+          sourceKind: chosen.kind,
+          sourceHandle: chosen.handle,
+          sourcePid: chosen.pid,
+          audioMode,
+          hideBorder: true,
+        },
+      });
+    } else {
+      ok = await startScreenShare(draft, { surface });
+    }
     setBusy(false);
-    if (ok) onClose();
+    if (ok) {
+      onStarted?.();
+      onClose();
+    }
+  }
+
+  async function handleStart() {
+    await startWithSource();
   }
 
   async function handleStop() {
@@ -219,6 +330,11 @@ export function ScreenShareModal({ open, onClose }: ScreenShareModalProps) {
     setBusy(false);
     if (ok) onClose();
   }
+
+  const selectedAppName = selectedNativeSource
+    ? prettyAppLabel(selectedNativeSource.processName)
+    : null;
+  const canStartNative = !hasNativeScreenPicker || Boolean(selectedNativeSource);
 
   return (
     <AnimatePresence>
@@ -240,7 +356,9 @@ export function ScreenShareModal({ open, onClose }: ScreenShareModalProps) {
             exit={{ y: 10, scale: 0.985 }}
             transition={{ type: "spring", stiffness: 460, damping: 36 }}
             onClick={(e) => e.stopPropagation()}
-            className="siq-float relative flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-[var(--siq-r-xl)] sm:max-w-[560px] sm:rounded-[var(--siq-r-xl)]"
+            className={`siq-float relative flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-[var(--siq-r-xl)] sm:rounded-[var(--siq-r-xl)] ${
+              hasNativeScreenPicker ? "sm:max-w-[680px]" : "sm:max-w-[560px]"
+            }`}
           >
             {/* Header */}
             <div className="flex shrink-0 items-center justify-between gap-3 px-5 pt-4 pb-3">
@@ -286,34 +404,202 @@ export function ScreenShareModal({ open, onClose }: ScreenShareModalProps) {
               ) : (
                 <>
                   {/* What to share */}
-                  <Field label={isScreenSharing ? "Switch source" : "What to share"}>
-                    <div className="grid grid-cols-2 gap-2">
-                      {(
-                        [
-                          { id: "monitor", label: "Entire screen", icon: <Monitor className="size-5" /> },
-                          { id: "window", label: "A window", icon: <AppWindow className="size-5" /> },
-                        ] as const
-                      ).map((opt) => {
-                        const active = surface === opt.id;
-                        return (
+                  {hasNativeScreenPicker ? (
+                    <div className="space-y-2.5">
+                      <div className="flex items-center justify-between gap-3">
+                        <div className="w-[240px]">
+                          <Segmented<Surface>
+                            label="Source type"
+                            layoutId="ss-native-surface"
+                            value={surface}
+                            options={[
+                              {
+                                id: "monitor",
+                                label: (
+                                  <span className="inline-flex items-center gap-1.5">
+                                    <Monitor className="size-3.5" />
+                                    <span>Screens</span>
+                                    {sources && (
+                                      <span className="text-[10.5px] text-zinc-500">
+                                        {sources.monitors.length}
+                                      </span>
+                                    )}
+                                  </span>
+                                ),
+                              },
+                              {
+                                id: "window",
+                                label: (
+                                  <span className="inline-flex items-center gap-1.5">
+                                    <AppWindow className="size-3.5" />
+                                    <span>Windows</span>
+                                    {sources && (
+                                      <span className="text-[10.5px] text-zinc-500">
+                                        {sources.windows.length}
+                                      </span>
+                                    )}
+                                  </span>
+                                ),
+                              },
+                            ]}
+                            onChange={handleSwitchSurface}
+                          />
+                        </div>
+                        <button
+                          type="button"
+                          disabled={loadingSources}
+                          onClick={() => void loadNativeSources()}
+                          title="Refresh screens and windows"
+                          className="siq-btn !h-8 !px-2.5 !text-[12px] text-zinc-300"
+                        >
+                          <RefreshCw
+                            className={`size-3.5 ${loadingSources ? "animate-spin text-emerald-400" : ""}`}
+                          />
+                          <span>Refresh</span>
+                        </button>
+                      </div>
+
+                      {sourcesError ? (
+                        <div className="flex items-center justify-between gap-3 rounded-[var(--siq-r-md)] bg-rose-500/10 px-3.5 py-3 text-[12.5px] text-rose-200">
+                          <span className="min-w-0 flex-1">{sourcesError}</span>
                           <button
-                            key={opt.id}
                             type="button"
-                            aria-pressed={active}
-                            onClick={() => setSurface(opt.id)}
-                            className={`flex h-[68px] items-center gap-3 rounded-[var(--siq-r-md)] px-4 text-left transition-colors ${
-                              active
-                                ? "bg-white/[0.1] text-zinc-50 shadow-[inset_0_0_0_1.5px_rgb(var(--siq-accent-rgb)/0.8)]"
-                                : "bg-white/[0.04] text-zinc-300 hover:bg-white/[0.07]"
-                            }`}
+                            onClick={() => void loadNativeSources()}
+                            className="siq-btn !h-7 !px-2.5 !text-[11.5px]"
                           >
-                            <span className={active ? "text-emerald-300" : "text-zinc-500"}>{opt.icon}</span>
-                            <span className="text-[13px] font-medium">{opt.label}</span>
+                            Retry
                           </button>
-                        );
-                      })}
+                        </div>
+                      ) : loadingSources && !sources ? (
+                        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+                          {[0, 1, 2].map((idx) => (
+                            <div
+                              key={idx}
+                              className="space-y-2 rounded-[var(--siq-r-md)] bg-white/[0.035] p-2"
+                            >
+                              <div className="aspect-video w-full animate-pulse rounded-[var(--siq-r-sm)] bg-white/[0.06]" />
+                              <div className="h-3 w-3/4 animate-pulse rounded bg-white/[0.06]" />
+                              <div className="h-2.5 w-1/2 animate-pulse rounded bg-white/[0.04]" />
+                            </div>
+                          ))}
+                        </div>
+                      ) : visibleNativeSources.length === 0 ? (
+                        <div className="flex flex-col items-center justify-center gap-1.5 rounded-[var(--siq-r-md)] bg-white/[0.03] px-4 py-8 text-center">
+                          {surface === "monitor" ? (
+                            <Monitor className="size-6 text-zinc-500" />
+                          ) : (
+                            <AppWindow className="size-6 text-zinc-500" />
+                          )}
+                          <p className="text-[13px] font-medium text-zinc-300">
+                            {surface === "monitor"
+                              ? "No monitors detected"
+                              : "No open application windows found"}
+                          </p>
+                          <p className="text-[11.5px] text-zinc-500">
+                            {surface === "window"
+                              ? "Minimized windows are hidden by Windows. Restore a window and click Refresh."
+                              : "Click Refresh to scan again."}
+                          </p>
+                        </div>
+                      ) : (
+                        <div className="grid max-h-[268px] grid-cols-2 gap-2.5 overflow-y-auto overscroll-contain pr-0.5 sm:grid-cols-3">
+                          {visibleNativeSources.map((item) => {
+                            const active = selectedNativeSource?.id === item.id;
+                            return (
+                              <button
+                                key={item.id}
+                                type="button"
+                                aria-pressed={active}
+                                onClick={() => setSelectedSourceId(item.id)}
+                                onDoubleClick={() => {
+                                  setSelectedSourceId(item.id);
+                                  if (!busy) void startWithSource(item);
+                                }}
+                                title={`${item.title} (${item.subtitle})`}
+                                className={`group flex flex-col gap-1.5 rounded-[var(--siq-r-md)] p-2 text-left transition-colors ${
+                                  active
+                                    ? "siq-keep-shadow bg-white/[0.1] shadow-[inset_0_0_0_2px_rgb(var(--siq-accent-rgb)/0.92)]"
+                                    : "bg-white/[0.035] hover:bg-white/[0.07]"
+                                }`}
+                              >
+                                <div className="relative aspect-video w-full overflow-hidden rounded-[var(--siq-r-sm)] bg-black/55">
+                                  {item.thumbnailDataUrl ? (
+                                    // eslint-disable-next-line @next/next/no-img-element
+                                    <img
+                                      src={item.thumbnailDataUrl}
+                                      alt={item.title}
+                                      draggable={false}
+                                      className="h-full w-full object-cover select-none"
+                                    />
+                                  ) : (
+                                    <div className="flex h-full w-full items-center justify-center text-zinc-600">
+                                      {item.kind === "monitor" ? (
+                                        <Monitor className="size-7" />
+                                      ) : (
+                                        <AppWindow className="size-7" />
+                                      )}
+                                    </div>
+                                  )}
+                                  {item.isPrimary && (
+                                    <span className="absolute left-1.5 top-1.5 rounded bg-black/75 px-1.5 py-0.5 text-[9.5px] font-semibold text-zinc-200">
+                                      Primary
+                                    </span>
+                                  )}
+                                  {active && (
+                                    <span className="absolute right-1.5 top-1.5 grid size-5 place-items-center rounded-full bg-emerald-500 text-zinc-950">
+                                      <Check className="size-3 stroke-[3]" />
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="min-w-0 px-0.5">
+                                  <p
+                                    dir="auto"
+                                    className={`truncate text-[12px] font-medium leading-snug ${
+                                      active ? "text-zinc-50" : "text-zinc-200"
+                                    }`}
+                                  >
+                                    {item.title}
+                                  </p>
+                                  <p className="truncate text-[10.5px] tabular-nums text-zinc-500">
+                                    {item.subtitle}
+                                  </p>
+                                </div>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
                     </div>
-                  </Field>
+                  ) : (
+                    <Field label={isScreenSharing ? "Switch source" : "What to share"}>
+                      <div className="grid grid-cols-2 gap-2">
+                        {(
+                          [
+                            { id: "monitor", label: "Entire screen", icon: <Monitor className="size-5" /> },
+                            { id: "window", label: "A window", icon: <AppWindow className="size-5" /> },
+                          ] as const
+                        ).map((opt) => {
+                          const active = surface === opt.id;
+                          return (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              aria-pressed={active}
+                              onClick={() => setSurface(opt.id)}
+                              className={`flex h-[68px] items-center gap-3 rounded-[var(--siq-r-md)] px-4 text-left transition-colors ${
+                                active
+                                  ? "siq-keep-shadow bg-white/[0.1] text-zinc-50 shadow-[inset_0_0_0_1.5px_rgb(var(--siq-accent-rgb)/0.8)]"
+                                  : "bg-white/[0.04] text-zinc-300 hover:bg-white/[0.07]"
+                              }`}
+                            >
+                              <span className={active ? "text-emerald-300" : "text-zinc-500"}>{opt.icon}</span>
+                              <span className="text-[13px] font-medium">{opt.label}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </Field>
+                  )}
 
                   {/* Presets */}
                   <Field label="Quality">
@@ -328,7 +614,7 @@ export function ScreenShareModal({ open, onClose }: ScreenShareModalProps) {
                             onClick={() => setDraft((d) => ({ ...d, ...p.config }))}
                             className={`flex flex-col items-start gap-0.5 rounded-[var(--siq-r-sm)] px-2.5 py-2 text-left transition-colors ${
                               active
-                                ? "bg-white/[0.1] shadow-[inset_0_0_0_1.5px_rgb(var(--siq-accent-rgb)/0.8)]"
+                                ? "siq-keep-shadow bg-white/[0.1] shadow-[inset_0_0_0_1.5px_rgb(var(--siq-accent-rgb)/0.8)]"
                                 : "bg-white/[0.04] hover:bg-white/[0.07]"
                             }`}
                           >
@@ -420,26 +706,58 @@ export function ScreenShareModal({ open, onClose }: ScreenShareModalProps) {
                     </p>
                   </Field>
 
-                  <label className="flex cursor-pointer items-center justify-between gap-3 rounded-[var(--siq-r-md)] bg-white/[0.04] px-4 py-3">
-                    <span>
-                      <span className="block text-[13px] font-medium text-zinc-100">Share audio</span>
-                      <span className="block text-[11.5px] text-zinc-500">
-                        Sound from the screen or window you pick
+                  <div className="space-y-2.5 rounded-[var(--siq-r-md)] bg-white/[0.04] px-4 py-3">
+                    <label className="flex cursor-pointer items-center justify-between gap-3">
+                      <span className="flex min-w-0 items-center gap-2.5">
+                        <Volume2 className="size-4 shrink-0 text-zinc-400" />
+                        <span className="min-w-0">
+                          <span className="block text-[13px] font-medium text-zinc-100">Share audio</span>
+                          <span className="block truncate text-[11.5px] text-zinc-500">
+                            {hasNativeScreenPicker
+                              ? selectedNativeSource?.kind === "window" && windowAudioMode === "app"
+                                ? selectedAppName
+                                  ? `Only audio from ${selectedAppName}`
+                                  : "Only audio from the selected window"
+                                : "Desktop audio (siqord excluded so there's no echo)"
+                              : "Sound from the screen or window you pick"}
+                          </span>
+                        </span>
                       </span>
-                    </span>
-                    <button
-                      type="button"
-                      role="switch"
-                      aria-checked={draft.shareAudio}
-                      aria-label="Share audio"
-                      onClick={() => setDraft((d) => ({ ...d, shareAudio: !d.shareAudio }))}
-                      className="siq-switch"
-                    >
-                      <span className="siq-switch-track" />
-                    </button>
-                  </label>
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={draft.shareAudio}
+                        aria-label="Share audio"
+                        onClick={() => setDraft((d) => ({ ...d, shareAudio: !d.shareAudio }))}
+                        className="siq-switch"
+                      >
+                        <span className="siq-switch-track" />
+                      </button>
+                    </label>
 
-                  {isScreenSharing && qualityChanged && (
+                    {hasNativeScreenPicker &&
+                      draft.shareAudio &&
+                      selectedNativeSource?.kind === "window" &&
+                      (sources?.supportsPerAppAudio ?? true) && (
+                        <div className="pt-0.5">
+                          <Segmented<"app" | "system">
+                            label="Audio source"
+                            layoutId="ss-audio-scope"
+                            value={windowAudioMode}
+                            options={[
+                              {
+                                id: "app",
+                                label: selectedAppName ? `${selectedAppName} only` : "App audio only",
+                              },
+                              { id: "system", label: "All desktop (no echo)" },
+                            ]}
+                            onChange={setWindowAudioMode}
+                          />
+                        </div>
+                      )}
+                  </div>
+
+                  {!hasNativeScreenPicker && isScreenSharing && qualityChanged && (
                     <p role="status" className="text-[12px] leading-relaxed text-amber-300/90">
                       Applying new quality restarts the stream, so you&apos;ll pick what to share again.
                     </p>
@@ -462,15 +780,19 @@ export function ScreenShareModal({ open, onClose }: ScreenShareModalProps) {
                     Stop sharing
                   </button>
                 ) : (
-                  <span />
+                  <span className="truncate text-[11.5px] text-zinc-500">
+                    {hasNativeScreenPicker && selectedNativeSource
+                      ? selectedNativeSource.title
+                      : ""}
+                  </span>
                 )}
-                <div className="flex items-center gap-2">
+                <div className="flex shrink-0 items-center gap-2">
                   <button type="button" onClick={onClose} className="siq-btn siq-btn-ghost">
                     Cancel
                   </button>
                   <button
                     type="button"
-                    disabled={busy}
+                    disabled={busy || !canStartNative}
                     onClick={() => void handleStart()}
                     className="siq-btn siq-btn-primary min-w-28"
                   >
@@ -482,7 +804,7 @@ export function ScreenShareModal({ open, onClose }: ScreenShareModalProps) {
                       : isScreenSharing
                         ? qualityChanged
                           ? "Apply"
-                          : "Change source"
+                          : "Switch source"
                         : "Go live"}
                   </button>
                 </div>

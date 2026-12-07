@@ -20,7 +20,7 @@ export const SIQ_NEURAL_WORKER_SOURCE = /* js */ `
 "use strict";
 let wasm = null;
 let loading = null;
-let postFilterBeta = 0.02;
+let postFilterBeta = 0.038;
 const sessions = new Map();
 const warmStates = [];
 let f32 = null;

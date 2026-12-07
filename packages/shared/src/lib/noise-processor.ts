@@ -794,6 +794,18 @@ export class WasmNoiseTrackProcessor implements LiveConfigurableAudioProcessor {
     }
   }
 
+  updateSiqConfig(config: SiqDspConfig): void {
+    if (typeof config.inputGainPct === "number") {
+      this.setInputGainPct(config.inputGainPct);
+    }
+    if (this.gateNode && typeof config.farFieldRejection === "number") {
+      this.gateNode.port.postMessage({
+        type: "config",
+        farFieldRejection: config.farFieldRejection,
+      });
+    }
+  }
+
   async init(opts: AudioProcessorOptions): Promise<void> {
     // RNNoise and GTCRN assume 48 kHz; Speex and the gate run at any rate but 48 kHz keeps one path
     const resolved = create48kAudioContextIfNeeded(opts.audioContext);
@@ -886,14 +898,14 @@ export class WasmNoiseTrackProcessor implements LiveConfigurableAudioProcessor {
   }
 }
 
-/** DeepFilterNet 3 with SIQ's polish stages switched off */
+/** DeepFilterNet 3 with smart anti-transient + near-field gate active, EQ/comp/AGC off */
 function rawDeepFilterConfig(config: SiqDspConfig): SiqDspConfig {
   return {
     ...config,
     aiEngine: "ultra",
-    autoGate: false,
-    gateThresholdDb: -65,
-    highPassHz: 0,
+    autoGate: true,
+    gateThresholdDb: -48,
+    highPassHz: 80,
     voiceTone: "natural",
     deEsser: false,
     compressor: false,
@@ -1114,14 +1126,29 @@ export async function createNoiseProcessor(
 
   if (mode === "gate") {
     return {
-      processor: new WasmNoiseTrackProcessor({ denoiser: null, gate: DEFAULT_GATE_OPTIONS }, inputGainPct),
+      processor: new WasmNoiseTrackProcessor(
+        {
+          denoiser: null,
+          gate: { ...DEFAULT_GATE_OPTIONS, farFieldRejection: siqConfig.farFieldRejection ?? 65 },
+        },
+        inputGainPct
+      ),
       effectiveMode: "gate",
     };
   }
 
   if (mode === "rnnoise-gate") {
     return {
-      processor: new WasmNoiseTrackProcessor({ denoiser: "rnnoise", gate: POST_DENOISE_GATE_OPTIONS }, inputGainPct),
+      processor: new WasmNoiseTrackProcessor(
+        {
+          denoiser: "rnnoise",
+          gate: {
+            ...POST_DENOISE_GATE_OPTIONS,
+            farFieldRejection: siqConfig.farFieldRejection ?? 65,
+          },
+        },
+        inputGainPct
+      ),
       effectiveMode: "rnnoise-gate",
     };
   }

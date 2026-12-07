@@ -819,8 +819,10 @@ export function VoiceStage({
         key={p.identity}
         // the big tile is a view, not a control: no profile card and no menu on click/right-click
         onContextMenu={(e) => e.preventDefault()}
-        className={`relative isolate flex min-h-[180px] cursor-default select-none overflow-hidden rounded-[var(--siq-r-lg)] bg-white/[0.035] transition-shadow duration-150 ${
-          speaking ? "siq-keep-shadow shadow-[inset_0_0_0_2px_#22c55e]" : ""
+        className={`relative isolate flex min-h-[180px] cursor-default select-none overflow-hidden rounded-[var(--siq-r-lg)] bg-white/[0.035] ${
+          speaking
+            ? "siq-keep-shadow transition-none shadow-[inset_0_0_0_2px_#22c55e]"
+            : "transition-shadow duration-75"
         }`}
       >
         <div className="flex h-full w-full flex-col items-center justify-center">
@@ -831,7 +833,14 @@ export function VoiceStage({
               className="absolute inset-0 -z-10 h-full w-full object-cover"
             />
           ) : (
-            <Avatar name={fresh.name} color={fresh.avatarColor} avatarUrl={fresh.avatarUrl} size="xl" />
+            <Avatar
+              name={fresh.name}
+              color={fresh.avatarColor}
+              avatarUrl={fresh.avatarUrl}
+              size="xl"
+              speaking={speaking}
+              speakingOffsetClassName="ring-offset-[#17171B]"
+            />
           )}
         </div>
 
