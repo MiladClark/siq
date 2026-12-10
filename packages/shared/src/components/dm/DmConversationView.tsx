@@ -161,18 +161,29 @@ export function DmConversationView({
     voice.activeChannel?.slug === dmRoomSlug &&
     voice.connectionState !== ConnectionState.Disconnected;
 
-  // Auto-subscribe to the remote peer's screen share during an active 1-on-1 DM call
+  // Auto-subscribe to the remote peer's screen share during an active 1-on-1 DM call.
+  // This happens once per share: afterwards the user's own choice (stop watching, or
+  // previewing their own stream) is respected instead of being forced back every render.
   const remoteDmSharerIdentity = isInThisDmCall
     ? (voice.participants.find((p) => !p.isLocal && p.isScreenSharing)?.identity ?? null)
     : null;
+  const dmAutoWatchedRef = useRef<string | null>(null);
 
   useEffect(() => {
-    if (!isInThisDmCall) return;
+    if (!isInThisDmCall) {
+      dmAutoWatchedRef.current = null;
+      return;
+    }
     if (remoteDmSharerIdentity) {
+      if (dmAutoWatchedRef.current === remoteDmSharerIdentity) return;
+      dmAutoWatchedRef.current = remoteDmSharerIdentity;
       if (voice.watchTargetIdentity !== remoteDmSharerIdentity) {
         voice.setWatchTargetIdentity(remoteDmSharerIdentity);
       }
-    } else if (voice.watchTargetIdentity === livePeer.id) {
+      return;
+    }
+    dmAutoWatchedRef.current = null;
+    if (voice.watchTargetIdentity === livePeer.id) {
       voice.setWatchTargetIdentity(null);
     }
   }, [
@@ -245,10 +256,21 @@ export function DmConversationView({
 
         {/* Active 1-on-1 DM Call Stage */}
         {isInThisDmCall && (() => {
+          const dmScreenSharers = voice.participants.filter((p) => p.isScreenSharing);
+          // Show whoever the user chose to watch; otherwise the peer, then their own stream
           const activeDmScreenSharer =
-            voice.participants.find((p) => !p.isLocal && p.isScreenSharing) ??
-            voice.participants.find((p) => p.isScreenSharing) ??
+            dmScreenSharers.find((p) => p.identity === voice.watchTargetIdentity) ??
+            dmScreenSharers.find((p) => !p.isLocal) ??
+            dmScreenSharers[0] ??
             null;
+          const otherDmScreenSharer = activeDmScreenSharer
+            ? (dmScreenSharers.find((p) => p.identity !== activeDmScreenSharer.identity) ?? null)
+            : null;
+          const isWatchingDmStream = Boolean(
+            activeDmScreenSharer &&
+              (activeDmScreenSharer.isLocal ||
+                voice.watchTargetIdentity === activeDmScreenSharer.identity)
+          );
           const dmStreamAudioKey = activeDmScreenSharer
             ? `${activeDmScreenSharer.identity}:screen`
             : "";
@@ -305,6 +327,22 @@ export function DmConversationView({
                         <p className="text-[11px] text-zinc-400">
                           Preview is paused while the window is unfocused.
                         </p>
+                      </div>
+                    ) : !isWatchingDmStream ? (
+                      <div className="flex flex-col items-center justify-center gap-2.5 px-4 py-6 text-center">
+                        <p className="text-xs font-medium text-zinc-100">
+                          {livePeer.displayName} is sharing their screen
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            voice.setWatchTargetIdentity(activeDmScreenSharer.identity)
+                          }
+                          className={`${STREAM_BTN} ${STREAM_BTN_ACTIVE} font-semibold`}
+                        >
+                          <Eye className="h-3.5 w-3.5" />
+                          <span>Watch stream</span>
+                        </button>
                       </div>
                     ) : activeDmScreenSharer.screenTrack ? (
                       <CallVideoCanvas
@@ -393,6 +431,38 @@ export function DmConversationView({
                     </div>
 
                     <div className="flex items-center gap-1.5">
+                      {otherDmScreenSharer && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            voice.setWatchTargetIdentity(otherDmScreenSharer.identity)
+                          }
+                          title={
+                            otherDmScreenSharer.isLocal
+                              ? "View your stream"
+                              : `View ${livePeer.displayName}'s stream`
+                          }
+                          className={`${STREAM_BTN} ${STREAM_BTN_IDLE}`}
+                        >
+                          <SwitchCamera className="h-3.5 w-3.5" />
+                          <span className="hidden sm:inline">
+                            {otherDmScreenSharer.isLocal ? "Your stream" : livePeer.displayName}
+                          </span>
+                        </button>
+                      )}
+
+                      {!activeDmScreenSharer.isLocal && isWatchingDmStream && (
+                        <button
+                          type="button"
+                          onClick={() => voice.setWatchTargetIdentity(null)}
+                          title="Stop watching"
+                          aria-label="Stop watching"
+                          className={`${STREAM_BTN} ${STREAM_ICON_BTN} ${STREAM_BTN_IDLE}`}
+                        >
+                          <EyeOff className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+
                       <button
                         type="button"
                         onClick={() =>
