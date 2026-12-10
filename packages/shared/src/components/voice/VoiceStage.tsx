@@ -3,6 +3,8 @@
 import {
   Copy,
   Expand,
+  Eye,
+  EyeOff,
   Fullscreen,
   HeadphoneOff,
   Headphones,
@@ -52,6 +54,7 @@ import {
   type VoiceParticipantView,
 } from "@siq/shared/components/voice/VoiceProvider";
 import { playSound } from "@siq/shared/lib/sounds";
+import { useWindowFocused } from "@siq/shared/lib/use-window-focused";
 import type { ChannelItem, PublicUser, VoiceParticipantSummary } from "@siq/shared/lib/types";
 
 function VideoTrackCanvas({
@@ -170,6 +173,8 @@ export function VoiceStage({
   const [isBrowserFullscreen, setIsBrowserFullscreen] = useState(false);
   const [isPipActive, setIsPipActive] = useState(false);
   const [pipSupported, setPipSupported] = useState(false);
+  const [viewersOpen, setViewersOpen] = useState(false);
+  const isWindowFocused = useWindowFocused();
   const [hudVisible, setHudVisible] = useState(true);
   const hudTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const prevStreamVolRef = useRef<number>(1);
@@ -240,6 +245,23 @@ export function VoiceStage({
   const focusedSharer: VoiceParticipantView | null = watchTargetIdentity
     ? (screenSharers.find((s) => s.identity === watchTargetIdentity) ?? null)
     : null;
+  const focusedStreamViewers = focusedSharer
+    ? participants.filter(
+        (p) => !p.isLocal && p.watchingStreamIdentity === focusedSharer.identity
+      )
+    : [];
+  const myStreamViewers = isScreenSharing
+    ? participants.filter(
+        (p) => !p.isLocal && p.watchingStreamIdentity === currentUser.id
+      )
+    : [];
+  const pauseLocalPreview = Boolean(
+    focusedSharer?.isLocal && !isWindowFocused && !isPipActive
+  );
+
+  useEffect(() => {
+    setViewersOpen(false);
+  }, [focusedSharer?.identity]);
 
   // Reset zoom/pan when switching watched streamer
   useEffect(() => {
@@ -960,6 +982,12 @@ export function VoiceStage({
                     <Avatar name={v.name} color={v.avatarColor} avatarUrl={v.avatarUrl} size="xs" />
                     <span className="siq-chip siq-chip-live !h-4 !px-1 !text-[8.5px]">LIVE</span>
                     <span dir="auto">{sharer.isLocal ? "Preview your stream" : `Watch ${v.name}`}</span>
+                    {sharer.isLocal && myStreamViewers.length > 0 && (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-white/[0.08] px-1.5 py-0.5 font-mono text-[10.5px] tabular-nums text-zinc-300">
+                        <Eye className="size-3 text-emerald-400" />
+                        {myStreamViewers.length}
+                      </span>
+                    )}
                   </button>
                 );
               })}
@@ -997,7 +1025,19 @@ export function VoiceStage({
                     : "cursor-default"
               }`}
             >
-              {focusedSharer.screenTrack ? (
+              {pauseLocalPreview ? (
+                <div className="flex flex-col items-center justify-center gap-2.5 px-6 py-12 text-center">
+                  <span className="grid size-12 place-items-center rounded-full bg-white/[0.06] text-zinc-300">
+                    <EyeOff className="size-5" />
+                  </span>
+                  <p className="text-[13.5px] font-medium text-zinc-100">
+                    Your stream is live
+                  </p>
+                  <p className="max-w-xs text-[12px] text-zinc-400">
+                    Preview is paused while the window is unfocused.
+                  </p>
+                </div>
+              ) : focusedSharer.screenTrack ? (
                 <VideoTrackCanvas
                   track={focusedSharer.screenTrack}
                   videoRefExternal={focusedVideoElRef}
@@ -1042,7 +1082,7 @@ export function VoiceStage({
                     {focusedSharer.isLocal ? "Your stream" : focusedVisual.name}
                   </span>
                 </span>
-                {liveVideoMeta && (
+                {liveVideoMeta && !pauseLocalPreview && (
                   <span className="siq-glass-thin hidden h-7 items-center rounded-full px-2.5 font-mono text-[11px] tabular-nums text-zinc-300 sm:inline-flex">
                     {liveVideoMeta.height >= 2100
                       ? "4K"
@@ -1051,6 +1091,75 @@ export function VoiceStage({
                         : `${liveVideoMeta.height}p`}
                     {liveVideoMeta.fps > 0 ? ` · ${liveVideoMeta.fps} fps` : ""}
                   </span>
+                )}
+                {focusedSharer.isLocal && (
+                  <div
+                    className="relative"
+                    onMouseEnter={() => setViewersOpen(true)}
+                    onMouseLeave={() => setViewersOpen(false)}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => setViewersOpen((v) => !v)}
+                      title="Viewers watching your stream"
+                      aria-label={`${focusedStreamViewers.length} watching your stream`}
+                      className="siq-glass-thin inline-flex h-7 items-center gap-1.5 rounded-full px-2.5 text-[11.5px] font-medium text-zinc-200 transition-colors hover:bg-white/[0.12]"
+                    >
+                      <Eye className="size-3.5 text-emerald-400" />
+                      <span className="font-mono tabular-nums">{focusedStreamViewers.length}</span>
+                      {focusedStreamViewers.length > 0 && (
+                        <span className="hidden items-center -space-x-1.5 pl-0.5 sm:flex">
+                          {focusedStreamViewers.slice(0, 3).map((viewer) => {
+                            const vv = resolveMemberVisuals(viewer.identity, viewer);
+                            return (
+                              <span key={viewer.identity} className="rounded-full ring-1 ring-black/70">
+                                <Avatar
+                                  name={vv.name}
+                                  color={vv.avatarColor}
+                                  avatarUrl={vv.avatarUrl}
+                                  size="xs"
+                                />
+                              </span>
+                            );
+                          })}
+                        </span>
+                      )}
+                    </button>
+                    {viewersOpen && (
+                      <div className="siq-float absolute left-0 top-full z-20 mt-1.5 w-52 rounded-[var(--siq-r-md)] p-2">
+                        <p className="px-1.5 pb-1.5 text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
+                          Watching ({focusedStreamViewers.length})
+                        </p>
+                        {focusedStreamViewers.length === 0 ? (
+                          <p className="px-1.5 py-1 text-[12px] text-zinc-500">
+                            No one is watching yet
+                          </p>
+                        ) : (
+                          <div className="max-h-44 space-y-1 overflow-y-auto">
+                            {focusedStreamViewers.map((viewer) => {
+                              const vv = resolveMemberVisuals(viewer.identity, viewer);
+                              return (
+                                <div
+                                  key={viewer.identity}
+                                  className="flex items-center gap-2 rounded-[var(--siq-r-sm)] px-1.5 py-1 text-[12px] text-zinc-200"
+                                >
+                                  <Avatar
+                                    name={vv.name}
+                                    color={vv.avatarColor}
+                                    avatarUrl={vv.avatarUrl}
+                                    size="xs"
+                                  />
+                                  <span dir="auto" className="truncate font-medium">
+                                    {vv.name}
+                                  </span>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
                 )}
                 {screenSharers.length > 1 && (
                   <span className="siq-glass-thin inline-flex h-7 items-center gap-0.5 rounded-full p-0.5">

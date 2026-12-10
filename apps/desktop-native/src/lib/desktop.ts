@@ -114,12 +114,38 @@ const subscribeDesktopVoiceShortcuts: VoiceControls["subscribe"] = async (handle
   }
 };
 
+const revealDesktopWindow: NonNullable<VoiceControls["revealWindow"]> = async () => {
+  if (!isTauriDesktop()) return;
+  try {
+    const { invoke } = await import("@tauri-apps/api/core");
+    await invoke("desktop_reveal_window");
+  } catch {
+    // ignore
+  }
+};
+
+const subscribeDesktopWindowFocus: NonNullable<VoiceControls["subscribeWindowFocus"]> = async (
+  handler
+) => {
+  if (!isTauriDesktop()) return () => {};
+  try {
+    const { listen } = await import("@tauri-apps/api/event");
+    return await listen<boolean>("siq://window-focus", (event) => {
+      handler(Boolean(event.payload));
+    });
+  } catch {
+    return () => {};
+  }
+};
+
 const nativeBridge = createNativeVoiceBridge();
 
 export const voiceControls: VoiceControls = {
   syncState: syncDesktopVoiceState,
   subscribe: subscribeDesktopVoiceShortcuts,
   syncHotkeys: syncDesktopHotkeys,
+  revealWindow: revealDesktopWindow,
+  subscribeWindowFocus: subscribeDesktopWindowFocus,
   get nativeEngine() {
     return isTauriDesktop() ? nativeBridge : undefined;
   },

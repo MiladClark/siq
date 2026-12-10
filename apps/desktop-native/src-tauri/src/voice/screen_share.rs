@@ -3,11 +3,11 @@ mod imp {
     use std::borrow::Cow;
     use std::collections::VecDeque;
     use std::ffi::c_void;
-    use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+    use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::mpsc;
     use std::sync::Arc;
     use std::thread::{self, JoinHandle};
-    use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+    use std::time::{Duration, Instant};
 
     use livekit::options::{
         AudioEncoding, DegradationPreference, TrackPublishOptions, VideoCodec, VideoEncoderBackend,
@@ -18,10 +18,10 @@ mod imp {
     use livekit::webrtc::audio_source::native::NativeAudioSource;
     use livekit::webrtc::audio_source::AudioSourceOptions;
     use livekit::webrtc::native::yuv_helper;
-    use livekit::webrtc::prelude::{RtcAudioSource, RtcVideoSource, VideoResolution};
+    use livekit::webrtc::prelude::{RtcAudioSource, RtcVideoSource, VideoBuffer, VideoResolution};
     use livekit::webrtc::video_frame::{I420Buffer, VideoFrame, VideoRotation};
     use livekit::webrtc::video_source::native::NativeVideoSource;
-    use parking_lot::Mutex;
+    use parking_lot::{Condvar, Mutex};
     use wasapi::{
         initialize_mta, AudioClient, DeviceEnumerator, Direction, SampleType, StreamMode, WaveFormat,
     };
@@ -45,19 +45,26 @@ mod imp {
     const FRAME_TOTAL_SAMPLES: usize = FRAME_SAMPLES_PER_CH * SCREEN_AUDIO_CHANNELS as usize; // 960
     pub const LOCAL_SCREEN_TRACK_KEY: &str = "local:screen";
 
-    fn current_timestamp_us() -> i64 {
-        SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map(|d| d.as_micros() as i64)
-            .unwrap_or(0)
+    fn next_monotonic_us(started_at: Instant, last_ts_us: &mut i64) -> i64 {
+        let elapsed = started_at.elapsed().as_micros() as i64;
+        let ts = if elapsed <= *last_ts_us {
+            *last_ts_us + 1
+        } else {
+            elapsed
+        };
+        *last_ts_us = ts;
+        ts
     }
 
     pub fn compute_target_dimensions(src_w: u32, src_h: u32, resolution: &str) -> (u32, u32) {
+        if resolution == "source" {
+            return ((src_w & !1).max(2), (src_h & !1).max(2));
+        }
         let max_h = match resolution {
             "720p" => 720,
             "1080p" => 1080,
             "1440p" => 1440,
-            "2160p" | "source" => 2160,
+            "2160p" => 2160,
             _ => 1080,
         };
         if src_h <= max_h {
@@ -82,15 +89,21 @@ mod imp {
     }
 
     fn build_video_publish_options(req: &NativeScreenShareRequest, height: u32) -> TrackPublishOptions {
+        let is_detail = req.mode == "detail";
         let codec = resolve_video_codec(&req.codec, &req.mode);
         let bitrate = (req.bitrate_mbps.clamp(1, 30) as u64) * 1_000_000;
         let fps = req.fps.clamp(15, 60) as f64;
-        let degradation = if req.mode == "detail" {
+        // In motion/gaming mode, lock both framerate & resolution so libwebrtc does not silently
+        // downscale to 540p/360p or halve FPS on full-screen pixel motion.
+        let degradation = if is_detail {
             DegradationPreference::MaintainResolution
         } else {
-            DegradationPreference::MaintainFramerate
+            DegradationPreference::MaintainFramerateAndResolution
         };
-        let enable_simulcast = matches!(codec, VideoCodec::H264 | VideoCodec::VP8) && height > 480;
+        // Avoid double-encoding a 360p simulcast stream during high-motion / 60 fps gaming so
+        // the encoder keeps full headroom and dynacast never drops viewers to 360p/15fps.
+        let enable_simulcast =
+            is_detail && req.fps <= 30 && matches!(codec, VideoCodec::H264 | VideoCodec::VP8) && height > 480;
         let simulcast_layers = if enable_simulcast {
             Some(vec![VideoPreset::new(640, 360, 450_000, 15.0)])
         } else {
@@ -112,42 +125,32 @@ mod imp {
         }
     }
 
-    struct CachedI420 {
+    struct RawBgraFrame {
         width: u32,
         height: u32,
-        y: Vec<u8>,
-        u: Vec<u8>,
-        v: Vec<u8>,
-        stride_y: u32,
-        stride_u: u32,
-        stride_v: u32,
-        captured_at: Instant,
+        row_pitch: u32,
+        data: Vec<u8>,
+    }
+
+    struct FrameMailbox {
+        pending: Option<RawBgraFrame>,
+        recycle: Option<Vec<u8>>,
+        refresh_preview: bool,
     }
 
     struct HandlerFlags {
-        resolution: String,
         fps: u32,
-        video_source: NativeVideoSource,
-        preview_server: LocalVideoFrameServer,
+        mailbox: Arc<(Mutex<FrameMailbox>, Condvar)>,
         on_closed: Arc<dyn Fn() + Send + Sync>,
         stop_flag: Arc<AtomicBool>,
-        cached_frame: Arc<Mutex<Option<CachedI420>>>,
-        actual_width: Arc<AtomicU32>,
-        actual_height: Arc<AtomicU32>,
     }
 
     struct WgcHandler {
-        resolution: String,
-        min_frame_interval: Duration,
-        last_sent_at: Option<Instant>,
-        last_preview_at: Option<Instant>,
-        video_source: NativeVideoSource,
-        preview_server: LocalVideoFrameServer,
+        frame_interval: Duration,
+        next_deadline: Option<Instant>,
+        mailbox: Arc<(Mutex<FrameMailbox>, Condvar)>,
         on_closed: Arc<dyn Fn() + Send + Sync>,
         stop_flag: Arc<AtomicBool>,
-        cached_frame: Arc<Mutex<Option<CachedI420>>>,
-        actual_width: Arc<AtomicU32>,
-        actual_height: Arc<AtomicU32>,
     }
 
     impl GraphicsCaptureApiHandler for WgcHandler {
@@ -156,20 +159,13 @@ mod imp {
 
         fn new(ctx: Context<Self::Flags>) -> Result<Self, Self::Error> {
             let fps = ctx.flags.fps.clamp(5, 60);
-            let nominal_ns = 1_000_000_000u64 / fps as u64;
-            let paced_ns = nominal_ns.saturating_sub(1_500_000);
+            let interval_ns = 1_000_000_000u64 / fps as u64;
             Ok(Self {
-                resolution: ctx.flags.resolution,
-                min_frame_interval: Duration::from_nanos(paced_ns),
-                last_sent_at: None,
-                last_preview_at: None,
-                video_source: ctx.flags.video_source,
-                preview_server: ctx.flags.preview_server,
+                frame_interval: Duration::from_nanos(interval_ns),
+                next_deadline: None,
+                mailbox: ctx.flags.mailbox,
                 on_closed: ctx.flags.on_closed,
                 stop_flag: ctx.flags.stop_flag,
-                cached_frame: ctx.flags.cached_frame,
-                actual_width: ctx.flags.actual_width,
-                actual_height: ctx.flags.actual_height,
             })
         }
 
@@ -183,9 +179,12 @@ mod imp {
                 return Ok(());
             }
 
+            // Drift-tolerant deadline pacer: tolerates ±2.5 ms VSync/scheduler jitter without
+            // dropping 60 fps frames while capping 144/240 Hz monitors cleanly to target fps.
             let now = Instant::now();
-            if let Some(prev) = self.last_sent_at {
-                if now.duration_since(prev) < self.min_frame_interval {
+            const JITTER_TOLERANCE: Duration = Duration::from_micros(2_500);
+            if let Some(deadline) = self.next_deadline {
+                if now + JITTER_TOLERANCE < deadline {
                     return Ok(());
                 }
             }
@@ -203,86 +202,49 @@ mod imp {
             let row_pitch = fb.row_pitch();
             let raw_bgra = fb.as_raw_buffer();
 
-            let mut i420 = I420Buffer::new(src_w, src_h);
-            let (sy, su, sv) = i420.strides();
+            // Reuse a pre-allocated buffer so WGC callback never stalls on heap allocation or CPU YUV work.
+            let (lock, cvar) = &*self.mailbox;
+            let mut buf = {
+                let mut guard = lock.lock();
+                guard
+                    .recycle
+                    .take()
+                    .unwrap_or_else(|| Vec::with_capacity(raw_bgra.len()))
+            };
+            buf.clear();
+            buf.extend_from_slice(raw_bgra);
+
             {
-                let (dst_y, dst_u, dst_v) = i420.data_mut();
-                yuv_helper::argb_to_i420(
-                    raw_bgra,
+                let mut guard = lock.lock();
+                if let Some(old) = guard.pending.replace(RawBgraFrame {
+                    width: src_w,
+                    height: src_h,
                     row_pitch,
-                    dst_y,
-                    sy,
-                    dst_u,
-                    su,
-                    dst_v,
-                    sv,
-                    src_w as i32,
-                    src_h as i32,
-                );
-            }
-
-            let (out_w, out_h) = compute_target_dimensions(src_w, src_h, &self.resolution);
-            let final_buf = if out_w != src_w || out_h != src_h {
-                i420.scale(out_w as i32, out_h as i32)
-            } else {
-                i420
-            };
-
-            let ts = current_timestamp_us();
-            let (fy, fu, fv) = final_buf.strides();
-            {
-                let (py, pu, pv) = final_buf.data();
-                // Push local preview at up to 30 fps when WebView2 preview socket is connected
-                let send_preview = self
-                    .last_preview_at
-                    .map(|p| now.duration_since(p) >= Duration::from_millis(30))
-                    .unwrap_or(true);
-                if send_preview {
-                    self.preview_server.push_i420(
-                        LOCAL_SCREEN_TRACK_KEY,
-                        out_w,
-                        out_h,
-                        ts,
-                        py,
-                        fy,
-                        pu,
-                        fu,
-                        pv,
-                        fv,
-                    );
-                    self.last_preview_at = Some(now);
+                    data: buf,
+                }) {
+                    guard.recycle = Some(old.data);
                 }
-
-                let mut cache = self.cached_frame.lock();
-                *cache = Some(CachedI420 {
-                    width: out_w,
-                    height: out_h,
-                    y: py.to_vec(),
-                    u: pu.to_vec(),
-                    v: pv.to_vec(),
-                    stride_y: fy,
-                    stride_u: fu,
-                    stride_v: fv,
-                    captured_at: now,
-                });
             }
+            cvar.notify_one();
 
-            self.actual_width.store(out_w, Ordering::Relaxed);
-            self.actual_height.store(out_h, Ordering::Relaxed);
-
-            let video_frame = VideoFrame {
-                rotation: VideoRotation::VideoRotation0,
-                timestamp_us: ts,
-                frame_metadata: None,
-                buffer: final_buf,
-            };
-            self.video_source.capture_frame(&video_frame);
-            self.last_sent_at = Some(now);
+            self.next_deadline = Some(match self.next_deadline {
+                Some(prev) => {
+                    let next = prev + self.frame_interval;
+                    if next + self.frame_interval < now {
+                        now + self.frame_interval
+                    } else {
+                        next
+                    }
+                }
+                None => now + self.frame_interval,
+            });
             Ok(())
         }
 
         fn on_closed(&mut self) -> Result<(), Self::Error> {
             if !self.stop_flag.swap(true, Ordering::SeqCst) {
+                let (_, cvar) = &*self.mailbox;
+                cvar.notify_all();
                 (self.on_closed)();
             }
             Ok(())
@@ -357,16 +319,49 @@ mod imp {
         })
     }
 
-    fn open_loopback_backend(mode: LoopbackMode, fmt: &WaveFormat) -> Result<LoopbackBackend, String> {
+    fn open_loopback_backend(
+        mode: LoopbackMode,
+        fmt: &WaveFormat,
+    ) -> Result<(LoopbackBackend, Option<String>), String> {
         let own_pid = std::process::id();
         match mode {
             LoopbackMode::AppOnly(pid) if pid > 0 && pid != own_pid => {
-                open_process_loopback(pid, true, fmt)
-                    .or_else(|_| open_process_loopback(own_pid, false, fmt))
-                    .or_else(|_| open_default_render_loopback(fmt))
+                if let Ok(b) = open_process_loopback(pid, true, fmt) {
+                    return Ok((b, None));
+                }
+                if let Ok(b) = open_process_loopback(own_pid, false, fmt) {
+                    return Ok((
+                        b,
+                        Some(
+                            "App-only audio was unavailable; sharing desktop audio (siqord excluded)."
+                                .to_string(),
+                        ),
+                    ));
+                }
+                open_default_render_loopback(fmt).map(|b| {
+                    (
+                        b,
+                        Some(
+                            "Process audio isolation unavailable; sharing full system output."
+                                .to_string(),
+                        ),
+                    )
+                })
             }
-            _ => open_process_loopback(own_pid, false, fmt)
-                .or_else(|_| open_default_render_loopback(fmt)),
+            _ => {
+                if let Ok(b) = open_process_loopback(own_pid, false, fmt) {
+                    return Ok((b, None));
+                }
+                open_default_render_loopback(fmt).map(|b| {
+                    (
+                        b,
+                        Some(
+                            "Echo-free desktop audio unavailable; sharing full system output."
+                                .to_string(),
+                        ),
+                    )
+                })
+            }
         }
     }
 
@@ -383,10 +378,10 @@ mod imp {
             mode: LoopbackMode,
             audio_source: NativeAudioSource,
             runtime: tokio::runtime::Handle,
-        ) -> Result<Self, String> {
+        ) -> Result<(Self, Option<String>), String> {
             let stop_flag = Arc::new(AtomicBool::new(false));
             let t_stop = stop_flag.clone();
-            let (ready_tx, ready_rx) = mpsc::sync_channel::<Result<(), String>>(1);
+            let (ready_tx, ready_rx) = mpsc::sync_channel::<Result<Option<String>, String>>(1);
 
             let thread = thread::Builder::new()
                 .name("siq-screen-loopback".to_string())
@@ -400,8 +395,8 @@ mod imp {
                         SCREEN_AUDIO_CHANNELS as usize,
                         None,
                     );
-                    let backend = match open_loopback_backend(mode, &fmt) {
-                        Ok(b) => b,
+                    let (backend, notice) = match open_loopback_backend(mode, &fmt) {
+                        Ok(res) => res,
                         Err(err) => {
                             let _ = ready_tx.send(Err(err));
                             return;
@@ -425,7 +420,7 @@ mod imp {
                         let _ = ready_tx.send(Err(format!("Start loopback: {e}")));
                         return;
                     }
-                    let _ = ready_tx.send(Ok(()));
+                    let _ = ready_tx.send(Ok(notice));
 
                     let mut raw_bytes: VecDeque<u8> =
                         VecDeque::with_capacity(FRAME_TOTAL_SAMPLES * 4 * 8);
@@ -458,14 +453,14 @@ mod imp {
                                 break;
                             }
                             while raw_bytes.len() >= bytes_per_10ms {
+                                let slice = raw_bytes.make_contiguous();
                                 pcm_buf.clear();
-                                for _ in 0..FRAME_TOTAL_SAMPLES {
-                                    let b0 = raw_bytes.pop_front().unwrap_or(0);
-                                    let b1 = raw_bytes.pop_front().unwrap_or(0);
-                                    let b2 = raw_bytes.pop_front().unwrap_or(0);
-                                    let b3 = raw_bytes.pop_front().unwrap_or(0);
-                                    pcm_buf.push(f32_to_i16(f32::from_le_bytes([b0, b1, b2, b3])));
+                                for chunk in slice[..bytes_per_10ms].chunks_exact(4) {
+                                    pcm_buf.push(f32_to_i16(f32::from_le_bytes([
+                                        chunk[0], chunk[1], chunk[2], chunk[3],
+                                    ])));
                                 }
+                                raw_bytes.drain(..bytes_per_10ms);
                                 let frame = AudioFrame {
                                     data: Cow::Borrowed(&pcm_buf),
                                     sample_rate: SCREEN_AUDIO_RATE,
@@ -481,14 +476,17 @@ mod imp {
                 })
                 .map_err(|e| format!("Failed to spawn screen audio thread: {e}"))?;
 
-            ready_rx
+            let notice = ready_rx
                 .recv()
                 .map_err(|_| "Screen audio worker exited unexpectedly".to_string())??;
 
-            Ok(Self {
-                stop_flag,
-                thread: Some(thread),
-            })
+            Ok((
+                Self {
+                    stop_flag,
+                    thread: Some(thread),
+                },
+                notice,
+            ))
         }
 
         fn stop(&mut self) {
@@ -513,8 +511,10 @@ mod imp {
         video_pub_sid: TrackSid,
         audio_pub_sid: Option<TrackSid>,
         stop_flag: Arc<AtomicBool>,
+        local_preview_enabled: Arc<AtomicBool>,
+        mailbox: Arc<(Mutex<FrameMailbox>, Condvar)>,
         control: Option<CaptureControl<WgcHandler, String>>,
-        keepalive_thread: Option<JoinHandle<()>>,
+        encoder_thread: Option<JoinHandle<()>>,
         loopback: Option<LoopbackCapture>,
         preview_server: LocalVideoFrameServer,
     }
@@ -524,8 +524,9 @@ mod imp {
             room: &Room,
             req: NativeScreenShareRequest,
             preview_server: LocalVideoFrameServer,
+            local_preview_enabled: Arc<AtomicBool>,
             on_closed: Arc<dyn Fn() + Send + Sync>,
-        ) -> Result<Self, String> {
+        ) -> Result<(Self, Option<String>), String> {
             let raw_handle: usize = req
                 .source_handle
                 .trim()
@@ -537,6 +538,7 @@ mod imp {
 
             let (src_w, src_h) = resolve_source_dimensions(req.source_kind, raw_handle)?;
             let (target_w, target_h) = compute_target_dimensions(src_w, src_h, &req.resolution);
+            let is_screencast = req.mode == "detail";
 
             // IMPORTANT: NativeVideoSource::new MUST be created on a Tokio async task because
             // libwebrtc spawns an internal frame dispatch task on the active Tokio runtime.
@@ -545,7 +547,7 @@ mod imp {
                     width: target_w,
                     height: target_h,
                 },
-                true,
+                is_screencast,
             );
             let video_track = LocalVideoTrack::create_video_track(
                 "siq-screen-video",
@@ -560,14 +562,183 @@ mod imp {
                 .map_err(|e| format!("Failed to publish screen video: {e}"))?;
 
             let stop_flag = Arc::new(AtomicBool::new(false));
-            let cached_frame: Arc<Mutex<Option<CachedI420>>> = Arc::new(Mutex::new(None));
-            let actual_width = Arc::new(AtomicU32::new(target_w));
-            let actual_height = Arc::new(AtomicU32::new(target_h));
+            let mailbox = Arc::new((
+                Mutex::new(FrameMailbox {
+                    pending: None,
+                    recycle: None,
+                    refresh_preview: false,
+                }),
+                Condvar::new(),
+            ));
+
+            // Dedicated conversion/encoding & 1 Hz static-screen keepalive thread (keeps WGC callback
+            // sub-millisecond and reuses the immutable VideoFrame without cloning planes on every frame).
+            let enc_stop = stop_flag.clone();
+            let enc_mailbox = mailbox.clone();
+            let enc_resolution = req.resolution.clone();
+            let enc_source = video_source.clone();
+            let enc_preview = preview_server.clone();
+            let enc_preview_enabled = local_preview_enabled.clone();
+            let encoder_thread = thread::Builder::new()
+                .name("siq-wgc-encoder".to_string())
+                .spawn(move || {
+                    let started_at = Instant::now();
+                    let mut last_ts_us: i64 = 0;
+                    let mut last_preview_at: Option<Instant> = None;
+                    let mut last_sent_at: Option<Instant> = None;
+                    let mut last_frame: Option<VideoFrame<I420Buffer>> = None;
+
+                    let (lock, cvar) = &*enc_mailbox;
+                    while !enc_stop.load(Ordering::Relaxed) {
+                        let (raw_opt, force_preview) = {
+                            let mut guard = lock.lock();
+                            if guard.pending.is_none()
+                                && !guard.refresh_preview
+                                && !enc_stop.load(Ordering::Relaxed)
+                            {
+                                cvar.wait_for(&mut guard, Duration::from_millis(250));
+                            }
+                            if enc_stop.load(Ordering::Relaxed) {
+                                break;
+                            }
+                            let raw = guard.pending.take();
+                            let refresh = std::mem::take(&mut guard.refresh_preview);
+                            (raw, refresh)
+                        };
+
+                        if let Some(raw) = raw_opt {
+                            let mut i420 = I420Buffer::new(raw.width, raw.height);
+                            let (sy, su, sv) = i420.strides();
+                            {
+                                let (dst_y, dst_u, dst_v) = i420.data_mut();
+                                yuv_helper::argb_to_i420(
+                                    &raw.data,
+                                    raw.row_pitch,
+                                    dst_y,
+                                    sy,
+                                    dst_u,
+                                    su,
+                                    dst_v,
+                                    sv,
+                                    raw.width as i32,
+                                    raw.height as i32,
+                                );
+                            }
+                            // Recycle raw BGRA allocation immediately for the next WGC callback
+                            {
+                                let mut guard = lock.lock();
+                                if guard.recycle.is_none() {
+                                    guard.recycle = Some(raw.data);
+                                }
+                            }
+
+                            let (out_w, out_h) =
+                                compute_target_dimensions(raw.width, raw.height, &enc_resolution);
+                            let final_buf = if out_w != raw.width || out_h != raw.height {
+                                i420.scale(out_w as i32, out_h as i32)
+                            } else {
+                                i420
+                            };
+
+                            let now = Instant::now();
+                            let ts = next_monotonic_us(started_at, &mut last_ts_us);
+
+                            if enc_preview_enabled.load(Ordering::Relaxed) {
+                                let send_preview = force_preview
+                                    || last_preview_at
+                                        .map(|p| now.duration_since(p) >= Duration::from_millis(30))
+                                        .unwrap_or(true);
+                                if send_preview {
+                                    let (fy, fu, fv) = final_buf.strides();
+                                    let (py, pu, pv) = final_buf.data();
+                                    enc_preview.push_i420(
+                                        LOCAL_SCREEN_TRACK_KEY,
+                                        out_w,
+                                        out_h,
+                                        ts,
+                                        py,
+                                        fy,
+                                        pu,
+                                        fu,
+                                        pv,
+                                        fv,
+                                    );
+                                    last_preview_at = Some(now);
+                                }
+                            }
+
+                            let video_frame = VideoFrame {
+                                rotation: VideoRotation::VideoRotation0,
+                                timestamp_us: ts,
+                                frame_metadata: None,
+                                buffer: final_buf,
+                            };
+                            enc_source.capture_frame(&video_frame);
+                            last_frame = Some(video_frame);
+                            last_sent_at = Some(now);
+                            continue;
+                        }
+
+                        // No new WGC frame arrived; handle immediate focus-resume preview or 1 Hz static keepalive
+                        let now = Instant::now();
+                        if force_preview && enc_preview_enabled.load(Ordering::Relaxed) {
+                            if let Some(ref frame) = last_frame {
+                                let ts = next_monotonic_us(started_at, &mut last_ts_us);
+                                let w = frame.buffer.width();
+                                let h = frame.buffer.height();
+                                let (fy, fu, fv) = frame.buffer.strides();
+                                let (py, pu, pv) = frame.buffer.data();
+                                enc_preview.push_i420(
+                                    LOCAL_SCREEN_TRACK_KEY,
+                                    w,
+                                    h,
+                                    ts,
+                                    py,
+                                    fy,
+                                    pu,
+                                    fu,
+                                    pv,
+                                    fv,
+                                );
+                                last_preview_at = Some(now);
+                            }
+                        }
+
+                        if last_sent_at
+                            .map(|t| now.duration_since(t) >= Duration::from_millis(900))
+                            .unwrap_or(false)
+                        {
+                            if let Some(ref mut frame) = last_frame {
+                                let ts = next_monotonic_us(started_at, &mut last_ts_us);
+                                frame.timestamp_us = ts;
+                                if enc_preview_enabled.load(Ordering::Relaxed) {
+                                    let w = frame.buffer.width();
+                                    let h = frame.buffer.height();
+                                    let (fy, fu, fv) = frame.buffer.strides();
+                                    let (py, pu, pv) = frame.buffer.data();
+                                    enc_preview.push_i420(
+                                        LOCAL_SCREEN_TRACK_KEY,
+                                        w,
+                                        h,
+                                        ts,
+                                        py,
+                                        fy,
+                                        pu,
+                                        fu,
+                                        pv,
+                                        fv,
+                                    );
+                                    last_preview_at = Some(now);
+                                }
+                                enc_source.capture_frame(frame);
+                                last_sent_at = Some(now);
+                            }
+                        }
+                    }
+                })
+                .map_err(|e| format!("Failed to spawn screen encoder thread: {e}"))?;
 
             let fps = req.fps.clamp(5, 60);
-            let min_interval = MinimumUpdateIntervalSettings::Custom(Duration::from_millis(
-                (1000 / fps as u64).saturating_sub(2).max(1),
-            ));
             let desired_border = if req.hide_border {
                 DrawBorderSettings::WithoutBorder
             } else {
@@ -576,15 +747,10 @@ mod imp {
 
             let start_capture = |draw_border: DrawBorderSettings| -> Result<CaptureControl<WgcHandler, String>, String> {
                 let flags = HandlerFlags {
-                    resolution: req.resolution.clone(),
                     fps,
-                    video_source: video_source.clone(),
-                    preview_server: preview_server.clone(),
+                    mailbox: mailbox.clone(),
                     on_closed: on_closed.clone(),
                     stop_flag: stop_flag.clone(),
-                    cached_frame: cached_frame.clone(),
-                    actual_width: actual_width.clone(),
-                    actual_height: actual_height.clone(),
                 };
                 match req.source_kind {
                     CaptureSourceKind::Monitor => {
@@ -594,7 +760,7 @@ mod imp {
                             CursorCaptureSettings::WithCursor,
                             draw_border,
                             SecondaryWindowSettings::Default,
-                            min_interval,
+                            MinimumUpdateIntervalSettings::Default,
                             DirtyRegionSettings::Default,
                             ColorFormat::Bgra8,
                             flags,
@@ -609,7 +775,7 @@ mod imp {
                             CursorCaptureSettings::WithCursor,
                             draw_border,
                             SecondaryWindowSettings::Default,
-                            min_interval,
+                            MinimumUpdateIntervalSettings::Default,
                             DirtyRegionSettings::Default,
                             ColorFormat::Bgra8,
                             flags,
@@ -625,6 +791,9 @@ mod imp {
                 Err(_) if req.hide_border => match start_capture(DrawBorderSettings::Default) {
                     Ok(ctrl) => ctrl,
                     Err(err) => {
+                        stop_flag.store(true, Ordering::SeqCst);
+                        mailbox.1.notify_all();
+                        let _ = encoder_thread.join();
                         let _ = room
                             .local_participant()
                             .unpublish_track(&video_pub.sid())
@@ -633,6 +802,9 @@ mod imp {
                     }
                 },
                 Err(err) => {
+                    stop_flag.store(true, Ordering::SeqCst);
+                    mailbox.1.notify_all();
+                    let _ = encoder_thread.join();
                     let _ = room
                         .local_participant()
                         .unpublish_track(&video_pub.sid())
@@ -641,87 +813,9 @@ mod imp {
                 }
             };
 
-            // Static-screen 1 Hz keepalive (keeps remote viewers and local preview crisp)
-            let ka_stop = stop_flag.clone();
-            let ka_cache = cached_frame.clone();
-            let ka_source = video_source.clone();
-            let ka_preview = preview_server.clone();
-            let keepalive_thread = thread::Builder::new()
-                .name("siq-wgc-keepalive".to_string())
-                .spawn(move || {
-                    while !ka_stop.load(Ordering::Relaxed) {
-                        thread::sleep(Duration::from_millis(250));
-                        if ka_stop.load(Ordering::Relaxed) {
-                            break;
-                        }
-                        let maybe_buf = {
-                            let guard = ka_cache.lock();
-                            guard.as_ref().and_then(|cached| {
-                                if cached.captured_at.elapsed() < Duration::from_millis(900) {
-                                    return None;
-                                }
-                                let mut buf = I420Buffer::with_strides(
-                                    cached.width,
-                                    cached.height,
-                                    cached.stride_y,
-                                    cached.stride_u,
-                                    cached.stride_v,
-                                );
-                                let (dy, du, dv) = buf.data_mut();
-                                if dy.len() == cached.y.len()
-                                    && du.len() == cached.u.len()
-                                    && dv.len() == cached.v.len()
-                                {
-                                    dy.copy_from_slice(&cached.y);
-                                    du.copy_from_slice(&cached.u);
-                                    dv.copy_from_slice(&cached.v);
-                                    Some((
-                                        buf,
-                                        cached.width,
-                                        cached.height,
-                                        cached.stride_y,
-                                        cached.stride_u,
-                                        cached.stride_v,
-                                    ))
-                                } else {
-                                    None
-                                }
-                            })
-                        };
-                        if let Some((buf, w, h, sy, su, sv)) = maybe_buf {
-                            let ts = current_timestamp_us();
-                            {
-                                let (py, pu, pv) = buf.data();
-                                ka_preview.push_i420(
-                                    LOCAL_SCREEN_TRACK_KEY,
-                                    w,
-                                    h,
-                                    ts,
-                                    py,
-                                    sy,
-                                    pu,
-                                    su,
-                                    pv,
-                                    sv,
-                                );
-                            }
-                            let frame = VideoFrame {
-                                rotation: VideoRotation::VideoRotation0,
-                                timestamp_us: ts,
-                                frame_metadata: None,
-                                buffer: buf,
-                            };
-                            ka_source.capture_frame(&frame);
-                            if let Some(cached) = ka_cache.lock().as_mut() {
-                                cached.captured_at = Instant::now();
-                            }
-                        }
-                    }
-                })
-                .ok();
-
             let mut audio_pub_sid = None;
             let mut loopback = None;
+            let mut audio_notice: Option<String> = None;
             let requested_audio_mode = req.audio_mode.as_deref().unwrap_or("auto");
             if req.share_audio && requested_audio_mode != "none" {
                 let lb_mode = match (req.source_kind, requested_audio_mode, req.source_pid) {
@@ -741,42 +835,74 @@ mod imp {
                         SCREEN_AUDIO_CHANNELS,
                         0,
                     );
-                    if let Ok(cap) = LoopbackCapture::start(lb_mode, audio_source.clone(), rt_handle)
-                    {
-                        let audio_track = LocalAudioTrack::create_audio_track(
-                            "siq-screen-audio",
-                            RtcAudioSource::Native(audio_source),
-                        );
-                        let audio_opts = TrackPublishOptions {
-                            source: TrackSource::ScreenshareAudio,
-                            dtx: false,
-                            red: true,
-                            audio_encoding: Some(AudioEncoding {
-                                max_bitrate: 128_000,
-                            }),
-                            ..Default::default()
-                        };
-                        if let Ok(apub) = room
-                            .local_participant()
-                            .publish_track(LocalTrack::Audio(audio_track), audio_opts)
-                            .await
-                        {
-                            audio_pub_sid = Some(apub.sid());
-                            loopback = Some(cap);
+                    match LoopbackCapture::start(lb_mode, audio_source.clone(), rt_handle) {
+                        Ok((cap, fallback_notice)) => {
+                            let audio_track = LocalAudioTrack::create_audio_track(
+                                "siq-screen-audio",
+                                RtcAudioSource::Native(audio_source),
+                            );
+                            let audio_opts = TrackPublishOptions {
+                                source: TrackSource::ScreenshareAudio,
+                                dtx: false,
+                                red: true,
+                                audio_encoding: Some(AudioEncoding {
+                                    max_bitrate: 128_000,
+                                }),
+                                ..Default::default()
+                            };
+                            match room
+                                .local_participant()
+                                .publish_track(LocalTrack::Audio(audio_track), audio_opts)
+                                .await
+                            {
+                                Ok(apub) => {
+                                    audio_pub_sid = Some(apub.sid());
+                                    loopback = Some(cap);
+                                    audio_notice = fallback_notice;
+                                }
+                                Err(_) => {
+                                    audio_notice = Some(
+                                        "Screen video is live, but stream audio could not be published."
+                                            .to_string(),
+                                    );
+                                }
+                            }
+                        }
+                        Err(_) => {
+                            audio_notice = Some(
+                                "Screen video is live, but Windows audio capture could not start."
+                                    .to_string(),
+                            );
                         }
                     }
                 }
             }
 
-            Ok(Self {
-                video_pub_sid: video_pub.sid(),
-                audio_pub_sid,
-                stop_flag,
-                control: Some(control),
-                keepalive_thread,
-                loopback,
-                preview_server,
-            })
+            Ok((
+                Self {
+                    video_pub_sid: video_pub.sid(),
+                    audio_pub_sid,
+                    stop_flag,
+                    local_preview_enabled,
+                    mailbox,
+                    control: Some(control),
+                    encoder_thread: Some(encoder_thread),
+                    loopback,
+                    preview_server,
+                },
+                audio_notice,
+            ))
+        }
+
+        pub fn set_local_preview_enabled(&self, enabled: bool) {
+            self.local_preview_enabled.store(enabled, Ordering::Relaxed);
+            if enabled {
+                let (lock, cvar) = &*self.mailbox;
+                lock.lock().refresh_preview = true;
+                cvar.notify_one();
+            } else {
+                self.preview_server.remove_track(LOCAL_SCREEN_TRACK_KEY);
+            }
         }
 
         pub async fn stop(mut self, room: &Room) {
@@ -792,13 +918,14 @@ mod imp {
 
         pub fn stop_capture_only(&mut self) {
             self.stop_flag.store(true, Ordering::SeqCst);
+            self.mailbox.1.notify_all();
             if let Some(mut lb) = self.loopback.take() {
                 lb.stop();
             }
             if let Some(ctrl) = self.control.take() {
                 let _ = ctrl.stop();
             }
-            if let Some(h) = self.keepalive_thread.take() {
+            if let Some(h) = self.encoder_thread.take() {
                 let _ = h.join();
             }
             self.preview_server.remove_track(LOCAL_SCREEN_TRACK_KEY);

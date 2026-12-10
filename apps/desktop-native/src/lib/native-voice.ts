@@ -138,6 +138,13 @@ class NativeVideoTrack {
   private fallbackImageData: ImageData | null = null;
   private lastFrame: { bytes: Uint8Array; width: number; height: number; timestampUs: number } | null =
     null;
+  private pendingFrame: { bytes: Uint8Array; width: number; height: number; timestampUs: number } | null =
+    null;
+  // Reusable backing stores so caching / coalescing frames never allocates a full I420 frame
+  // (~3 MB at 1080p, ~12 MB at 4K) on every incoming packet. Safe to overwrite in place because
+  // `new VideoFrame(buffer, ...)` copies the pixels synchronously.
+  private lastBuffer: Uint8Array | null = null;
+  private pendingBuffer: Uint8Array | null = null;
   private busy = false;
   private closed = false;
 
@@ -176,14 +183,24 @@ class NativeVideoTrack {
     // even if the shared screen/window is completely static.
     const slice = bytes.subarray(0, expectedLen);
     if (this.attached.size === 0) {
-      const copy = new Uint8Array(expectedLen);
-      copy.set(slice);
-      this.lastFrame = { bytes: copy, width, height, timestampUs };
+      this.lastBuffer = NativeVideoTrack.copyIntoReusable(this.lastBuffer, slice);
+      this.lastFrame = { bytes: this.lastBuffer, width, height, timestampUs };
       return;
     }
 
-    if (this.busy) return;
+    if (this.busy) {
+      // Coalesce latest frame instead of silently dropping while WebCodecs writer finishes
+      this.pendingBuffer = NativeVideoTrack.copyIntoReusable(this.pendingBuffer, slice);
+      this.pendingFrame = { bytes: this.pendingBuffer, width, height, timestampUs };
+      return;
+    }
     this.writeI420(slice, width, height, timestampUs);
+  }
+
+  private static copyIntoReusable(target: Uint8Array | null, src: Uint8Array): Uint8Array {
+    const out = target && target.byteLength === src.byteLength ? target : new Uint8Array(src.byteLength);
+    out.set(src);
+    return out;
   }
 
   private writeI420(bytes: Uint8Array, width: number, height: number, timestampUs: number): void {
@@ -212,6 +229,11 @@ class NativeVideoTrack {
             // ignore
           }
           this.busy = false;
+          if (!this.closed && this.attached.size > 0 && this.pendingFrame) {
+            const next = this.pendingFrame;
+            this.pendingFrame = null;
+            this.writeI420(next.bytes, next.width, next.height, next.timestampUs);
+          }
         });
       return;
     }
@@ -271,6 +293,10 @@ class NativeVideoTrack {
         element.srcObject = null;
       }
       this.attached.delete(element);
+      if (this.attached.size === 0) {
+        this.pendingFrame = null;
+        this.pendingBuffer = null;
+      }
       return [element];
     }
     const list = Array.from(this.attached);
@@ -280,12 +306,18 @@ class NativeVideoTrack {
       }
     }
     this.attached.clear();
+    this.pendingFrame = null;
+    this.pendingBuffer = null;
     return list;
   }
 
   close(): void {
     if (this.closed) return;
     this.closed = true;
+    this.pendingFrame = null;
+    this.pendingBuffer = null;
+    this.lastFrame = null;
+    this.lastBuffer = null;
     this.detach();
     if (this.writer) {
       void this.writer.close().catch(() => {});

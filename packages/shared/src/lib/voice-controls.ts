@@ -116,7 +116,12 @@ export interface NativeMicTestSample {
   waveform: number[];
 }
 
-export type NativePeerEventKind = "peer-join" | "peer-leave" | "stream-stop" | "disconnected";
+export type NativePeerEventKind =
+  | "peer-join"
+  | "peer-leave"
+  | "stream-start"
+  | "stream-stop"
+  | "disconnected";
 
 export interface NativeVoiceEventHandlers {
   onSnapshot: (snapshot: NativeRoomSnapshot) => void;
@@ -212,6 +217,10 @@ export interface VoiceControls {
   }): Promise<() => void>;
   /** Registers system-wide global hotkeys on the Windows desktop client. */
   syncHotkeys?: (hotkeys: AppHotkeys) => Promise<{ failed: string[] }>;
+  /** Reveals and focuses the main desktop window (e.g. when a global hotkey opens a picker). */
+  revealWindow?: () => Promise<void>;
+  /** Subscribes to native OS window focus changes on desktop. */
+  subscribeWindowFocus?: (handler: (focused: boolean) => void) => Promise<() => void>;
   /** Present on Windows desktop when the native Rust media engine replaces WebView2 WebRTC/WASM. */
   nativeEngine?: NativeVoiceBridge;
 }

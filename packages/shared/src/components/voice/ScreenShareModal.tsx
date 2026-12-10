@@ -218,7 +218,7 @@ export function ScreenShareModal({ open, onClose, onStarted }: ScreenShareModalP
     } finally {
       setLoadingSources(false);
     }
-  }, [hasNativeScreenPicker, listNativeScreenSources]);
+  }, [activeNativeScreenTarget, hasNativeScreenPicker, isScreenSharing, listNativeScreenSources]);
 
   // Reset only when the dialog opens: re-running on config changes would clear "busy" while
   // the source picker is still open and re-enable Go live.
@@ -274,6 +274,15 @@ export function ScreenShareModal({ open, onClose, onStarted }: ScreenShareModalP
     draft.codec !== screenShareConfig.codec ||
     draft.bitrateMbps !== screenShareConfig.bitrateMbps ||
     draft.shareAudio !== screenShareConfig.shareAudio;
+
+  const nativeSourceChanged = Boolean(
+    isScreenSharing &&
+      hasNativeScreenPicker &&
+      selectedNativeSource &&
+      activeNativeScreenTarget &&
+      (selectedNativeSource.kind !== activeNativeScreenTarget.sourceKind ||
+        selectedNativeSource.handle !== activeNativeScreenTarget.sourceHandle)
+  );
 
   const recommended = RECOMMENDED_MBPS[draft.resolution][draft.fps];
   const activePreset = PRESETS.find(
@@ -828,9 +837,13 @@ export function ScreenShareModal({ open, onClose, onStarted }: ScreenShareModalP
                         ? "Switching…"
                         : "Starting…"
                       : isScreenSharing
-                        ? qualityChanged
-                          ? "Apply"
-                          : "Switch source"
+                        ? hasNativeScreenPicker
+                          ? nativeSourceChanged
+                            ? "Switch source"
+                            : "Apply"
+                          : qualityChanged
+                            ? "Apply"
+                            : "Switch source"
                         : "Go live"}
                   </button>
                 </div>

@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::Arc;
 
 use futures_util::{SinkExt, StreamExt};
@@ -11,9 +12,11 @@ use tokio_tungstenite::tungstenite::Message;
 
 use crate::voice::types::VideoStreamInfo;
 
-struct LatestFrames {
+struct ClientSlot {
+    id: u64,
     /// Latest packed binary packet per track key (overwritten on every new frame so lag never accumulates)
-    pending: HashMap<String, Vec<u8>>,
+    pending: Mutex<HashMap<String, Vec<u8>>>,
+    notify: Notify,
 }
 
 /// Loopback-only (`127.0.0.1:0`) binary WebSocket server that streams raw packed I420 frames
@@ -23,9 +26,8 @@ struct LatestFrames {
 pub struct LocalVideoFrameServer {
     port: u16,
     token: String,
-    state: Arc<Mutex<LatestFrames>>,
-    notify: Arc<Notify>,
-    has_clients: Arc<std::sync::atomic::AtomicUsize>,
+    clients: Arc<Mutex<Vec<Arc<ClientSlot>>>>,
+    has_clients: Arc<AtomicUsize>,
 }
 
 impl LocalVideoFrameServer {
@@ -44,17 +46,14 @@ impl LocalVideoFrameServer {
         rand::rng().fill_bytes(&mut raw_token);
         let token = raw_token.iter().map(|b| format!("{b:02x}")).collect::<String>();
 
-        let state = Arc::new(Mutex::new(LatestFrames {
-            pending: HashMap::new(),
-        }));
-        let notify = Arc::new(Notify::new());
-        let has_clients = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let clients: Arc<Mutex<Vec<Arc<ClientSlot>>>> = Arc::new(Mutex::new(Vec::new()));
+        let has_clients = Arc::new(AtomicUsize::new(0));
+        let next_client_id = Arc::new(AtomicU64::new(1));
 
         let server = Self {
             port,
             token: token.clone(),
-            state: state.clone(),
-            notify: notify.clone(),
+            clients: clients.clone(),
             has_clients: has_clients.clone(),
         };
 
@@ -68,9 +67,9 @@ impl LocalVideoFrameServer {
                 };
                 let _ = stream.set_nodelay(true);
                 let expected = token.clone();
-                let st = state.clone();
-                let nt = notify.clone();
-                let clients = has_clients.clone();
+                let clients_arc = clients.clone();
+                let count_arc = has_clients.clone();
+                let client_id = next_client_id.fetch_add(1, Ordering::Relaxed);
                 tokio::spawn(async move {
                     let callback = |req: &Request, resp: Response| -> Result<Response, ErrorResponse> {
                         let query = req.uri().query().unwrap_or("");
@@ -91,7 +90,18 @@ impl LocalVideoFrameServer {
                     let Ok(ws) = tokio_tungstenite::accept_hdr_async(stream, callback).await else {
                         return;
                     };
-                    clients.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+
+                    let slot = Arc::new(ClientSlot {
+                        id: client_id,
+                        pending: Mutex::new(HashMap::new()),
+                        notify: Notify::new(),
+                    });
+                    {
+                        let mut guard = clients_arc.lock();
+                        guard.push(slot.clone());
+                        count_arc.store(guard.len(), Ordering::Relaxed);
+                    }
+
                     let (mut write, mut read) = ws.split();
 
                     // Drain incoming frames / close notifications in background
@@ -104,25 +114,30 @@ impl LocalVideoFrameServer {
                     });
 
                     loop {
-                        nt.notified().await;
+                        slot.notify.notified().await;
                         if read_task.is_finished() {
                             break;
                         }
                         let batch: Vec<Vec<u8>> = {
-                            let mut guard = st.lock();
-                            guard.pending.drain().map(|(_, v)| v).collect()
+                            let mut guard = slot.pending.lock();
+                            guard.drain().map(|(_, v)| v).collect()
                         };
+                        let mut send_failed = false;
                         for packet in batch {
                             if write.send(Message::Binary(packet.into())).await.is_err() {
-                                read_task.abort();
-                                clients.fetch_sub(1, std::sync::atomic::Ordering::Relaxed);
-                                return;
+                                send_failed = true;
+                                break;
                             }
+                        }
+                        if send_failed {
+                            break;
                         }
                     }
 
                     read_task.abort();
-                    clients.fetch_sub(1, std::sync::atomic::Ordering::Relaxed);
+                    let mut guard = clients_arc.lock();
+                    guard.retain(|c| c.id != client_id);
+                    count_arc.store(guard.len(), Ordering::Relaxed);
                 });
             }
         });
@@ -219,18 +234,34 @@ impl LocalVideoFrameServer {
             }
         }
 
-        {
-            let mut guard = self.state.lock();
-            guard.pending.insert(track_key.to_string(), packet);
+        let snapshot: Vec<Arc<ClientSlot>> = self.clients.lock().clone();
+        if snapshot.is_empty() {
+            return;
         }
-        self.notify.notify_one();
+        if snapshot.len() == 1 {
+            snapshot[0].pending.lock().insert(track_key.to_string(), packet);
+            snapshot[0].notify.notify_one();
+        } else {
+            for slot in snapshot {
+                slot.pending
+                    .lock()
+                    .insert(track_key.to_string(), packet.clone());
+                slot.notify.notify_one();
+            }
+        }
     }
 
     pub fn remove_track(&self, track_key: &str) {
-        self.state.lock().pending.remove(track_key);
+        let snapshot: Vec<Arc<ClientSlot>> = self.clients.lock().clone();
+        for slot in snapshot {
+            slot.pending.lock().remove(track_key);
+        }
     }
 
     pub fn clear_all(&self) {
-        self.state.lock().pending.clear();
+        let snapshot: Vec<Arc<ClientSlot>> = self.clients.lock().clone();
+        for slot in snapshot {
+            slot.pending.lock().clear();
+        }
     }
 }
