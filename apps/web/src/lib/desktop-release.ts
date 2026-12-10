@@ -2,12 +2,12 @@ export const GITHUB_REPO = "MiladClark/siq";
 /** asset name used by releases up to v0.7.x */
 export const PORTABLE_FILE_NAME = "SIQ-Windows-Portable.exe";
 
-/** what a downloaded portable build is called on disk: siqord-v0.8.3-windows-portable.exe */
+/** what a downloaded portable build is called on disk: siqord-v0.8.4-windows-portable.exe */
 export function versionedFileName(version: string): string {
   return `siqord-v${normalizeVersion(version)}-windows-portable.exe`;
 }
 
-/** what a downloaded NSIS installer build is called on disk: siqord-v0.8.3-windows-setup.exe */
+/** what a downloaded NSIS installer build is called on disk: siqord-v0.8.4-windows-setup.exe */
 export function versionedInstallerFileName(version: string): string {
   return `siqord-v${normalizeVersion(version)}-windows-setup.exe`;
 }

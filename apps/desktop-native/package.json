@@ -1,6 +1,6 @@
 {
   "name": "@siq/desktop-native",
-  "version": "0.8.3",
+  "version": "0.8.4",
   "private": true,
   "scripts": {
     "ui": "next build && siq-sync-assets out",

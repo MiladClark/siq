@@ -1,6 +1,6 @@
 [package]
 name = "siq-desktop-native"
-version = "0.8.3"
+version = "0.8.4"
 description = "siq — Native Windows Desktop Client (Rust + Tauri v2)"
 authors = ["siq"]
 edition = "2021"
