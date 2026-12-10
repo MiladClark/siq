@@ -92,6 +92,7 @@ import {
   UserProfilePopover,
 } from "@siq/shared/components/ui/UserProfilePopover";
 import { ConnectionStatusButton } from "@siq/shared/components/voice/ConnectionStatusPopover";
+import { FloatingScreenShareMini } from "@siq/shared/components/voice/FloatingScreenShareMini";
 import { ScreenShareModal } from "@siq/shared/components/voice/ScreenShareModal";
 import {
   StreamPreviewPopover,
@@ -368,6 +369,23 @@ function WorkspaceInner({
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsTab, setSettingsTab] = useState<SettingsTab>("account");
   const [screenShareModalOpen, setScreenShareModalOpen] = useState(false);
+  const [miniLocalDismissed, setMiniLocalDismissed] = useState(false);
+  const [draggingVoiceUser, setDraggingVoiceUser] = useState<{
+    identity: string;
+    name: string;
+    avatarColor: string;
+    avatarUrl: string | null;
+    fromChannelId: string;
+    fromChannelSlug: string;
+    x: number;
+    y: number;
+  } | null>(null);
+  const [dropVoiceChannelId, setDropVoiceChannelId] = useState<string | null>(null);
+  const suppressNextVoiceUserClickRef = useRef(false);
+  const voiceDragCleanupRef = useRef<(() => void) | null>(null);
+  useEffect(() => () => {
+    voiceDragCleanupRef.current?.();
+  }, []);
   const [isStageMaximized, setIsStageMaximized] = useState(false);
   const [channelModalOpen, setChannelModalOpen] = useState(false);
   const [channelModalType, setChannelModalType] = useState<"text" | "voice">("text");
@@ -512,6 +530,72 @@ function WorkspaceInner({
   const isVoiceConnected =
     voice.activeChannel !== null &&
     voice.connectionState !== ConnectionState.Disconnected;
+
+  const isViewingActiveVoiceStage = Boolean(
+    isVoiceConnected &&
+      voice.activeChannel &&
+      ((viewMode === "server" &&
+        activeChannel?.type === "voice" &&
+        activeChannel.id === voice.activeChannel.id) ||
+        (viewMode === "home" &&
+          homeView === "dm" &&
+          activeDm &&
+          voice.activeChannel.slug === `dm-${activeDm.id}`))
+  );
+
+  useEffect(() => {
+    if (isViewingActiveVoiceStage || !voice.isScreenSharing) {
+      setMiniLocalDismissed(false);
+    }
+  }, [isViewingActiveVoiceStage, voice.isScreenSharing]);
+
+  useEffect(() => {
+    if (
+      !isVoiceConnected ||
+      isViewingActiveVoiceStage ||
+      !voice.watchTargetIdentity ||
+      voice.isUpdatingScreenShare
+    ) {
+      return;
+    }
+    const stillLive = voice.participants.some(
+      (p) => p.identity === voice.watchTargetIdentity && p.isScreenSharing
+    );
+    if (!stillLive) {
+      voice.setWatchTargetIdentity(null);
+    }
+  }, [
+    isViewingActiveVoiceStage,
+    isVoiceConnected,
+    voice.isUpdatingScreenShare,
+    voice.participants,
+    voice.setWatchTargetIdentity,
+    voice.watchTargetIdentity,
+  ]);
+
+  const floatingMiniSharer = useMemo(() => {
+    if (!isVoiceConnected || isViewingActiveVoiceStage) return null;
+    if (voice.watchTargetIdentity) {
+      const watched = voice.participants.find(
+        (p) => p.identity === voice.watchTargetIdentity && p.isScreenSharing
+      );
+      if (watched) {
+        if (watched.isLocal && miniLocalDismissed) return null;
+        return watched;
+      }
+    }
+    if (voice.isScreenSharing && !miniLocalDismissed) {
+      return voice.participants.find((p) => p.isLocal && p.isScreenSharing) ?? null;
+    }
+    return null;
+  }, [
+    isViewingActiveVoiceStage,
+    isVoiceConnected,
+    miniLocalDismissed,
+    voice.isScreenSharing,
+    voice.participants,
+    voice.watchTargetIdentity,
+  ]);
 
   // Close server dropdown on outside click
   useEffect(() => {
@@ -1084,6 +1168,7 @@ function WorkspaceInner({
   useEffect(() => {
     const onHotkeyScreenShare = () => {
       if (!voice.activeChannel || voice.connectionState === ConnectionState.Disconnected) return;
+      void voiceControls?.revealWindow?.();
       setScreenShareModalOpen(true);
     };
     const onHotkeyDisconnect = () => {
@@ -2684,9 +2769,118 @@ function WorkspaceInner({
     });
 
     const roomStartedAt = voiceRoomCreatedAt[channel.slug] ?? null;
+    const canMoveMembers =
+      myServerPermissions.administrator || myServerPermissions.moveMembers;
+    const isDropTarget = dropVoiceChannelId === channel.id;
+
+    function startVoiceOccupantDrag(
+      e: React.PointerEvent<HTMLButtonElement>,
+      occ: {
+        identity: string;
+        name: string;
+        avatarColor: string;
+        avatarUrl: string | null;
+      }
+    ) {
+      if (e.button !== 0) return;
+      if ((e.target as HTMLElement).closest('[role="button"]')) return;
+      if (!canMoveMembers && occ.identity !== user.id) return;
+
+      voiceDragCleanupRef.current?.();
+
+      const startX = e.clientX;
+      const startY = e.clientY;
+      let active = false;
+      let currentTargetId: string | null = null;
+
+      const cleanup = () => {
+        window.removeEventListener("pointermove", onMove);
+        window.removeEventListener("pointerup", onUp);
+        window.removeEventListener("pointercancel", onCancel);
+        window.removeEventListener("keydown", onKeyDown);
+        document.body.style.userSelect = "";
+        voiceDragCleanupRef.current = null;
+      };
+
+      const onMove = (ev: PointerEvent) => {
+        if (!active) {
+          if (Math.hypot(ev.clientX - startX, ev.clientY - startY) < 5) return;
+          active = true;
+          setStreamPreview(null);
+          voice.setPreviewTargetIdentity(null);
+          document.body.style.userSelect = "none";
+        }
+        setDraggingVoiceUser({
+          identity: occ.identity,
+          name: occ.name,
+          avatarColor: occ.avatarColor,
+          avatarUrl: occ.avatarUrl,
+          fromChannelId: channel.id,
+          fromChannelSlug: channel.slug,
+          x: ev.clientX,
+          y: ev.clientY,
+        });
+        const hit = document.elementFromPoint(ev.clientX, ev.clientY) as HTMLElement | null;
+        const dropHost = hit?.closest<HTMLElement>("[data-voice-drop-channel-id]");
+        const targetId = dropHost?.dataset.voiceDropChannelId ?? null;
+        const validTargetId = targetId && targetId !== channel.id ? targetId : null;
+        currentTargetId = validTargetId;
+        setDropVoiceChannelId(validTargetId);
+      };
+
+      const onUp = () => {
+        cleanup();
+        if (!active) return;
+        suppressNextVoiceUserClickRef.current = true;
+        window.setTimeout(() => {
+          suppressNextVoiceUserClickRef.current = false;
+        }, 0);
+        setDraggingVoiceUser(null);
+        setDropVoiceChannelId(null);
+
+        if (!currentTargetId) return;
+        const targetChannel = accessibleServerChannels.find(
+          (c) => c.id === currentTargetId && c.type === "voice"
+        );
+        if (!targetChannel) return;
+
+        if (occ.identity === user.id) {
+          selectChannel(targetChannel.id);
+          handleJoinVoiceChannel(targetChannel);
+        } else if (canMoveMembers) {
+          void voice.moveParticipant(occ.identity, targetChannel.id, channel.slug);
+        }
+      };
+
+      const onCancel = () => {
+        cleanup();
+        if (active) {
+          setDraggingVoiceUser(null);
+          setDropVoiceChannelId(null);
+        }
+      };
+
+      const onKeyDown = (ev: KeyboardEvent) => {
+        if (ev.key === "Escape") onCancel();
+      };
+
+      voiceDragCleanupRef.current = cleanup;
+      window.addEventListener("pointermove", onMove);
+      window.addEventListener("pointerup", onUp);
+      window.addEventListener("pointercancel", onCancel);
+      window.addEventListener("keydown", onKeyDown);
+    }
 
     return (
-      <li key={channel.id} className="space-y-0.5">
+      <li
+        key={channel.id}
+        data-voice-drop-channel-id={channel.id}
+        className={`space-y-0.5 rounded-[var(--siq-r-md)] transition-colors ${
+          isDropTarget
+            ? "bg-emerald-500/[0.12] ring-1 ring-inset ring-emerald-400/45"
+            : ""
+        }`}
+      >
         <div
           onContextMenu={(e) => handleChannelContextMenu(e, channel)}
           className="flex items-center"
@@ -2737,7 +2931,10 @@ function WorkspaceInner({
 
         {occupants.length > 0 && (
           <ul className="relative ml-[26px] space-y-0.5 pb-1 pr-1 pt-0.5">
-            {occupants.map((occ) => (
+            {occupants.map((occ) => {
+              const canDragOccupant = canMoveMembers || occ.identity === user.id;
+              const isBeingDragged = draggingVoiceUser?.identity === occ.identity;
+              return (
               <motion.li
                 key={occ.identity}
                 initial={{ opacity: 0, x: -6 }}
@@ -2747,7 +2944,14 @@ function WorkspaceInner({
                 <button
                   type="button"
                   data-popover-trigger="user-profile"
-                  onClick={(e) =>
+                  onPointerDown={
+                    canDragOccupant ? (e) => startVoiceOccupantDrag(e, occ) : undefined
+                  }
+                  onClick={(e) => {
+                    if (suppressNextVoiceUserClickRef.current) {
+                      suppressNextVoiceUserClickRef.current = false;
+                      return;
+                    }
                     openUserCard(e, {
                       id: occ.identity,
                       displayName: occ.name,
@@ -2756,8 +2960,8 @@ function WorkspaceInner({
                       avatarUrl: occ.avatarUrl,
                       role: occ.role,
                       online: true,
-                    })
-                  }
+                    });
+                  }}
                   onContextMenu={(e) =>
                     handleUserContextMenu(
                       e,
@@ -2773,7 +2977,7 @@ function WorkspaceInner({
                     )
                   }
                   onMouseEnter={(e) => {
-                    if (!occ.isScreenSharing) return;
+                    if (draggingVoiceUser || !occ.isScreenSharing) return;
                     cancelHideStreamPreview();
                     if (voice.activeChannel?.id === channel.id) {
                       voice.setPreviewTargetIdentity(occ.identity);
@@ -2804,6 +3008,8 @@ function WorkspaceInner({
                   }}
                   className={`flex w-full items-center gap-2 rounded-lg px-1.5 py-1 text-left text-xs transition-colors hover:bg-white/[0.05] ${
                     occ.isSpeaking && !occ.isMuted ? "text-white" : "text-zinc-300"
+                  } ${canDragOccupant ? "cursor-grab active:cursor-grabbing" : ""} ${
+                    isBeingDragged ? "opacity-40" : ""
                   }`}
                 >
                   <Avatar
@@ -2853,7 +3059,8 @@ function WorkspaceInner({
                   ) : null}
                 </button>
               </motion.li>
-            ))}
+              );
+            })}
           </ul>
         )}
       </li>
@@ -4843,6 +5050,57 @@ function WorkspaceInner({
           />
         )}
       </AnimatePresence>
+
+      {floatingMiniSharer && voice.activeChannel && (
+        <FloatingScreenShareMini
+          sharer={floatingMiniSharer}
+          channelName={voice.activeChannel.name}
+          members={members}
+          onDismissLocal={() => setMiniLocalDismissed(true)}
+          onReturnToVoice={() => {
+            const ch = voice.activeChannel;
+            if (!ch) return;
+            if (ch.slug.startsWith("dm-")) {
+              selectDmConversation(ch.id);
+            } else {
+              selectChannel(ch.id, ch.serverId ?? undefined);
+            }
+          }}
+        />
+      )}
+
+      {draggingVoiceUser && (() => {
+        const dropChannel = dropVoiceChannelId
+          ? accessibleServerChannels.find((c) => c.id === dropVoiceChannelId)
+          : null;
+        return (
+          <div
+            style={{
+              left: draggingVoiceUser.x + 12,
+              top: draggingVoiceUser.y - 16,
+            }}
+            className="siq-float pointer-events-none fixed z-[140] inline-flex items-center gap-2 rounded-full border border-white/[0.12] px-2.5 py-1.5 text-xs font-medium text-zinc-100 shadow-[0_14px_34px_-10px_rgba(0,0,0,0.85)]"
+          >
+            <Avatar
+              name={draggingVoiceUser.name}
+              color={draggingVoiceUser.avatarColor}
+              avatarUrl={draggingVoiceUser.avatarUrl}
+              size="xs"
+            />
+            <span dir="auto" className="max-w-36 truncate">
+              {draggingVoiceUser.name}
+            </span>
+            {dropChannel && (
+              <span className="inline-flex items-center gap-1 border-l border-white/15 pl-2 text-[11px] text-emerald-300">
+                <Volume2 className="size-3" />
+                <span dir="auto" className="max-w-28 truncate">
+                  {dropChannel.name}
+                </span>
+              </span>
+            )}
+          </div>
+        );
+      })()}
 
       <AnimatePresence>
         {statusPickerOpen && (

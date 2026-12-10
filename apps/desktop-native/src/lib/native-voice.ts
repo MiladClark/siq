@@ -138,6 +138,8 @@ class NativeVideoTrack {
   private fallbackImageData: ImageData | null = null;
   private lastFrame: { bytes: Uint8Array; width: number; height: number; timestampUs: number } | null =
     null;
+  private pendingFrame: { bytes: Uint8Array; width: number; height: number; timestampUs: number } | null =
+    null;
   private busy = false;
   private closed = false;
 
@@ -182,7 +184,13 @@ class NativeVideoTrack {
       return;
     }
 
-    if (this.busy) return;
+    if (this.busy) {
+      // Coalesce latest frame instead of silently dropping while WebCodecs writer finishes
+      const copy = new Uint8Array(expectedLen);
+      copy.set(slice);
+      this.pendingFrame = { bytes: copy, width, height, timestampUs };
+      return;
+    }
     this.writeI420(slice, width, height, timestampUs);
   }
 
@@ -212,6 +220,11 @@ class NativeVideoTrack {
             // ignore
           }
           this.busy = false;
+          if (!this.closed && this.attached.size > 0 && this.pendingFrame) {
+            const next = this.pendingFrame;
+            this.pendingFrame = null;
+            this.writeI420(next.bytes, next.width, next.height, next.timestampUs);
+          }
         });
       return;
     }
@@ -271,6 +284,9 @@ class NativeVideoTrack {
         element.srcObject = null;
       }
       this.attached.delete(element);
+      if (this.attached.size === 0) {
+        this.pendingFrame = null;
+      }
       return [element];
     }
     const list = Array.from(this.attached);
@@ -280,12 +296,17 @@ class NativeVideoTrack {
       }
     }
     this.attached.clear();
+    if (this.attached.size === 0) {
+      this.pendingFrame = null;
+    }
     return list;
   }
 
   close(): void {
     if (this.closed) return;
     this.closed = true;
+    this.pendingFrame = null;
+    this.lastFrame = null;
     this.detach();
     if (this.writer) {
       void this.writer.close().catch(() => {});

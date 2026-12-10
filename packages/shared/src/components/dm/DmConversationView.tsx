@@ -4,6 +4,8 @@ import { mediaUrl } from "@/lib/client-api";
 import {
   Calendar,
   Expand,
+  Eye,
+  EyeOff,
   Fullscreen,
   Gamepad2,
   Maximize2,
@@ -37,6 +39,7 @@ import {
 } from "@siq/shared/lib/stream-controls";
 import type { ProfilePopoverTarget } from "@siq/shared/components/ui/UserProfilePopover";
 import { useVoice } from "@siq/shared/components/voice/VoiceProvider";
+import { useWindowFocused } from "@siq/shared/lib/use-window-focused";
 import type { MessageDensity, TextScale } from "@siq/shared/lib/preferences";
 import type {
   DmConversationItem,
@@ -140,6 +143,7 @@ export function DmConversationView({
   const [dmStreamFit, setDmStreamFit] = useState<"contain" | "cover">("contain");
   const [isDmFullscreen, setIsDmFullscreen] = useState(false);
   const prevDmStreamVolRef = useRef<number>(1);
+  const isWindowFocused = useWindowFocused();
 
   useEffect(() => {
     const onFs = () => setIsDmFullscreen(Boolean(document.fullscreenElement));
@@ -156,6 +160,28 @@ export function DmConversationView({
   const isInThisDmCall =
     voice.activeChannel?.slug === dmRoomSlug &&
     voice.connectionState !== ConnectionState.Disconnected;
+
+  // Auto-subscribe to the remote peer's screen share during an active 1-on-1 DM call
+  const remoteDmSharerIdentity = isInThisDmCall
+    ? (voice.participants.find((p) => !p.isLocal && p.isScreenSharing)?.identity ?? null)
+    : null;
+
+  useEffect(() => {
+    if (!isInThisDmCall) return;
+    if (remoteDmSharerIdentity) {
+      if (voice.watchTargetIdentity !== remoteDmSharerIdentity) {
+        voice.setWatchTargetIdentity(remoteDmSharerIdentity);
+      }
+    } else if (voice.watchTargetIdentity === livePeer.id) {
+      voice.setWatchTargetIdentity(null);
+    }
+  }, [
+    isInThisDmCall,
+    livePeer.id,
+    remoteDmSharerIdentity,
+    voice.setWatchTargetIdentity,
+    voice.watchTargetIdentity,
+  ]);
   const waitingCallOccupants = voiceOccupancy[dmRoomSlug] ?? [];
   const peerWaitingInCall =
     !isInThisDmCall && waitingCallOccupants.some((o) => o.identity === livePeer.id);
@@ -220,8 +246,8 @@ export function DmConversationView({
         {/* Active 1-on-1 DM Call Stage */}
         {isInThisDmCall && (() => {
           const activeDmScreenSharer =
-            voice.participants.find((p) => !p.isLocal && p.isScreenSharing && p.screenTrack) ??
-            voice.participants.find((p) => p.isScreenSharing && p.screenTrack) ??
+            voice.participants.find((p) => !p.isLocal && p.isScreenSharing) ??
+            voice.participants.find((p) => p.isScreenSharing) ??
             null;
           const dmStreamAudioKey = activeDmScreenSharer
             ? `${activeDmScreenSharer.identity}:screen`
@@ -229,6 +255,14 @@ export function DmConversationView({
           const dmStreamVol = dmStreamAudioKey
             ? (voice.userVolumes[dmStreamAudioKey] ?? 1)
             : 1;
+          const dmStreamViewers = activeDmScreenSharer?.isLocal
+            ? voice.participants.filter(
+                (p) => !p.isLocal && p.watchingStreamIdentity === activeDmScreenSharer.identity
+              )
+            : [];
+          const pauseLocalDmPreview = Boolean(
+            activeDmScreenSharer?.isLocal && !isWindowFocused
+          );
 
           return (
             <div
@@ -242,7 +276,7 @@ export function DmConversationView({
               }`}
             >
               {/* Full DM Screen Share Theater when either participant shares screen */}
-              {activeDmScreenSharer && activeDmScreenSharer.screenTrack && (
+              {activeDmScreenSharer && (
                 <div
                   className={`mb-3 flex flex-col overflow-hidden rounded-xl border border-white/[0.1] bg-black ${
                     isStageMaximized || isDmFullscreen
@@ -262,10 +296,26 @@ export function DmConversationView({
                     }}
                     className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden bg-[#050507]"
                   >
-                    <CallVideoCanvas
-                      track={activeDmScreenSharer.screenTrack}
-                      fit={dmStreamFit}
-                    />
+                    {pauseLocalDmPreview ? (
+                      <div className="flex flex-col items-center justify-center gap-2 px-4 py-6 text-center">
+                        <span className="grid size-10 place-items-center rounded-full bg-white/[0.06] text-zinc-300">
+                          <EyeOff className="size-4" />
+                        </span>
+                        <p className="text-xs font-medium text-zinc-100">Your stream is live</p>
+                        <p className="text-[11px] text-zinc-400">
+                          Preview is paused while the window is unfocused.
+                        </p>
+                      </div>
+                    ) : activeDmScreenSharer.screenTrack ? (
+                      <CallVideoCanvas
+                        track={activeDmScreenSharer.screenTrack}
+                        fit={dmStreamFit}
+                      />
+                    ) : (
+                      <p className="text-xs text-zinc-400">
+                        Connecting to {livePeer.displayName}&apos;s stream…
+                      </p>
+                    )}
                     <div className="pointer-events-none absolute left-3 top-2.5 inline-flex items-center gap-2 rounded-lg border border-white/[0.12] bg-black/75 px-2.5 py-1 text-xs font-medium text-white">
                       <span className="inline-flex items-center gap-1 rounded bg-rose-500/25 px-1.5 py-0.5 text-[10px] font-bold text-rose-300">
                         LIVE
@@ -275,6 +325,12 @@ export function DmConversationView({
                           ? "Your Screen"
                           : `${livePeer.displayName}'s Screen`}
                       </span>
+                      {activeDmScreenSharer.isLocal && dmStreamViewers.length > 0 && (
+                        <span className="inline-flex items-center gap-1 border-l border-white/15 pl-2 text-[11px] text-emerald-300">
+                          <Eye className="h-3 w-3" />
+                          <span>{dmStreamViewers.length}</span>
+                        </span>
+                      )}
                     </div>
                   </div>
 

@@ -1,7 +1,7 @@
 #[cfg(windows)]
 mod imp {
     use std::collections::{HashMap, HashSet};
-    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
     use std::sync::Arc;
     use std::time::{Duration, Instant};
 
@@ -223,6 +223,7 @@ mod imp {
         playback: Arc<SyncMutex<Option<NativeAudioPlayback>>>,
         output_device_id: Arc<SyncMutex<String>>,
         video_server: Arc<SyncMutex<Option<LocalVideoFrameServer>>>,
+        window_focused: Arc<AtomicBool>,
         speaker_notify: Arc<Notify>,
         next_gen: Arc<AtomicU64>,
     }
@@ -235,6 +236,7 @@ mod imp {
                 playback: Arc::new(SyncMutex::new(None)),
                 output_device_id: Arc::new(SyncMutex::new(String::new())),
                 video_server: Arc::new(SyncMutex::new(None)),
+                window_focused: Arc::new(AtomicBool::new(true)),
                 speaker_notify: Arc::new(Notify::new()),
                 next_gen: Arc::new(AtomicU64::new(1)),
             }
@@ -242,6 +244,44 @@ mod imp {
     }
 
     impl NativeVoiceEngine {
+        pub fn set_window_focused(&self, focused: bool) {
+            self.window_focused.store(focused, Ordering::Relaxed);
+            let call_arc = self.call.clone();
+            let vs_arc = self.video_server.clone();
+            tauri::async_runtime::spawn(async move {
+                let guard = call_arc.lock().await;
+                if let Some(ref active) = *guard {
+                    if let Some(ref sc) = active.screen_share {
+                        sc.set_local_preview_enabled(focused);
+                        return;
+                    }
+                }
+                if !focused {
+                    if let Some(ref vs) = *vs_arc.lock() {
+                        vs.remove_track(LOCAL_SCREEN_TRACK_KEY);
+                    }
+                }
+            });
+        }
+
+        async fn sync_local_attributes(
+            room: &Room,
+            deafened: bool,
+            watch_identity: Option<&str>,
+        ) {
+            let local_id = room.local_participant().identity().0;
+            let watching_remote = watch_identity
+                .filter(|id| !id.is_empty() && *id != local_id.as_str())
+                .unwrap_or("");
+            let mut attrs = HashMap::new();
+            attrs.insert(
+                "deafened".to_string(),
+                if deafened { "1" } else { "0" }.to_string(),
+            );
+            attrs.insert("watchingStream".to_string(), watching_remote.to_string());
+            let _ = room.local_participant().set_attributes(attrs).await;
+        }
+
         pub fn ensure_video_server(&self) -> Result<LocalVideoFrameServer, String> {
             let mut guard = self.video_server.lock();
             if let Some(ref srv) = *guard {
@@ -466,12 +506,8 @@ mod imp {
             let connect_ms = started.elapsed().as_millis() as u64;
             let room = Arc::new(room);
 
-            // Sync initial deafened attribute if joining deafened
-            if req.deafened {
-                let mut attrs = HashMap::new();
-                attrs.insert("deafened".to_string(), "1".to_string());
-                let _ = room.local_participant().set_attributes(attrs).await;
-            }
+            // Sync initial deafened & watchingStream attributes
+            Self::sync_local_attributes(&room, req.deafened, None).await;
 
             let audio_config = req.to_audio_config();
 
@@ -586,30 +622,31 @@ mod imp {
                             let snap = Self::build_snapshot(active);
                             let _ = app_ev.emit(EV_STATE, snap);
                         }
-                        RoomEvent::TrackPublished { .. } => {
+                        RoomEvent::TrackPublished { publication, .. } => {
                             Self::apply_subscriptions(
                                 &active.room,
                                 active.watch_identity.as_deref(),
                                 active.preview_identity.as_deref(),
                             );
+                            if publication.source() == TrackSource::Screenshare {
+                                let _ = app_ev.emit(EV_PEER, "stream-start");
+                            }
                             let snap = Self::build_snapshot(active);
                             let _ = app_ev.emit(EV_STATE, snap);
                         }
-                        RoomEvent::TrackUnpublished { .. }
-                        | RoomEvent::TrackMuted { .. }
+                        RoomEvent::TrackUnpublished { publication, .. } => {
+                            if publication.source() == TrackSource::Screenshare {
+                                let _ = app_ev.emit(EV_PEER, "stream-stop");
+                            }
+                            let snap = Self::build_snapshot(active);
+                            let _ = app_ev.emit(EV_STATE, snap);
+                        }
+                        RoomEvent::TrackMuted { .. }
                         | RoomEvent::TrackUnmuted { .. }
                         | RoomEvent::ParticipantAttributesChanged { .. }
                         | RoomEvent::ParticipantMetadataChanged { .. }
-                        | RoomEvent::LocalTrackPublished { .. } => {
-                            let snap = Self::build_snapshot(active);
-                            let _ = app_ev.emit(EV_STATE, snap);
-                        }
-                        RoomEvent::LocalTrackUnpublished { publication, .. } => {
-                            if publication.source() == TrackSource::Screenshare
-                                && !active.screen_share_updating
-                            {
-                                let _ = app_ev.emit(EV_PEER, "stream-stop");
-                            }
+                        | RoomEvent::LocalTrackPublished { .. }
+                        | RoomEvent::LocalTrackUnpublished { .. } => {
                             let snap = Self::build_snapshot(active);
                             let _ = app_ev.emit(EV_STATE, snap);
                         }
@@ -923,15 +960,11 @@ mod imp {
                 pb.set_deafened(deafened);
             }
             let room = active.room.clone();
+            let watch_id = active.watch_identity.clone();
             let snap = Self::build_snapshot(active);
             drop(guard);
 
-            let mut attrs = HashMap::new();
-            attrs.insert(
-                "deafened".to_string(),
-                if deafened { "1" } else { "0" }.to_string(),
-            );
-            let _ = room.local_participant().set_attributes(attrs).await;
+            Self::sync_local_attributes(&room, deafened, watch_id.as_deref()).await;
             let _ = app.emit(EV_STATE, snap);
         }
 
@@ -1020,50 +1053,67 @@ mod imp {
             watch_identity: Option<String>,
             preview_identity: Option<String>,
         ) {
-            let mut guard = self.call.lock().await;
-            let Some(active) = guard.as_mut() else {
-                return;
+            let attr_sync = {
+                let mut guard = self.call.lock().await;
+                let Some(active) = guard.as_mut() else {
+                    return;
+                };
+                let watch_changed = active.watch_identity != watch_identity;
+                active.watch_identity = watch_identity;
+                active.preview_identity = preview_identity;
+                Self::apply_subscriptions(
+                    &active.room,
+                    active.watch_identity.as_deref(),
+                    active.preview_identity.as_deref(),
+                );
+
+                // Immediately stop decoding & free buffers for any remote screen tracks no longer watched
+                let watch_ref = active.watch_identity.as_deref();
+                let preview_ref = active.preview_identity.as_deref();
+                let stale_keys: Vec<String> = active
+                    .remote_tasks
+                    .keys()
+                    .filter(|k| {
+                        if let Some(id) = k.strip_prefix("remote:").and_then(|s| s.strip_suffix(":screen")) {
+                            watch_ref != Some(id) && preview_ref != Some(id)
+                        } else if let Some(id) = k
+                            .strip_prefix("remote:")
+                            .and_then(|s| s.strip_suffix(":screen-audio"))
+                        {
+                            watch_ref != Some(id)
+                        } else {
+                            false
+                        }
+                    })
+                    .cloned()
+                    .collect();
+
+                for key in stale_keys {
+                    if let Some(handle) = active.remote_tasks.remove(&key) {
+                        handle.abort();
+                    }
+                    if key.ends_with(":screen") {
+                        if let Some(ref vs) = *self.video_server.lock() {
+                            vs.remove_track(&key);
+                        }
+                    } else if let Some(ref pb) = *self.playback.lock() {
+                        pb.remove_track(&key);
+                    }
+                }
+
+                if watch_changed {
+                    Some((
+                        active.room.clone(),
+                        active.deafened,
+                        active.watch_identity.clone(),
+                    ))
+                } else {
+                    None
+                }
             };
-            active.watch_identity = watch_identity;
-            active.preview_identity = preview_identity;
-            Self::apply_subscriptions(
-                &active.room,
-                active.watch_identity.as_deref(),
-                active.preview_identity.as_deref(),
-            );
 
-            // Immediately stop decoding & free buffers for any remote screen tracks no longer watched
-            let watch_ref = active.watch_identity.as_deref();
-            let preview_ref = active.preview_identity.as_deref();
-            let stale_keys: Vec<String> = active
-                .remote_tasks
-                .keys()
-                .filter(|k| {
-                    if let Some(id) = k.strip_prefix("remote:").and_then(|s| s.strip_suffix(":screen")) {
-                        watch_ref != Some(id) && preview_ref != Some(id)
-                    } else if let Some(id) = k
-                        .strip_prefix("remote:")
-                        .and_then(|s| s.strip_suffix(":screen-audio"))
-                    {
-                        watch_ref != Some(id)
-                    } else {
-                        false
-                    }
-                })
-                .cloned()
-                .collect();
-
-            for key in stale_keys {
-                if let Some(handle) = active.remote_tasks.remove(&key) {
-                    handle.abort();
-                }
-                if key.ends_with(":screen") {
-                    if let Some(ref vs) = *self.video_server.lock() {
-                        vs.remove_track(&key);
-                    }
-                } else if let Some(ref pb) = *self.playback.lock() {
-                    pb.remove_track(&key);
-                }
+            if let Some((room, deafened, watch_id)) = attr_sync {
+                Self::sync_local_attributes(&room, deafened, watch_id.as_deref()).await;
             }
         }
 
@@ -1102,24 +1152,32 @@ mod imp {
             // Stop any previously active screen share cleanly before publishing the new track
             // while holding `screen_share_updating = true` so the UI never flashes disconnected
             // or exits fullscreen during an in-place quality / source update.
-            let prev_share = {
+            let (prev_share, had_prev) = {
                 let mut guard = self.call.lock().await;
                 if let Some(active) = guard.as_mut().filter(|x| x.gen == gen) {
                     let had_prev = active.screen_share.is_some();
                     if had_prev {
                         active.screen_share_updating = true;
                     }
-                    active.screen_share.take()
+                    (active.screen_share.take(), had_prev)
                 } else {
-                    None
+                    (None, false)
                 }
             };
             if let Some(prev) = prev_share {
                 prev.stop(&room).await;
             }
 
-            let new_share = match ActiveScreenShare::start(&room, req, video_server, on_closed).await {
-                Ok(share) => share,
+            let (new_share, audio_notice) = match ActiveScreenShare::start(
+                &room,
+                req,
+                video_server,
+                self.window_focused.clone(),
+                on_closed,
+            )
+            .await
+            {
+                Ok(res) => res,
                 Err(err) => {
                     let mut guard = self.call.lock().await;
                     if let Some(active) = guard.as_mut().filter(|x| x.gen == gen) {
@@ -1131,6 +1189,10 @@ mod imp {
                 }
             };
 
+            if let Some(notice) = audio_notice {
+                let _ = app.emit(EV_NOTICE, notice);
+            }
+
             let mut guard = self.call.lock().await;
             let Some(active) = guard.as_mut().filter(|x| x.gen == gen) else {
                 new_share.stop(&room).await;
@@ -1141,6 +1203,9 @@ mod imp {
                 prev.stop(&active.room).await;
             }
             active.screen_share_updating = false;
+            if !had_prev {
+                let _ = app.emit(EV_PEER, "stream-start");
+            }
             let snap = Self::build_snapshot(active);
             let _ = app.emit(EV_STATE, snap);
             Ok(true)
@@ -1153,6 +1218,7 @@ mod imp {
             };
             if let Some(sc) = active.screen_share.take() {
                 sc.stop(&active.room).await;
+                let _ = app.emit(EV_PEER, "stream-stop");
                 let snap = Self::build_snapshot(active);
                 let _ = app.emit(EV_STATE, snap);
             }

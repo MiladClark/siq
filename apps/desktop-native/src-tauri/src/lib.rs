@@ -314,6 +314,11 @@ fn desktop_sync_voice_state(
 }
 
 #[tauri::command]
+fn desktop_reveal_window(app: AppHandle) {
+  reveal_main_window(&app);
+}
+
+#[tauri::command]
 async fn desktop_quit(app: AppHandle) {
   #[cfg(windows)]
   if let Some(engine) = app.try_state::<voice::engine::NativeVoiceEngine>() {
@@ -449,9 +454,22 @@ pub fn run() {
     })
     .on_window_event(|window, event| {
       if window.label() == "main" {
-        if let WindowEvent::CloseRequested { api, .. } = event {
-          api.prevent_close();
-          let _ = window.emit("siq://close-requested", ());
+        match event {
+          WindowEvent::CloseRequested { api, .. } => {
+            api.prevent_close();
+            let _ = window.emit("siq://close-requested", ());
+          }
+          WindowEvent::Focused(focused) => {
+            #[cfg(windows)]
+            if let Some(engine) = window
+              .app_handle()
+              .try_state::<voice::engine::NativeVoiceEngine>()
+            {
+              engine.set_window_focused(*focused);
+            }
+            let _ = window.emit("siq://window-focus", *focused);
+          }
+          _ => {}
         }
       }
     })
@@ -511,6 +529,7 @@ pub fn run() {
       voice::native_voice_update_mic_test,
       #[cfg(windows)]
       voice::native_voice_stop_mic_test,
+      desktop_reveal_window,
       desktop_quit
     ])
     .run(tauri::generate_context!())

@@ -102,6 +102,8 @@ export interface VoiceParticipantView {
   isDeafened: boolean;
   isCameraOn: boolean;
   isScreenSharing: boolean;
+  /** Identity of the remote streamer this participant is currently watching, if any */
+  watchingStreamIdentity: string | null;
   cameraTrack: Track | null;
   screenTrack: Track | null;
   screenAudioTrack: RemoteAudioTrack | null;
@@ -266,6 +268,7 @@ function buildNativeParticipantView(
     isDeafened: p.isDeafened,
     isCameraOn: p.isCameraOn,
     isScreenSharing: p.isScreenSharing,
+    watchingStreamIdentity: p.attributes?.watchingStream || null,
     cameraTrack:
       p.isCameraOn && p.cameraTrackKey
         ? (native.getVideoTrack(p.cameraTrackKey) as unknown as Track | null)
@@ -348,6 +351,7 @@ function buildParticipantView(
     isDeafened: isLocal ? localDeafened : p.attributes?.deafened === "1",
     isCameraOn,
     isScreenSharing,
+    watchingStreamIdentity: p.attributes?.watchingStream || null,
     cameraTrack: isCameraOn ? (camPub?.track ?? null) : null,
     screenTrack: isScreenSharing ? (screenPub?.track ?? null) : null,
     micAudioTrack:
@@ -630,6 +634,16 @@ export function VoiceProvider({
         return;
       }
       syncTrackSubscriptions(roomRef.current, watchTargetIdentity, previewTargetIdentity);
+      const room = roomRef.current;
+      if (room) {
+        const watchingRemote =
+          watchTargetIdentity && watchTargetIdentity !== room.localParticipant.identity
+            ? watchTargetIdentity
+            : "";
+        void room.localParticipant
+          .setAttributes({ watchingStream: watchingRemote })
+          .catch(() => {});
+      }
     }
   }, [connectionState, previewTargetIdentity, syncTrackSubscriptions, watchTargetIdentity]);
 
@@ -788,6 +802,7 @@ export function VoiceProvider({
         isDeafenedRef.current = false;
         setIsCameraOn(false);
         setIsScreenSharing(false);
+        setActiveNativeScreenTarget(null);
         return;
       }
       const speakers = activeSpeakerIdsRef.current;
@@ -826,6 +841,9 @@ export function VoiceProvider({
       isDeafenedRef.current = snap.isDeafened;
       setIsCameraOn(snap.isCameraOn);
       setIsScreenSharing(snap.isScreenSharing);
+      if (!snap.isScreenSharing) {
+        setActiveNativeScreenTarget(null);
+      }
     };
 
     void native
@@ -854,6 +872,9 @@ export function VoiceProvider({
             setTimeout(() => {
               onOccupancyChanged?.();
             }, 850);
+          } else if (ev === "stream-start") {
+            playSound("stream-start");
+            onOccupancyChanged?.();
           } else if (ev === "stream-stop") {
             playSound("stream-stop");
             onOccupancyChanged?.();
@@ -1928,6 +1949,7 @@ export function VoiceProvider({
             isDeafened: false,
             isCameraOn: false,
             isScreenSharing: Boolean(occ.isScreenSharing),
+            watchingStreamIdentity: null,
             cameraTrack: null,
             screenTrack: null,
             screenAudioTrack: null,
@@ -1949,6 +1971,7 @@ export function VoiceProvider({
           isDeafened: false,
           isCameraOn: false,
           isScreenSharing: false,
+          watchingStreamIdentity: null,
           cameraTrack: null,
           screenTrack: null,
           screenAudioTrack: null,
@@ -2133,8 +2156,11 @@ export function VoiceProvider({
               onOccupancyChanged?.();
             }, 850);
           })
-          .on(RoomEvent.TrackPublished, () => {
+          .on(RoomEvent.TrackPublished, (pub) => {
             if (roomRef.current !== room) return;
+            if (pub.source === Track.Source.ScreenShare) {
+              playSound("stream-start");
+            }
             syncTrackSubscriptions(
               room,
               watchTargetIdentityRef.current,
@@ -2143,8 +2169,11 @@ export function VoiceProvider({
             syncParticipants();
             onOccupancyChanged?.();
           })
-          .on(RoomEvent.TrackUnpublished, () => {
+          .on(RoomEvent.TrackUnpublished, (pub) => {
             if (roomRef.current !== room) return;
+            if (pub.source === Track.Source.ScreenShare) {
+              playSound("stream-stop");
+            }
             syncParticipants();
             onOccupancyChanged?.();
           })
@@ -2685,7 +2714,6 @@ export function VoiceProvider({
             } else {
               pendingAutoWatchLocalRef.current = true;
             }
-            playSound("stream-start");
           }
           onOccupancyChanged?.();
           return true;
@@ -2866,7 +2894,6 @@ export function VoiceProvider({
     if (native) {
       if (!nativeActiveRef.current) return;
       await native.stopScreenShare().catch(() => {});
-      playSound("stream-stop");
       onOccupancyChanged?.();
       return;
     }
