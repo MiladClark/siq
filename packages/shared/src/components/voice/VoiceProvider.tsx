@@ -33,7 +33,11 @@ import { useSystemNotify } from "@siq/shared/components/ui/NotificationCenter";
 import { RemoteAudioPlayer } from "@siq/shared/components/voice/AudioRenderer";
 import { voiceControls } from "@/lib/voice-controls";
 import { isHotkeyRecordingActive } from "@siq/shared/lib/hotkeys";
-import { pwaVoiceSession, registerPwaServiceWorker } from "@siq/shared/lib/pwa-voice";
+import {
+  pwaVoiceSession,
+  registerPwaServiceWorker,
+  requestPwaNotificationPermission,
+} from "@siq/shared/lib/pwa-voice";
 import type {
   NativeCaptureSourcesSnapshot,
   NativeConnectionState,

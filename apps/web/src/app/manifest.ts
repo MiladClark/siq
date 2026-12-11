@@ -14,7 +14,17 @@ export default function manifest(): MetadataRoute.Manifest {
     background_color: "#09090b",
     theme_color: "#09090b",
     categories: ["social", "communication"],
+    lang: "en",
+    dir: "auto",
+    prefer_related_applications: false,
+    launch_handler: { client_mode: "focus-existing" },
     icons: [
+      {
+        src: "/icons/icon-monochrome-512.png",
+        sizes: "512x512",
+        type: "image/png",
+        purpose: "monochrome",
+      },
       {
         src: "/icons/icon-192.png",
         sizes: "192x192",

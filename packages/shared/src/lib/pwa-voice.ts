@@ -1,6 +1,6 @@
 "use client";
 
-import { ensurePlaybackRunning } from "@siq/shared/lib/audio-playback";
+import { ensurePlaybackRunning, getPlaybackContext } from "@siq/shared/lib/audio-playback";
 
 export interface PwaVoiceCallState {
   inVoice: boolean;
@@ -18,6 +18,20 @@ export interface PwaVoiceActionHandlers {
 function isWebPwaContext(): boolean {
   if (typeof window === "undefined") return false;
   return !("__TAURI_INTERNALS__" in window) && !("__TAURI__" in window);
+}
+
+/**
+ * Ask for notification permission. Call it from the tap that joins a call: Chrome only shows
+ * the prompt (and Android only gets the Mute / Deafen / Disconnect bar) when it follows a gesture.
+ */
+export function requestPwaNotificationPermission(): void {
+  if (!isWebPwaContext() || typeof Notification === "undefined") return;
+  if (Notification.permission !== "default") return;
+  try {
+    void Notification.requestPermission().catch(() => {});
+  } catch {
+    // ignore
+  }
 }
 
 let swRegistrationPromise: Promise<ServiceWorkerRegistration | null> | null = null;
@@ -64,7 +78,13 @@ function getSilentWavUrl(): string {
   view.setUint16(34, 16, true);
   writeStr(36, "data");
   view.setUint32(40, dataSize, true);
-  // Sample bytes stay zeroed (digital silence)
+  // Digital silence is NOT treated as "audible" by Chrome, so Android suspends the page (and the
+  // shared WebAudio context carrying everyone's voice) the moment the user switches apps. A
+  // ~-52 dBFS 25 Hz sine (exactly 25 cycles per loop, so it loops seamlessly) is above Chrome's
+  // audibility threshold but far below what phone speakers can reproduce.
+  for (let i = 0; i < numSamples; i++) {
+    view.setInt16(44 + i * 2, Math.round(Math.sin((2 * Math.PI * 25 * i) / sampleRate) * 80), true);
+  }
   const blob = new Blob([buf], { type: "audio/wav" });
   cachedSilentWavUrl = URL.createObjectURL(blob);
   return cachedSilentWavUrl;
@@ -80,6 +100,8 @@ class PwaVoiceSessionManager {
     muted: false,
     deafened: false,
   };
+  private startedAt = 0;
+  private ctxWatched = false;
   private swMessageBound = false;
   private visibilityBound = false;
 
@@ -115,12 +137,25 @@ class PwaVoiceSessionManager {
     }
   };
 
+  /** Keeps the shared voice AudioContext running when the OS suspends it in the background. */
+  private watchPlaybackContext() {
+    if (this.ctxWatched) return;
+    const ctx = getPlaybackContext();
+    if (!ctx) return;
+    this.ctxWatched = true;
+    ctx.addEventListener("statechange", () => {
+      if (this.state.inVoice && ctx.state !== "running" && ctx.state !== "closed") {
+        void ctx.resume().catch(() => {});
+      }
+    });
+  }
+
   private handleVisibilityChange = () => {
     if (!this.state.inVoice) return;
     ensurePlaybackRunning();
+    this.ensureKeepAlivePlaying();
     if (document.visibilityState === "visible") {
       void this.acquireWakeLock();
-      this.ensureKeepAlivePlaying();
     }
   };
 
@@ -144,7 +179,11 @@ class PwaVoiceSessionManager {
       el.loop = true;
       el.preload = "auto";
       el.setAttribute("playsinline", "true");
-      el.volume = 0.01;
+      el.volume = 1;
+      // If the OS or another app pauses us while a call is live, grab audio focus back.
+      el.addEventListener("pause", () => {
+        if (this.state.inVoice) setTimeout(() => this.ensureKeepAlivePlaying(), 250);
+      });
       this.keepAliveAudio = el;
     }
     if (this.keepAliveAudio.paused) {
@@ -190,7 +229,15 @@ class PwaVoiceSessionManager {
     if (!next.inVoice) {
       ms.playbackState = "none";
       ms.metadata = null;
-      for (const action of ["play", "pause", "stop"] as const) {
+      for (const action of [
+        "play",
+        "pause",
+        "stop",
+        "hangup",
+        "togglemicrophone",
+        "nexttrack",
+        "previoustrack",
+      ] as unknown as MediaSessionAction[]) {
         try {
           ms.setActionHandler(action, null);
         } catch {
@@ -222,6 +269,12 @@ class PwaVoiceSessionManager {
       ms.setActionHandler("pause", () => this.handlers?.onToggleMute());
       ms.setActionHandler("play", () => this.handlers?.onToggleMute());
       ms.setActionHandler("stop", () => this.handlers?.onDisconnect());
+      // Call-style actions (Chrome 93+): hang-up and mic toggle straight from the media controls.
+      ms.setActionHandler("hangup" as MediaSessionAction, () => this.handlers?.onDisconnect());
+      ms.setActionHandler("togglemicrophone" as MediaSessionAction, () =>
+        this.handlers?.onToggleMute(),
+      );
+      ms.setActionHandler("nexttrack", () => this.handlers?.onToggleDeafen());
     } catch {
       // ignore unsupported MediaSession actions
     }
@@ -252,6 +305,7 @@ class PwaVoiceSessionManager {
       channelName: next.channelName,
       muted: next.muted,
       deafened: next.deafened,
+      startedAt: this.startedAt || undefined,
     });
   }
 
@@ -262,7 +316,9 @@ class PwaVoiceSessionManager {
 
     if (next.inVoice) {
       this.ensureKeepAlivePlaying();
+      this.watchPlaybackContext();
       if (!prevInVoice) {
+        this.startedAt = Date.now();
         void this.acquireWakeLock();
       }
     } else if (prevInVoice) {

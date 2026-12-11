@@ -1,6 +1,6 @@
 /* siqord PWA Service Worker — Installability + Persistent Voice Call Notification Controls */
 
-const CACHE_NAME = "siqord-pwa-v1";
+const CACHE_NAME = "siqord-pwa-v2";
 const VOICE_CALL_TAG = "siq-voice-call";
 
 self.addEventListener("install", (event) => {
@@ -73,10 +73,11 @@ async function updateCallNotification(payload) {
       body: statusText,
       tag: VOICE_CALL_TAG,
       icon: "/icons/icon-192.png",
-      badge: "/icons/icon-192.png",
+      badge: "/icons/badge-96.png",
       silent: true,
       renotify: false,
       requireInteraction: true,
+      timestamp: payload.startedAt || Date.now(),
       data: { kind: "voice-call" },
       actions: [
         { action: "toggle-mute", title: muted ? "Unmute" : "Mute" },
@@ -91,6 +92,7 @@ async function updateCallNotification(payload) {
         body: statusText,
         tag: VOICE_CALL_TAG,
         icon: "/icons/icon-192.png",
+        badge: "/icons/badge-96.png",
         silent: true,
         renotify: false,
       });
