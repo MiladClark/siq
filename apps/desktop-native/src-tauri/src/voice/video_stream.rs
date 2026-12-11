@@ -145,6 +145,11 @@ impl LocalVideoFrameServer {
         Ok(server)
     }
 
+    /// True while at least one WebView is attached; lets callers skip all per-frame work otherwise.
+    pub fn has_clients(&self) -> bool {
+        self.has_clients.load(Ordering::Relaxed) > 0
+    }
+
     pub fn info(&self) -> VideoStreamInfo {
         VideoStreamInfo {
             port: self.port,

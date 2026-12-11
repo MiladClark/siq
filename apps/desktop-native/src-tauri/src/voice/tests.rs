@@ -576,4 +576,75 @@ mod windows_integration_tests {
         assert!(!rn_kb_opened, "RNNoise v0.2 + Gate let keyboard clicks open the gate!");
         assert!(rn_ms_per_frame < 3.0, "RNNoise v0.2 AVX2 should be ultra fast!");
     }
+
+    #[test]
+    fn test_09_hardware_h264_encoder_produces_valid_annex_b() {
+        use crate::voice::hw_encoder::HwH264Encoder;
+        let (w, h) = (1920u32, 1080u32);
+        let mut enc = match HwH264Encoder::new(w, h, 60, 8_000_000) {
+            Ok(e) => e,
+            Err(e) => {
+                println!("[hw_encoder] SKIPPED (no hardware H.264 encoder): {e}");
+                return;
+            }
+        };
+        println!("[hw_encoder] using '{}'", enc.name());
+        let ysz = (w * h) as usize;
+        let mut nv12 = vec![0u8; ysz * 3 / 2];
+        let mut units = Vec::new();
+        let t0 = Instant::now();
+        let mut enc_total = Duration::ZERO;
+        for n in 0..120u32 {
+            for (i, px) in nv12[..ysz].iter_mut().enumerate() {
+                *px = (((i as u32 % w) + n * 7) & 0xff) as u8;
+            }
+            for px in nv12[ysz..].iter_mut() {
+                *px = 128;
+            }
+            if n == 60 {
+                enc.force_keyframe();
+            }
+            let te = Instant::now();
+            let out = enc.encode(&nv12, (n as i64) * 16_666).expect("encode failed");
+            enc_total += te.elapsed();
+            units.extend(out);
+        }
+        let elapsed = t0.elapsed();
+        let bytes: usize = units.iter().map(|u| u.data.len()).sum();
+        let keys = units.iter().filter(|u| u.is_key).count();
+        println!(
+            "[hw_encoder] frames_out={} keyframes={} bytes={} elapsed={:?} ({:.1} ms/frame)",
+            units.len(),
+            keys,
+            bytes,
+            elapsed,
+            enc_total.as_secs_f64() * 1000.0 / 120.0
+        );
+        assert!(units.len() >= 100, "Expected nearly one output per input frame");
+        let first = &units[0];
+        assert!(first.is_key, "First access unit must be a keyframe");
+        let has = |d: &[u8], t: u8| d.windows(4).any(|x| x[0] == 0 && x[1] == 0 && x[2] == 1 && (x[3] & 0x1f) == t);
+        assert!(has(&first.data, 7) && has(&first.data, 8), "Keyframe must carry SPS+PPS");
+        assert!(keys >= 2, "force_keyframe should have produced another IDR");
+
+        // The pre-encoded pass-through accepts our access units without crashing.
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let _guard = rt.enter();
+        let source = NativeVideoSource::new(VideoResolution { width: w, height: h }, true);
+        for u in units.iter().take(10) {
+            let _ = source.capture_encoded_frame(&livekit::webrtc::video_frame::EncodedVideoFrame {
+                codec: livekit::webrtc::video_frame::EncodedVideoCodec::H264,
+                payload: &u.data,
+                timestamp_us: u.timestamp_us.max(1),
+                frame_type: if u.is_key {
+                    livekit::webrtc::video_frame::EncodedFrameType::Key
+                } else {
+                    livekit::webrtc::video_frame::EncodedFrameType::Delta
+                },
+                resolution: VideoResolution { width: w, height: h },
+                frame_metadata: None,
+            });
+        }
+        let _ = source.take_keyframe_request();
+    }
 }

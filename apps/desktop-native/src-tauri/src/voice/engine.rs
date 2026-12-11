@@ -698,6 +698,11 @@ mod imp {
                                         let mut stream =
                                             NativeVideoStream::new(video_track.rtc_track());
                                         while let Some(frame) = stream.next().await {
+                                            // Nobody is watching (window hidden / no <video>): skip
+                                            // the YUV conversion and ~3 MB packing entirely.
+                                            if !vs_reader.has_clients() {
+                                                continue;
+                                            }
                                             let i420 = frame.buffer.to_i420();
                                             let w = i420.width();
                                             let h = i420.height();

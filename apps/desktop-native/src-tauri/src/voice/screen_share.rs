@@ -19,7 +19,10 @@ mod imp {
     use livekit::webrtc::audio_source::AudioSourceOptions;
     use livekit::webrtc::native::yuv_helper;
     use livekit::webrtc::prelude::{RtcAudioSource, RtcVideoSource, VideoBuffer, VideoResolution};
-    use livekit::webrtc::video_frame::{I420Buffer, VideoFrame, VideoRotation};
+    use livekit::webrtc::video_frame::{
+        EncodedFrameType, EncodedVideoCodec, EncodedVideoFrame, I420Buffer, VideoFrame,
+        VideoRotation,
+    };
     use livekit::webrtc::video_source::native::NativeVideoSource;
     use parking_lot::{Condvar, Mutex};
     use wasapi::{
@@ -35,6 +38,7 @@ mod imp {
     };
     use windows_capture::window::Window;
 
+    use crate::voice::hw_encoder::{hardware_h264_available, HwH264Encoder};
     use crate::voice::sources::resolve_source_dimensions;
     use crate::voice::types::{CaptureSourceKind, NativeScreenShareRequest};
     use crate::voice::video_stream::LocalVideoFrameServer;
@@ -86,7 +90,11 @@ mod imp {
         }
     }
 
-    fn build_video_publish_options(req: &NativeScreenShareRequest, height: u32) -> TrackPublishOptions {
+    fn build_video_publish_options(
+        req: &NativeScreenShareRequest,
+        height: u32,
+        hardware: bool,
+    ) -> TrackPublishOptions {
         let is_detail = req.mode == "detail";
         let codec = resolve_video_codec(&req.codec, &req.mode);
         let bitrate = (req.bitrate_mbps.clamp(1, 30) as u64) * 1_000_000;
@@ -101,7 +109,7 @@ mod imp {
         // Avoid double-encoding a 360p simulcast stream during high-motion / 60 fps gaming so
         // the encoder keeps full headroom and dynacast never drops viewers to 360p/15fps.
         let enable_simulcast =
-            is_detail && req.fps <= 30 && matches!(codec, VideoCodec::H264 | VideoCodec::VP8) && height > 480;
+            !hardware && is_detail && req.fps <= 30 && matches!(codec, VideoCodec::H264 | VideoCodec::VP8) && height > 480;
         let simulcast_layers = if enable_simulcast {
             Some(vec![VideoPreset::new(640, 360, 450_000, 15.0)])
         } else {
@@ -111,7 +119,12 @@ mod imp {
         TrackPublishOptions {
             source: TrackSource::Screenshare,
             video_codec: codec,
-            video_encoder: VideoEncoderBackend::Auto,
+            // Hardware path: we encode on the GPU ourselves and LiveKit only packetises our H.264.
+            video_encoder: if hardware {
+                VideoEncoderBackend::PreEncoded
+            } else {
+                VideoEncoderBackend::Auto
+            },
             video_encoding: Some(VideoEncoding {
                 max_bitrate: bitrate,
                 max_framerate: fps,
@@ -120,6 +133,122 @@ mod imp {
             simulcast_layers,
             degradation_preference: Some(degradation),
             ..Default::default()
+        }
+    }
+
+    /// Delivers finished I420 frames to LiveKit: through the GPU H.264 encoder when available
+    /// (pre-encoded pass-through), otherwise as raw frames for libwebrtc's software encoder.
+    struct FrameSink {
+        source: NativeVideoSource,
+        hardware: bool,
+        fps: u32,
+        max_bitrate_bps: u32,
+        encoder: Option<HwH264Encoder>,
+        nv12: Vec<u8>,
+        consecutive_failures: u32,
+        last_create_attempt: Option<Instant>,
+    }
+
+    impl FrameSink {
+        fn new(source: NativeVideoSource, hardware: bool, fps: u32, max_bitrate_bps: u32) -> Self {
+            Self {
+                source,
+                hardware,
+                fps,
+                max_bitrate_bps,
+                encoder: None,
+                nv12: Vec::new(),
+                consecutive_failures: 0,
+                last_create_attempt: None,
+            }
+        }
+
+        fn send(&mut self, frame: &VideoFrame<I420Buffer>) {
+            if !self.hardware {
+                self.source.capture_frame(frame);
+                return;
+            }
+            let w = frame.buffer.width();
+            let h = frame.buffer.height();
+
+            let needs_new = match &self.encoder {
+                Some(e) => e.width() != w || e.height() != h || self.consecutive_failures >= 5,
+                None => true,
+            };
+            if needs_new {
+                // Throttle re-creation so a broken driver cannot spin the thread.
+                if self
+                    .last_create_attempt
+                    .map(|t| t.elapsed() < Duration::from_secs(2))
+                    .unwrap_or(false)
+                {
+                    return;
+                }
+                self.last_create_attempt = Some(Instant::now());
+                self.encoder = None;
+                match HwH264Encoder::new(w, h, self.fps, self.max_bitrate_bps) {
+                    Ok(e) => {
+                        eprintln!("[screen-share] hardware encoder '{}' {}x{}", e.name(), e.width(), e.height());
+                        self.encoder = Some(e);
+                        self.consecutive_failures = 0;
+                    }
+                    Err(err) => {
+                        eprintln!("[screen-share] hardware encoder failed: {err}");
+                        return;
+                    }
+                }
+            }
+            let Some(enc) = self.encoder.as_mut() else {
+                return;
+            };
+
+            if self.source.take_keyframe_request() {
+                enc.force_keyframe();
+            }
+            if let Some(rc) = self.source.take_rate_control_request() {
+                enc.set_bitrate((rc.target_bitrate_bps as u32).min(self.max_bitrate_bps));
+            }
+
+            let (ew, eh) = (enc.width() as usize, enc.height() as usize);
+            let need = ew * eh * 3 / 2;
+            if self.nv12.len() != need {
+                self.nv12.resize(need, 0);
+            }
+            {
+                let (sy, su, sv) = frame.buffer.strides();
+                let (py, pu, pv) = frame.buffer.data();
+                let (dst_y, dst_uv) = self.nv12.split_at_mut(ew * eh);
+                yuv_helper::i420_to_nv12(
+                    py, sy, pu, su, pv, sv, dst_y, ew as u32, dst_uv, ew as u32, ew as i32, eh as i32,
+                );
+            }
+
+            match enc.encode(&self.nv12, frame.timestamp_us) {
+                Ok(units) => {
+                    self.consecutive_failures = 0;
+                    for unit in units {
+                        self.source.capture_encoded_frame(&EncodedVideoFrame {
+                            codec: EncodedVideoCodec::H264,
+                            payload: &unit.data,
+                            timestamp_us: unit.timestamp_us.max(1),
+                            frame_type: if unit.is_key {
+                                EncodedFrameType::Key
+                            } else {
+                                EncodedFrameType::Delta
+                            },
+                            resolution: VideoResolution {
+                                width: ew as u32,
+                                height: eh as u32,
+                            },
+                            frame_metadata: None,
+                        });
+                    }
+                }
+                Err(err) => {
+                    self.consecutive_failures += 1;
+                    eprintln!("[screen-share] hardware encode error: {err}");
+                }
+            }
         }
     }
 
@@ -556,7 +685,13 @@ mod imp {
                 RtcVideoSource::Native(video_source.clone()),
             );
 
-            let pub_opts = build_video_publish_options(&req, target_h);
+            let wants_h264 = matches!(resolve_video_codec(&req.codec, &req.mode), VideoCodec::H264);
+            let use_hw = wants_h264 && hardware_h264_available(target_w, target_h, req.fps.clamp(15, 60));
+            eprintln!(
+                "[screen-share] encoder = {}",
+                if use_hw { "GPU hardware H.264" } else { "software (libwebrtc)" }
+            );
+            let pub_opts = build_video_publish_options(&req, target_h, use_hw);
             let video_pub = room
                 .local_participant()
                 .publish_track(LocalTrack::Video(video_track), pub_opts)
@@ -578,18 +713,27 @@ mod imp {
             let enc_stop = stop_flag.clone();
             let enc_mailbox = mailbox.clone();
             let enc_resolution = req.resolution.clone();
-            let enc_source = video_source.clone();
+            let mut sink = FrameSink::new(
+                video_source.clone(),
+                use_hw,
+                req.fps.clamp(15, 60),
+                req.bitrate_mbps.clamp(1, 30) * 1_000_000,
+            );
             let enc_preview = preview_server.clone();
             let enc_preview_enabled = local_preview_enabled.clone();
             let encoder_thread = thread::Builder::new()
                 .name("siq-wgc-encoder".to_string())
                 .spawn(move || {
-                    // Yield CPU to the game being shared: the encoder must never win against it.
-                    unsafe {
-                        use windows::Win32::System::Threading::{
-                            GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_BELOW_NORMAL,
-                        };
-                        let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
+                    // Software encoding must never win CPU against the game being shared. The GPU
+                    // path is light, and under load a starved low-priority thread would deliver
+                    // frames late (viewer judder), so it keeps normal priority.
+                    if !use_hw {
+                        unsafe {
+                            use windows::Win32::System::Threading::{
+                                GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_BELOW_NORMAL,
+                            };
+                            let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
+                        }
                     }
                     let started_at = Instant::now();
                     let mut last_ts_us: i64 = 0;
@@ -682,7 +826,7 @@ mod imp {
                                 frame_metadata: None,
                                 buffer: final_buf,
                             };
-                            enc_source.capture_frame(&video_frame);
+                            sink.send(&video_frame);
                             last_frame = Some(video_frame);
                             last_sent_at = Some(now);
                             continue;
@@ -739,7 +883,7 @@ mod imp {
                                     );
                                     last_preview_at = Some(now);
                                 }
-                                enc_source.capture_frame(frame);
+                                sink.send(frame);
                                 last_sent_at = Some(now);
                             }
                         }
