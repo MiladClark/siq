@@ -12,6 +12,7 @@ import {
   setLaunchOnStartup,
   toggleMaximizeDesktopWindow,
 } from "../lib/desktop";
+import { installWindowDrag } from "../lib/window-drag";
 import { AppUpdatesCard } from "./AppUpdatesCard";
 import { UpdateRoot } from "./UpdateRoot";
 
@@ -129,6 +130,12 @@ export function DesktopWindowChrome({ children }: { children: (chrome?: DesktopC
       void listener.then((unlisten) => unlisten?.());
     };
   }, [requestClose]);
+
+  // Top bar & left rail window dragging (more robust than Tauri's default mousedown helper)
+  useEffect(() => {
+    if (!isTauriDesktop()) return;
+    return installWindowDrag();
+  }, []);
 
   useEffect(() => {
     const root = document.documentElement;

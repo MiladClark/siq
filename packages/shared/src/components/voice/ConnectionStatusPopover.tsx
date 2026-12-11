@@ -20,27 +20,27 @@ interface ConnectionStatusButtonProps {
 function getSignalStyle(pingMs: number | null) {
   if (pingMs === null) {
     return {
-      box: "bg-zinc-500/15 text-zinc-400 border-zinc-500/25",
+      box: "bg-zinc-500/15 text-zinc-400",
       text: "text-zinc-400",
       stroke: "#a1a1aa",
     };
   }
   if (pingMs < 110) {
     return {
-      box: "bg-green-500/15 text-green-400 border-green-500/25",
+      box: "bg-green-500/15 text-green-400",
       text: "text-green-400",
       stroke: "#22c55e",
     };
   }
   if (pingMs < 230) {
     return {
-      box: "bg-amber-500/15 text-amber-400 border-amber-500/25",
+      box: "bg-amber-500/15 text-amber-400",
       text: "text-amber-400",
       stroke: "#fbbf24",
     };
   }
   return {
-    box: "bg-rose-500/15 text-rose-400 border-rose-500/25",
+    box: "bg-rose-500/15 text-rose-400",
     text: "text-rose-400",
     stroke: "#fb7185",
   };
@@ -142,7 +142,7 @@ export function ConnectionStatusButton({ stats, open, onToggle }: ConnectionStat
         aria-controls={open ? "workspace-header-voice" : undefined}
         aria-haspopup="dialog"
         data-header-trigger="voice"
-        className={`siq-voice-trigger flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border transition-colors ${signal.box}`}
+        className={`siq-voice-trigger flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition-colors ${signal.box}`}
       >
         <Wifi className="size-[18px]" />
       </button>
@@ -301,7 +301,7 @@ export function ConnectionStatusButton({ stats, open, onToggle }: ConnectionStat
                   </p>
 
                   {/* Encryption Badge */}
-                  <div className="flex items-center gap-2 rounded-lg border border-green-500/20 bg-green-500/[0.08] px-3 py-2 text-xs font-medium text-green-400">
+                  <div className="flex items-center gap-2 rounded-lg bg-green-500/[0.1] px-3 py-2 text-xs font-medium text-green-400">
                     <Lock className="h-3.5 w-3.5 shrink-0" />
                     <span title="WebRTC DTLS-SRTP">Encrypted in transit</span>
                   </div>

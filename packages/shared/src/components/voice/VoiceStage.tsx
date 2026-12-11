@@ -838,7 +838,7 @@ export function VoiceStage({
             isBeingWatched ? "bg-white/[0.1]" : "bg-white/[0.04] hover:bg-white/[0.08]"
           }`}
         >
-          <span className={`rounded-full ${speaking ? "siq-speaking-ring" : ""}`}>
+          <span className={`inline-flex shrink-0 rounded-full ${speaking ? "siq-speaking-ring" : ""}`}>
             <Avatar name={fresh.name} color={fresh.avatarColor} avatarUrl={fresh.avatarUrl} size="sm" />
           </span>
           <span dir="auto" className="max-w-28 truncate text-[12px] font-medium text-zinc-200">
@@ -1112,7 +1112,7 @@ export function VoiceStage({
                           {focusedStreamViewers.slice(0, 3).map((viewer) => {
                             const vv = resolveMemberVisuals(viewer.identity, viewer);
                             return (
-                              <span key={viewer.identity} className="rounded-full ring-1 ring-black/70">
+                              <span key={viewer.identity} className="inline-flex shrink-0 rounded-full ring-1 ring-black/70">
                                 <Avatar
                                   name={vv.name}
                                   color={vv.avatarColor}
