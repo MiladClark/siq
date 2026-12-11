@@ -77,13 +77,11 @@ mod imp {
     }
 
     fn resolve_video_codec(codec: &str, mode: &str) -> VideoCodec {
-        if mode == "detail" && codec.eq_ignore_ascii_case("vp9") {
-            return VideoCodec::H264;
-        }
+        // The bundled libwebrtc only has CPU encoders on Windows. Software VP9 at 1080p60 eats
+        // several cores and starves the game being shared, so VP9 is always mapped to H.264.
+        let _ = mode;
         match codec.to_ascii_lowercase().as_str() {
-            "h264" => VideoCodec::H264,
             "vp8" => VideoCodec::VP8,
-            "vp9" => VideoCodec::VP9,
             _ => VideoCodec::H264,
         }
     }
@@ -140,12 +138,15 @@ mod imp {
 
     struct HandlerFlags {
         fps: u32,
+        /// WGC itself is limited to the target fps (MinimumUpdateInterval), so no manual skipping.
+        os_paced: bool,
         mailbox: Arc<(Mutex<FrameMailbox>, Condvar)>,
         on_closed: Arc<dyn Fn() + Send + Sync>,
         stop_flag: Arc<AtomicBool>,
     }
 
     struct WgcHandler {
+        os_paced: bool,
         frame_interval: Duration,
         next_deadline: Option<Instant>,
         mailbox: Arc<(Mutex<FrameMailbox>, Condvar)>,
@@ -161,6 +162,7 @@ mod imp {
             let fps = ctx.flags.fps.clamp(5, 60);
             let interval_ns = 1_000_000_000u64 / fps as u64;
             Ok(Self {
+                os_paced: ctx.flags.os_paced,
                 frame_interval: Duration::from_nanos(interval_ns),
                 next_deadline: None,
                 mailbox: ctx.flags.mailbox,
@@ -183,7 +185,7 @@ mod imp {
             // dropping 60 fps frames while capping 144/240 Hz monitors cleanly to target fps.
             let now = Instant::now();
             const JITTER_TOLERANCE: Duration = Duration::from_micros(2_500);
-            if let Some(deadline) = self.next_deadline {
+            if let Some(deadline) = self.next_deadline.filter(|_| !self.os_paced) {
                 if now + JITTER_TOLERANCE < deadline {
                     return Ok(());
                 }
@@ -582,6 +584,13 @@ mod imp {
             let encoder_thread = thread::Builder::new()
                 .name("siq-wgc-encoder".to_string())
                 .spawn(move || {
+                    // Yield CPU to the game being shared: the encoder must never win against it.
+                    unsafe {
+                        use windows::Win32::System::Threading::{
+                            GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_BELOW_NORMAL,
+                        };
+                        let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
+                    }
                     let started_at = Instant::now();
                     let mut last_ts_us: i64 = 0;
                     let mut last_preview_at: Option<Instant> = None;
@@ -745,9 +754,20 @@ mod imp {
                 DrawBorderSettings::Default
             };
 
-            let start_capture = |draw_border: DrawBorderSettings| -> Result<CaptureControl<WgcHandler, String>, String> {
+            let min_interval = MinimumUpdateIntervalSettings::Custom(Duration::from_nanos(
+                1_000_000_000u64 / fps as u64 * 95 / 100,
+            ));
+            let start_capture_with = |draw_border: DrawBorderSettings,
+                                      paced: bool|
+             -> Result<CaptureControl<WgcHandler, String>, String> {
+                let interval = if paced {
+                    min_interval
+                } else {
+                    MinimumUpdateIntervalSettings::Default
+                };
                 let flags = HandlerFlags {
                     fps,
+                    os_paced: paced,
                     mailbox: mailbox.clone(),
                     on_closed: on_closed.clone(),
                     stop_flag: stop_flag.clone(),
@@ -760,7 +780,7 @@ mod imp {
                             CursorCaptureSettings::WithCursor,
                             draw_border,
                             SecondaryWindowSettings::Default,
-                            MinimumUpdateIntervalSettings::Default,
+                            interval,
                             DirtyRegionSettings::Default,
                             ColorFormat::Bgra8,
                             flags,
@@ -775,7 +795,7 @@ mod imp {
                             CursorCaptureSettings::WithCursor,
                             draw_border,
                             SecondaryWindowSettings::Default,
-                            MinimumUpdateIntervalSettings::Default,
+                            interval,
                             DirtyRegionSettings::Default,
                             ColorFormat::Bgra8,
                             flags,
@@ -786,6 +806,10 @@ mod imp {
                 }
             };
 
+            // Prefer OS-level pacing (smooth cadence on 120/144/240 Hz); fall back if unsupported.
+            let start_capture = |b: DrawBorderSettings| {
+                start_capture_with(b, true).or_else(|_| start_capture_with(b, false))
+            };
             let control = match start_capture(desired_border) {
                 Ok(ctrl) => ctrl,
                 Err(_) if req.hide_border => match start_capture(DrawBorderSettings::Default) {

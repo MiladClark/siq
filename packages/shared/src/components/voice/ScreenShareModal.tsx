@@ -75,7 +75,7 @@ const PRESETS: Array<{ id: string; label: string; spec: string; config: Partial<
     id: "standard",
     label: "Standard",
     spec: "1080p · 60",
-    config: { resolution: "1080p", fps: 60, mode: "motion", codec: "vp9", bitrateMbps: 8 },
+    config: { resolution: "1080p", fps: 60, mode: "motion", codec: "h264", bitrateMbps: 8 },
   },
   {
     id: "text",
