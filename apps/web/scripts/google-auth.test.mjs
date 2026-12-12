@@ -22,7 +22,7 @@ function load(file, dependencies, globals = {}) {
   return exports;
 }
 
-function fixture() {
+function fixture(exchange) {
   const env = {
     AUTH_URL: "https://siq.example", AUTH_SECRET: randomBytes(32).toString("hex"),
     AUTH_GOOGLE_ID: "client-id", AUTH_GOOGLE_SECRET: "client-secret", NODE_ENV: "production",
@@ -42,7 +42,8 @@ function fixture() {
     process: { env }, crypto: webcrypto,
     fetch: async (url, options) => {
       requests.push({ url, ...options });
-      return Response.json({ id_token: options.body.get("code") });
+      if (exchange) return exchange();
+      return Response.json({ id_token: new URLSearchParams(options.body).get("code") });
     },
   });
   return { auth, jar, env, requests, config: auth.googleConfig() };
@@ -91,6 +92,20 @@ test("desktop approval returns only to the SIQ request bound to the browser", as
   assert.equal(bad.origin, config.origin);
 });
 
+test("Google errors report only a safe stage and reason", async () => {
+  for (const [exchange, expected] of [
+    [() => Response.json({ error: "invalid_client", error_description: "private" }, { status: 401 }), "HTTP 401 invalid_client"],
+    [() => new Response("private", { status: 403 }), "HTTP 403 rejected"],
+    [() => { throw new TypeError("private", { cause: { code: "ENOTFOUND" } }); }, "ENOTFOUND"],
+    [() => Response.json({ access_token: "private" }), "missing_id_token"],
+  ]) {
+    const { auth, config } = fixture(exchange);
+    await auth.startGoogle(config, new URLSearchParams());
+    await assert.rejects(auth.getGoogleProfile(config, "private", await auth.readGoogleFlow(config)),
+      (error) => error.stage === "exchange" && error.message === expected);
+  }
+});
+
 test("Google ID tokens require a valid nonce, issuer, client, expiry and verified email", async () => {
   const { auth, config, requests } = fixture();
   await auth.startGoogle(config, new URLSearchParams());
@@ -104,7 +119,7 @@ test("Google ID tokens require a valid nonce, issuer, client, expiry and verifie
     return auth.getGoogleProfile(config, token, flow);
   }
   assert.equal((await profile()).email, "person@example.com");
-  assert.equal(requests[0].body.get("code_verifier"), flow.verifier);
+  assert.equal(new URLSearchParams(requests[0].body).get("code_verifier"), flow.verifier);
   for (const invalid of [
     { nonce: "stale" }, { iss: "other" }, { aud: "other" }, { azp: "other" },
     { email_verified: false }, { exp: 1 }, { sub: "" },

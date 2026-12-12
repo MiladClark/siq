@@ -1,11 +1,34 @@
 import { createHash, randomBytes } from "node:crypto";
-import { createRemoteJWKSet, jwtVerify, SignJWT } from "jose";
+import { createRemoteJWKSet, customFetch, jwtVerify, SignJWT } from "jose";
 import { cookies } from "next/headers";
 import { z } from "zod";
 import { emailSchema } from "@/lib/validators";
 
 const callbackPath = "/api/auth/callback/google";
-const keys = createRemoteJWKSet(new URL("https://www.googleapis.com/oauth2/v3/certs"));
+// Never log provider response bodies, callback URLs, tokens, or raw database errors.
+export class GoogleSignInError extends Error {
+  constructor(readonly stage: "exchange" | "keys" | "identity", reason: string) {
+    super(reason);
+  }
+}
+
+export function safeErrorCode(error: unknown) {
+  const e = error as { name?: unknown; code?: unknown; cause?: { code?: unknown } } | null;
+  const code = e?.cause?.code ?? e?.code ?? e?.name;
+  return typeof code === "string" && /^(?:ERR_(?:JWT|JWS|JWK|JOSE)_[A-Z_]+|[0-9A-Z]{5}|ENOTFOUND|EAI_AGAIN|ECONNRESET|ECONNREFUSED|ETIMEDOUT|UND_ERR_CONNECT_TIMEOUT|TimeoutError|AbortError|TypeError|ZodError|SyntaxError)$/.test(code)
+    ? code : "unknown";
+}
+
+const keys = createRemoteJWKSet(new URL("https://www.googleapis.com/oauth2/v3/certs"), {
+  timeoutDuration: 12000,
+  [customFetch]: async (url, init) => {
+    const response = await fetch(url, { ...init, cache: "no-store" }).catch((error) => {
+      throw new GoogleSignInError("keys", safeErrorCode(error));
+    });
+    if (!response.ok) throw new GoogleSignInError("keys", "HTTP " + response.status);
+    return response;
+  },
+});
 const random = () => randomBytes(32).toString("base64url");
 const cookieName = process.env.NODE_ENV === "production" ? "__Host-siq-google" : "siq-google";
 const cookieOptions = {
@@ -99,28 +122,49 @@ export async function startGoogle(config: Config, form: FormData) {
 export async function getGoogleProfile(config: Config, code: string, flow: Extract<Flow, { step: "start" }>) {
   const response = await fetch("https://oauth2.googleapis.com/token", {
     method: "POST", cache: "no-store", redirect: "error", signal: AbortSignal.timeout(12000),
+    headers: { "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" },
     body: new URLSearchParams({
       client_id: config.clientId, client_secret: config.secret, code, code_verifier: flow.verifier,
       redirect_uri: config.redirect, grant_type: "authorization_code",
-    }),
+    }).toString(),
+  }).catch((error) => {
+    throw new GoogleSignInError("exchange", safeErrorCode(error));
   });
-  if (!response.ok) throw new Error("OAuth exchange failed");
-  const { id_token } = z.object({ id_token: z.string() }).parse(await response.json());
+  const body: unknown = await response.json().catch(() => null);
+  if (!response.ok) {
+    const known = z.object({ error: z.enum([
+      "invalid_client", "invalid_grant", "invalid_request", "unauthorized_client", "redirect_uri_mismatch",
+    ]) }).safeParse(body);
+    throw new GoogleSignInError("exchange", "HTTP " + response.status + " " + (known.success ? known.data.error : "rejected"));
+  }
+  const token = z.object({ id_token: z.string().min(1) }).safeParse(body);
+  if (!token.success) throw new GoogleSignInError("exchange", "missing_id_token");
+  const { id_token } = token.data;
   const { payload } = await jwtVerify(id_token, keys, {
     algorithms: ["RS256"], audience: config.clientId,
     issuer: ["https://accounts.google.com", "accounts.google.com"],
     requiredClaims: ["exp", "iat", "sub", "nonce"],
+    clockTolerance: 10,
+  }).catch((error) => {
+    if (error instanceof GoogleSignInError) throw error;
+    throw new GoogleSignInError("identity", safeErrorCode(error));
   });
   if (payload.nonce !== flow.nonce || (payload.azp !== undefined && payload.azp !== config.clientId)) {
-    throw new Error("Unexpected Google identity");
+    throw new GoogleSignInError("identity", "unexpected_claim");
   }
-  return z.object({
+  const profile = z.object({
     sub: z.string().min(1).max(255), email: emailSchema, email_verified: z.literal(true),
     name: z.string().optional(),
-  }).parse(payload);
+  }).safeParse(payload);
+  if (!profile.success) throw new GoogleSignInError("identity", "invalid_profile");
+  return profile.data;
 }
 
 const messages = {
+  exchange: "Could not exchange the Google sign-in code. Try again or use your password.",
+  keys: "Could not load Google's verification keys. Please try again later.",
+  identity: "Could not verify your Google identity. Use an account with a verified email.",
+  account: "Could not finish signing in to siqord. Please try again.",
   failed: "Google sign-in failed. Try again or use your password.",
   expired: "Google sign-in expired. Please start again.",
   conflict: "This email is linked to a different Google account. Sign in with your password.",
