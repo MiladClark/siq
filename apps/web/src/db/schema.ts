@@ -36,6 +36,7 @@ export const users = pgTable("users", {
   id: uuid("id").defaultRandom().primaryKey(),
   username: varchar("username", { length: 32 }).notNull().unique(),
   email: varchar("email", { length: 255 }).unique(),
+  googleSub: varchar("google_sub", { length: 255 }).unique(),
   displayName: varchar("display_name", { length: 64 }).notNull(),
   passwordHash: text("password_hash").notNull(),
   avatarColor: varchar("avatar_color", { length: 16 }).notNull().default("#10B981"),
@@ -51,6 +52,15 @@ export const users = pgTable("users", {
   lastSeenAt: timestamp("last_seen_at", { withTimezone: true }).defaultNow().notNull(),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
 });
+
+export const desktopSignIns = pgTable("desktop_sign_ins", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  verifierHash: text("verifier_hash").notNull(),
+  codeHash: text("code_hash").notNull(),
+  remember: boolean("remember").notNull(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  userId: uuid("user_id").references(() => users.id, { onDelete: "cascade" }),
+}, (table) => [index("desktop_sign_ins_expiry").on(table.expiresAt)]);
 
 export const servers = pgTable("servers", {
   id: uuid("id").defaultRandom().primaryKey(),

@@ -1657,6 +1657,37 @@ body {
 }
 
 /* Mobile sign-in shares the desktop form and the user's accent theme. */
+.siq-google {
+  display: flex;
+  width: 100%;
+  min-height: 48px;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  border: 1px solid #8e918f;
+  border-radius: 12px;
+  background: #131314;
+  color: #e3e3e3;
+  font-size: 15px;
+  font-weight: 500;
+}
+.siq-google:enabled:hover { background: #222326; }
+.siq-google:focus-visible { outline: 2px solid var(--color-emerald-400); outline-offset: 3px; }
+.siq-google:disabled { opacity: .65; }
+.siq-auth-or {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-block: 14px;
+  font-size: 13px;
+  color: var(--siq-text-2);
+}
+.siq-auth-or::before, .siq-auth-or::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--siq-fill-4);
+}
 .siq-auth-waves, .siq-auth-greeting, .siq-auth-symbol { display: none; }
 html[data-theme="cobalt"] .siq-auth-panel .siq-cta { background: #3169d9; }
 @media (hover: hover) {
@@ -1785,11 +1816,17 @@ html[data-theme="cobalt"] .siq-auth-panel .siq-cta { background: #3169d9; }
   }
   .siq-auth-form .siq-install button { color: #b7bcc7; }
   .siq-auth[data-mode="register"] .siq-auth-brand { min-height: 112px; }
+  .siq-auth[data-google] .siq-auth-brand { min-height: clamp(94px, 15vh, 152px); }
+  .siq-auth[data-google] .siq-auth-panel h1 { margin-bottom: 20px; }
+  .siq-auth[data-google] .siq-auth-form .siq-install { margin-top: 10px; }
   .siq-auth[data-mode="register"] .siq-auth-panel h1 { margin-bottom: 20px; }
   .siq-auth-form [role="alert"] { overflow-wrap: anywhere; }
 }
 @media (max-width: 51.999rem) and (max-height: 43rem), (pointer: coarse) and (max-width: 60rem) and (orientation: landscape) {
   .siq-auth .siq-auth-brand { min-height: 94px; }
+  .siq-auth[data-google] .siq-auth-brand { min-height: 72px; }
+  .siq-auth[data-google] .siq-auth-panel h1 { margin-bottom: 12px; }
+  .siq-auth-or { margin-block: 8px; }
   .siq-auth-wordmark { font-size: 40px; }
   .siq-auth-panel h1 { margin-bottom: 18px; }
   .siq-auth-panel input, .siq-auth-panel .siq-cta { min-height: 48px; }
@@ -1808,6 +1845,14 @@ html[data-theme="cobalt"] .siq-auth-panel .siq-cta { background: #3169d9; }
   .siq-auth-panel h1 { font-size: 24px; margin-bottom: 14px; }
   .siq-auth-panel form > :not(:first-child) { margin-top: 8px; }
   .siq-auth-panel form > :not(:last-child) { margin-bottom: 0; }
+  .siq-auth[data-mode="login"][data-google] form[aria-busy] {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    column-gap: 16px;
+  }
+  .siq-auth[data-mode="login"][data-google] form[aria-busy] > :not(button) { grid-column: 1 / -1; }
+  .siq-auth[data-mode="login"][data-google] .siq-cta { padding-inline: 10px; }
+  .siq-auth[data-google] .siq-switch { gap: 6px; }
   .siq-auth-form .siq-install { border: 0; margin-top: 0; padding: 0; }
 }
 .siq-call-bar {

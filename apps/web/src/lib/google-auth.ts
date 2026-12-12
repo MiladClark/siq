@@ -1,0 +1,142 @@
+import { createHash, randomBytes } from "node:crypto";
+import { createRemoteJWKSet, jwtVerify, SignJWT } from "jose";
+import { cookies } from "next/headers";
+import { z } from "zod";
+import { emailSchema } from "@/lib/validators";
+
+const callbackPath = "/api/auth/callback/google";
+const keys = createRemoteJWKSet(new URL("https://www.googleapis.com/oauth2/v3/certs"));
+const random = () => randomBytes(32).toString("base64url");
+const cookieName = process.env.NODE_ENV === "production" ? "__Host-siq-google" : "siq-google";
+const cookieOptions = {
+  path: "/", secure: process.env.NODE_ENV === "production", httpOnly: true, sameSite: "lax",
+} as const;
+
+export function googleConfig() {
+  const clientId = process.env.AUTH_GOOGLE_ID?.trim();
+  const secret = process.env.AUTH_GOOGLE_SECRET?.trim();
+  const base = process.env.AUTH_URL?.trim();
+  const signingKey = process.env.AUTH_SECRET?.trim();
+  if (!clientId || !secret || !base || !signingKey || signingKey.length < 16) return null;
+  try {
+    const url = new URL(base);
+    const local = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
+    if (url.protocol !== "https:" && !(url.protocol === "http:" && local)) return null;
+    return {
+      origin: url.origin, redirect: url.origin + callbackPath, clientId, secret,
+      key: new TextEncoder().encode(signingKey),
+    };
+  } catch {
+    return null;
+  }
+}
+
+type Config = NonNullable<ReturnType<typeof googleConfig>>;
+const common = z.object({
+  desktopRequest: z.string().uuid().optional(),
+  invite: z.string().regex(/^[A-Z0-9_-]{0,32}$/),
+  remember: z.boolean(),
+  register: z.boolean(),
+});
+const flowSchema = z.discriminatedUnion("step", [
+  common.extend({ step: z.literal("start"), state: z.string(), verifier: z.string(), nonce: z.string() }),
+  common.extend({ step: z.literal("link"), userId: z.string().uuid(), email: emailSchema, googleSub: z.string() }),
+]);
+type Flow = z.infer<typeof flowSchema>;
+type Options = z.infer<typeof common>;
+
+export async function saveGoogleFlow(config: Config, flow: Flow) {
+  const token = await new SignJWT(flow)
+    .setProtectedHeader({ alg: "HS256" })
+    .setIssuer(config.origin).setAudience("siq-google:" + config.clientId)
+    .setIssuedAt().setExpirationTime("10m").sign(config.key);
+  (await cookies()).set(cookieName, token, { ...cookieOptions, maxAge: 600 });
+}
+
+export async function readGoogleFlow(config: Config) {
+  const token = (await cookies()).get(cookieName)?.value;
+  if (!token) return null;
+  try {
+    const { payload } = await jwtVerify(token, config.key, {
+      algorithms: ["HS256"], issuer: config.origin, audience: "siq-google:" + config.clientId,
+    });
+    return flowSchema.parse(payload);
+  } catch {
+    return null;
+  }
+}
+
+export async function clearGoogleFlow() {
+  (await cookies()).set(cookieName, "", { ...cookieOptions, maxAge: 0 });
+}
+
+export function returnPath(flow: Options, signedIn = false) {
+  if (flow.desktopRequest) return "/desktop/sign-in/" + flow.desktopRequest;
+  if (flow.invite) return "/join/" + flow.invite;
+  return signedIn ? "/" : flow.register ? "/join" : "/login";
+}
+
+export async function startGoogle(config: Config, form: FormData) {
+  const options = common.safeParse({
+    desktopRequest: form.get("desktopRequest") ?? undefined,
+    invite: String(form.get("invite") ?? "").trim().toUpperCase(),
+    remember: form.get("remember") === "true",
+    register: form.get("mode") === "register",
+  });
+  if (!options.success) return new URL("/login?google=invite", config.origin);
+  const state = random(), nonce = random(), verifier = random();
+  await saveGoogleFlow(config, { ...options.data, step: "start", state, nonce, verifier });
+  const url = new URL("https://accounts.google.com/o/oauth2/v2/auth");
+  url.search = new URLSearchParams({
+    client_id: config.clientId, redirect_uri: config.redirect,
+    response_type: "code", scope: "openid email profile", prompt: "select_account",
+    state, nonce, code_challenge_method: "S256",
+    code_challenge: createHash("sha256").update(verifier).digest("base64url"),
+  }).toString();
+  return url;
+}
+
+export async function getGoogleProfile(config: Config, code: string, flow: Extract<Flow, { step: "start" }>) {
+  const response = await fetch("https://oauth2.googleapis.com/token", {
+    method: "POST", cache: "no-store", redirect: "error", signal: AbortSignal.timeout(12000),
+    body: new URLSearchParams({
+      client_id: config.clientId, client_secret: config.secret, code, code_verifier: flow.verifier,
+      redirect_uri: config.redirect, grant_type: "authorization_code",
+    }),
+  });
+  if (!response.ok) throw new Error("OAuth exchange failed");
+  const { id_token } = z.object({ id_token: z.string() }).parse(await response.json());
+  const { payload } = await jwtVerify(id_token, keys, {
+    algorithms: ["RS256"], audience: config.clientId,
+    issuer: ["https://accounts.google.com", "accounts.google.com"],
+    requiredClaims: ["exp", "iat", "sub", "nonce"],
+  });
+  if (payload.nonce !== flow.nonce || (payload.azp !== undefined && payload.azp !== config.clientId)) {
+    throw new Error("Unexpected Google identity");
+  }
+  return z.object({
+    sub: z.string().min(1).max(255), email: emailSchema, email_verified: z.literal(true),
+    name: z.string().optional(),
+  }).parse(payload);
+}
+
+const messages = {
+  failed: "Google sign-in failed. Try again or use your password.",
+  expired: "Google sign-in expired. Please start again.",
+  conflict: "This email is linked to a different Google account. Sign in with your password.",
+  invite: "Check your invite code and try again.",
+  setup: "Create the first admin account with a password before using Google.",
+};
+
+export async function googlePageProps(status: string | string[] | undefined) {
+  const config = googleConfig();
+  if (!config) return { googleEnabled: false };
+  if (status === "link") {
+    const flow = await readGoogleFlow(config);
+    if (flow?.step === "link") return { googleEnabled: true, linkEmail: flow.email, linkRemember: flow.remember };
+    return { googleEnabled: true, googleError: messages.expired };
+  }
+  const googleError = typeof status === "string" && Object.hasOwn(messages, status)
+    ? messages[status as keyof typeof messages] : undefined;
+  return { googleEnabled: true, googleError };
+}

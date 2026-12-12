@@ -11,6 +11,13 @@ const nextConfig: NextConfig = {
   async headers() {
     return [
       {
+        source: "/desktop/sign-in/:path*",
+        headers: [
+          { key: "Content-Security-Policy", value: "frame-ancestors 'none'" },
+          { key: "Referrer-Policy", value: "same-origin" },
+        ],
+      },
+      {
         // mirrored builds keep their versioned file name (siqord-v<version>-windows-portable.exe)
         source: "/downloads/:file(.*\\.exe)",
         headers: [

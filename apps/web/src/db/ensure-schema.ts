@@ -51,6 +51,14 @@ export async function ensureAppSchema(): Promise<void> {
     const db = getDb();
 
     // 1. User profile & status columns
+    await db.execute(sql`ALTER TABLE users ADD COLUMN IF NOT EXISTS google_sub VARCHAR(255)`);
+    await db.execute(sql`CREATE UNIQUE INDEX IF NOT EXISTS users_google_sub_unique ON users (google_sub)`);
+    await db.execute(sql`CREATE TABLE IF NOT EXISTS desktop_sign_ins (
+      id UUID PRIMARY KEY DEFAULT gen_random_uuid(), verifier_hash TEXT NOT NULL,
+      code_hash TEXT NOT NULL, remember BOOLEAN NOT NULL, expires_at TIMESTAMPTZ NOT NULL,
+      user_id UUID REFERENCES users(id) ON DELETE CASCADE
+    )`);
+    await db.execute(sql`CREATE INDEX IF NOT EXISTS desktop_sign_ins_expiry ON desktop_sign_ins (expires_at)`);
     await db.execute(sql`ALTER TABLE users ADD COLUMN IF NOT EXISTS bio TEXT`);
     await db.execute(
       sql`ALTER TABLE users ADD COLUMN IF NOT EXISTS presence_status VARCHAR(16) NOT NULL DEFAULT 'online'`

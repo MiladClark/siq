@@ -646,6 +646,7 @@ export function SettingsModal({
       if (!res.ok) {
         setPasswordMsg({ type: "err", text: data.error ?? "Could not change password." });
       } else {
+        if (user.hasPassword === false) onUserUpdated({ ...user, hasPassword: true });
         setCurrentPassword("");
         setNewPassword("");
         setPasswordMsg({ type: "ok", text: "Password updated successfully." });
@@ -1153,8 +1154,16 @@ export function SettingsModal({
                             </h3>
                           </div>
 
+                          {user.googleLinked && (
+                            <p className="text-sm text-zinc-300">
+                              Google is connected.{user.hasPassword === false && (desktopSettings
+                                ? " To add a password, sign in with Google on the siqord website and open Password & Security."
+                                : " You can set a password within 10 minutes of signing in with Google.")}
+                            </p>
+                          )}
+                          {!(desktopSettings && user.hasPassword === false) && <>
                           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                            <div className="space-y-1.5">
+                            {user.hasPassword !== false && <div className="space-y-1.5">
                               <label
                                 htmlFor="curr-pass"
                                 className="block text-xs font-semibold text-zinc-400"
@@ -1170,7 +1179,7 @@ export function SettingsModal({
                                 placeholder="••••••••"
                                 className={FIELD}
                               />
-                            </div>
+                            </div>}
                             <div className="space-y-1.5">
                               <label
                                 htmlFor="new-pass"
@@ -1197,9 +1206,10 @@ export function SettingsModal({
                               disabled={changingPassword}
                               className={`${GHOST_BUTTON} px-4 py-2 text-xs hover:!border-emerald-500/40 hover:!text-emerald-300`}
                             >
-                              {changingPassword ? "Updating..." : "Update Password"}
+                              {changingPassword ? "Updating..." : user.hasPassword === false ? "Set Password" : "Update Password"}
                             </button>
                           </div>
+                          </>}
                         </form>
                       </>
                     )}

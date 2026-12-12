@@ -19,6 +19,8 @@ export interface PublicUser {
 /** Private profile visible ONLY to the authenticated user themselves. */
 export interface PrivateUser extends PublicUser {
   email: string | null;
+  hasPassword?: boolean;
+  googleLinked?: boolean;
 }
 
 export interface RolePermissions {

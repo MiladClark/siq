@@ -37,21 +37,45 @@ export async function hashPassword(password: string): Promise<string> {
 }
 
 export async function verifyPassword(password: string, hash: string): Promise<boolean> {
-  return bcrypt.compare(password, hash);
+  return hash !== NO_PASSWORD && bcrypt.compare(password, hash);
 }
+
+// Existing databases require a non-null hash. This is not a valid bcrypt hash.
+export const NO_PASSWORD = "!";
 
 async function createSessionToken(
   payload: SessionPayload,
   desktop: boolean,
   rememberMe: boolean,
+  google = false,
 ): Promise<string> {
-  const token = new SignJWT({ username: payload.username, role: payload.role })
+  const token = new SignJWT({ username: payload.username, role: payload.role, google })
     .setProtectedHeader({ alg: "HS256" })
     .setSubject(payload.sub)
     .setIssuedAt()
     .setExpirationTime(desktop && !rememberMe ? "1d" : `${SESSION_MAX_AGE_SECONDS}s`);
   if (desktop) token.setAudience(DESKTOP_SESSION_AUDIENCE);
   return token.sign(getSecretKey());
+}
+
+export async function signInWithGoogle(user: typeof users.$inferSelect, rememberMe: boolean) {
+  const token = await createSessionToken(
+    { sub: user.id, username: user.username, role: user.role }, false, rememberMe, true
+  );
+  await setSessionCookie(token, rememberMe);
+}
+
+export async function hasRecentGoogleSession(userId: string) {
+  const token = (await cookies()).get(SESSION_COOKIE_NAME)?.value;
+  if (!token) return false;
+  try {
+    const { payload } = await jwtVerify(token, getSecretKey(), {
+      algorithms: ["HS256"], subject: userId, maxTokenAge: "10m",
+    });
+    return payload.google === true && payload.aud === undefined;
+  } catch {
+    return false;
+  }
 }
 
 async function verifySessionToken(token: string, desktop: boolean): Promise<SessionPayload | null> {
@@ -139,6 +163,8 @@ export function serializePrivateUser(row: typeof users.$inferSelect): PrivateUse
   return {
     ...serializeUser(row),
     email: row.email ?? null,
+    hasPassword: row.passwordHash !== NO_PASSWORD,
+    googleLinked: Boolean(row.googleSub),
   };
 }
 

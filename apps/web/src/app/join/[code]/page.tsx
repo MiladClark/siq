@@ -4,14 +4,17 @@ import { AuthView } from "@siq/shared/components/auth/AuthView";
 import { getDb } from "@/db";
 import { inviteCodes, serverMembers, servers } from "@/db/schema";
 import { getCurrentUser } from "@/lib/auth";
+import { googlePageProps } from "@/lib/google-auth";
 import { getAuthBootstrapState } from "@/lib/workspace-data";
 
 export const dynamic = "force-dynamic";
 
 export default async function JoinWithCodePage({
   params,
+  searchParams,
 }: {
   params: Promise<{ code: string }>;
+  searchParams: Promise<{ google?: string | string[] }>;
 }) {
   const [{ code }, bootstrap, user] = await Promise.all([
     params,
@@ -73,6 +76,7 @@ export default async function JoinWithCodePage({
 
   return (
     <AuthView
+      {...await googlePageProps((await searchParams).google)}
       initialMode="register"
       initialInviteCode={normalized}
       desktopDownloadHref="/api/desktop/download"

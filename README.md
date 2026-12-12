@@ -45,6 +45,22 @@ Run `node --test apps/web/scripts/pwa.test.mjs` from the repository root. Set `S
 
 Before a mobile release, verify on physical Android and iOS devices with a second participant. Check both audio directions after switching apps, locking the screen, changing networks and returning from a phone call. Repeat while muted and deafened. Confirm mute stays on, notification actions reach only the active call, and leaving clears its notification. Record OS and browser versions for failures.
 
+## Google sign-in (web, installed PWA and Windows)
+
+Create a **Web application** OAuth client in [Google Cloud](https://console.cloud.google.com/auth/clients) for siqord. Configure the consent screen for the intended users. During testing, add their Google accounts as test users.
+
+Register the exact callback URI for each environment. The default Coolify host uses `https://involved.ir/api/auth/callback/google`. For local development use `http://localhost:3100/api/auth/callback/google`.
+
+Set these server-side runtime variables in Coolify or the root `.env.local` and restart the app.
+
+- `AUTH_URL` is the public site origin, e.g. `https://involved.ir`. The browser must use the same origin.
+- `AUTH_GOOGLE_ID` and `AUTH_GOOGLE_SECRET` come from the web client. Keep the secret out of frontend variables.
+- Keep the existing `AUTH_SECRET` for SIQ sessions. The Google flow also uses it to sign a short-lived cookie.
+
+Create the initial administrator with a password. Google sign-in stays hidden until the database and credentials are ready. New Google users receive a member account and can optionally set a password in **My Account → Password & Security** on the website within ten minutes of Google sign-in. Matching an existing email requires the original password once. Later Google sign-ins use the Google subject ID. Invite links resume after sign-in.
+
+Windows opens the SIQ website in the default browser. Sign in there if needed, verify the displayed SIQ username, then enter the eight digits shown on your own PC. The request expires after five minutes or one wrong code. The desktop app redeems the approval once using a separate random verifier. Only the website uses Google OAuth. Windows receives a SIQ desktop session and needs no Google credentials. The desktop build's `SIQ_API_ORIGIN` and the website's `AUTH_URL` must point at the same HTTPS origin.
+
 ## Deployment on Vercel
 
 1. Import the GitHub repository or update the existing Vercel project before deploying this layout. Set **Root Directory** to `apps/web` and enable **Include source files outside of the Root Directory in the Build Step** so the workspace dependencies are available. Set **Install Command** to `npx --yes pnpm@11.24.0 install --frozen-lockfile` and **Build Command** to `pnpm run build`.

@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
+import { googleConfig } from "@/lib/google-auth";
 import { getAuthBootstrapState, getWorkspaceInitialData } from "@/lib/workspace-data";
 
 export async function GET() {
@@ -11,7 +12,7 @@ export async function GET() {
   }
 
   const { dbConfigured, schemaReady, hasUsers } = await getAuthBootstrapState();
-  return NextResponse.json({ user: null, dbConfigured, schemaReady, hasUsers }, {
+  return NextResponse.json({ user: null, dbConfigured, schemaReady, hasUsers, desktopGoogleEnabled: !!googleConfig() }, {
     headers,
     status: schemaReady ? 200 : 503,
   });

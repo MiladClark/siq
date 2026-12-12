@@ -9,10 +9,11 @@ import type { PrivateUser } from "@siq/shared/lib/types";
 import type { AuthBootstrapState, WorkspaceInitialData } from "@siq/shared/lib/workspace-types";
 import { apiFetch, DESKTOP_SESSION_RECHECK, desktopServerOrigin } from "../lib/client-api";
 import { restoreDesktopSession, saveDesktopSession } from "../lib/desktop-session";
+import { signInViaBrowser } from "../lib/browser-sign-in";
 import { DesktopWindowChrome, type DesktopChrome } from "./DesktopWindowChrome";
 
 type SignedIn = { user: PrivateUser } & WorkspaceInitialData;
-type SignedOut = { user: null } & AuthBootstrapState;
+type SignedOut = { user: null; desktopGoogleEnabled?: boolean } & AuthBootstrapState;
 type State = { view: "loading" } | { view: "unavailable" } | { view: "ready"; data: SignedIn | SignedOut };
 
 export function DesktopWorkspace() {
@@ -92,6 +93,7 @@ function DesktopWorkspaceContent({ chrome }: { chrome?: DesktopChrome }) {
       <div className="siq-desktop-entry-body">
         {data ? (
           <AuthView
+            signInViaBrowser={data.desktopGoogleEnabled ? signInViaBrowser : undefined}
             windowDrag={Boolean(chrome)}
             dbConfigured={data.dbConfigured}
             schemaReady={data.schemaReady}

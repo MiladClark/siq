@@ -20,11 +20,17 @@ import { type FormEvent, useEffect, useState } from "react";
 import { markAppReady } from "@siq/shared/components/ui/SplashScreen";
 import { ContextMenuProvider } from "@siq/shared/components/ui/ContextMenu";
 import { SiqMark } from "@siq/shared/components/ui/SiqMark";
+import { GoogleButton, GoogleG } from "./GoogleButton";
 import { registerPwaServiceWorker } from "@siq/shared/lib/pwa-voice";
 import { MobileInstall, useAppPlatform } from "@siq/shared/components/ui/MobileInstall";
 import { apiFetch } from "@/lib/client-api";
 
 interface AuthViewProps {
+  signInViaBrowser?: (remember: boolean, signal: AbortSignal, showCode: (code: string) => void) => Promise<string>;
+  googleEnabled?: boolean;
+  googleError?: string;
+  linkEmail?: string;
+  linkRemember?: boolean;
   initialMode?: "login" | "register";
   initialInviteCode?: string;
   dbConfigured: boolean;
@@ -96,6 +102,11 @@ function VoiceWaves() {
 }
 
 export function AuthView({
+  signInViaBrowser,
+  googleEnabled,
+  googleError,
+  linkEmail,
+  linkRemember,
   initialMode = "login",
   initialInviteCode = "",
   dbConfigured,
@@ -111,16 +122,19 @@ export function AuthView({
   const [mode, setMode] = useState<"login" | "register">(
     isBootstrap || initialInviteCode ? "register" : initialMode,
   );
-  const [identifier, setIdentifier] = useState("");
+  const [identifier, setIdentifier] = useState(linkEmail ?? "");
   const [username, setUsername] = useState("");
   const [email, setEmail] = useState("");
   const [displayName, setDisplayName] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
-  const [rememberMe, setRememberMe] = useState(false);
+  const [rememberMe, setRememberMe] = useState(linkRemember ?? false);
   const [inviteCode, setInviteCode] = useState(initialInviteCode.toUpperCase());
   const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [browser, setBrowser] = useState<AbortController | null>(null);
+  const [browserCode, setBrowserCode] = useState("");
+  useEffect(() => () => browser?.abort(), [browser]);
+  const [error, setError] = useState<string | null>(googleError ?? null);
   const [desktopRelease, setDesktopRelease] = useState<LatestDesktopInfo | null>(null);
   const isLogin = mode === "login";
   const platform = useAppPlatform();
@@ -154,13 +168,36 @@ export function AuthView({
     }
   }, [isBootstrap]);
 
+  async function openBrowser() {
+    if (!signInViaBrowser || !onAuthenticated || submitting) return;
+    const controller = new AbortController();
+    const remember = !isLogin || rememberMe;
+    setBrowser(controller);
+    setBrowserCode("");
+    setSubmitting(true);
+    setError(null);
+    try {
+      const token = await signInViaBrowser(remember, controller.signal, setBrowserCode);
+      if (controller.signal.aborted) return;
+      await onAuthenticated(token, remember);
+    } catch (error) {
+      if (!controller.signal.aborted) {
+        setError(error instanceof Error ? error.message : "Browser sign-in failed. Try again.");
+      }
+    } finally {
+      setBrowser(null);
+      setSubmitting(false);
+    }
+  }
+
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
+    if (submitting) return;
     setError(null);
     setSubmitting(true);
 
     try {
-      const response = await apiFetch(isLogin ? "/api/auth/login" : "/api/auth/register", {
+      const response = await apiFetch(linkEmail ? "/api/auth/google/link" : isLogin ? "/api/auth/login" : "/api/auth/register", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(isLogin
@@ -173,7 +210,9 @@ export function AuthView({
         return;
       }
 
-      if (onAuthenticated) {
+      if (linkEmail) {
+        window.location.assign(data.redirect);
+      } else if (onAuthenticated) {
         if (typeof data.token !== "string") {
           setError("The server does not support desktop sign-in yet.");
           return;
@@ -199,11 +238,12 @@ export function AuthView({
     setError(null);
   }
 
-  const action = isBootstrap ? "Create workspace" : isLogin ? "Sign in" : "Create account";
+  const action = linkEmail ? "Link Google and sign in" : isBootstrap ? "Create workspace" : isLogin ? "Sign in" : "Create account";
+  const offerGoogle = (googleEnabled || !!signInViaBrowser) && !linkEmail && !isBootstrap && dbConfigured && schemaReady;
 
   return (
     <ContextMenuProvider>
-      <main className="siq-auth siq-ambient" data-mode={mode}>
+      <main className="siq-auth siq-ambient" data-mode={mode} data-google={offerGoogle || undefined}>
         <section className="siq-auth-brand" aria-label="About siqord" data-tauri-drag-region={windowDrag ? "deep" : undefined}>
           <VoiceWaves />
           <motion.div className="siq-auth-logo" initial="hidden" animate="show" custom={0} variants={rise}>
@@ -282,7 +322,7 @@ export function AuthView({
             <motion.h1 key={action} id="siq-auth-title"
               initial={{ opacity: 0, x: -10 }} animate={{ opacity: 1, x: 0 }} transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
               className="mb-6 text-3xl font-extrabold tracking-tight text-zinc-50">
-              {isLogin ? (
+              {linkEmail ? "Connect Google" : isLogin ? (
                 <>
                   <span className="siq-auth-greeting">Welcome back</span>
                   <span className="siq-auth-desktop-title">{action}</span>
@@ -308,8 +348,29 @@ export function AuthView({
               </div>
             )}
             {isBootstrap && <p className="mb-5 text-sm text-zinc-400">The first account manages this workspace.</p>}
+            {linkEmail && (
+              <p className="mb-5 text-sm text-zinc-300">
+                You already have a siqord account with this email. Enter your siqord password once to connect Google.
+              </p>
+            )}
+            {browser ? (
+              <div className="space-y-3 text-center" role="status">
+                <p className="text-sm text-zinc-300">{browserCode ? "Enter this code in your browser within 5 minutes." : "Opening browser…"}</p>
+                {browserCode && <strong className="block select-text font-mono text-3xl tracking-widest text-emerald-300">{browserCode}</strong>}
+                <button type="button" className="min-h-11 text-sm font-medium" onClick={() => browser.abort()}>Cancel sign-in</button>
+              </div>
+            ) : offerGoogle && signInViaBrowser ? (
+              <>
+                <button className="siq-google" type="button" disabled={submitting} onClick={openBrowser}>
+                  <GoogleG /> Continue with Google
+                </button>
+                <div className="siq-auth-or">or</div>
+              </>
+            ) : offerGoogle && (
+              <GoogleButton invite={inviteCode} register={!isLogin} remember={!isLogin || rememberMe} disabled={submitting} />
+            )}
 
-            <form onSubmit={handleSubmit} className="space-y-4" aria-busy={submitting}>
+            <form hidden={!!browser} onSubmit={handleSubmit} className="space-y-4" aria-busy={submitting}>
               {!isLogin && !isBootstrap && initialInviteCode && (
                 <div className="space-y-1.5">
                   <label htmlFor="inviteCode" className={labelClass}>Invite code (optional)</label>
@@ -319,10 +380,11 @@ export function AuthView({
               )}
               {isLogin ? (
                 <div className="space-y-1.5">
-                  <label htmlFor="identifier" className={labelClass}>Username or email</label>
+                  <label htmlFor="identifier" className={labelClass}>{linkEmail ? "Google email" : "Username or email"}</label>
                   <div className="siq-auth-input">
                     <AtSign className="siq-auth-symbol" aria-hidden="true" size={19} />
                     <input id="identifier" name="identifier" required autoComplete="username"
+                      readOnly={Boolean(linkEmail)}
                       autoCapitalize="none" autoCorrect="off" spellCheck={false} enterKeyHint="next"
                       value={identifier} onChange={(event) => setIdentifier(event.target.value.toLowerCase())} className={fieldClass} />
                   </div>
@@ -385,7 +447,11 @@ export function AuthView({
                 <ArrowRight aria-hidden="true" className="absolute right-4 size-4" />
               </button>
             </form>
-            {!isBootstrap && (
+            {linkEmail ? (
+              <a href="/login" className="mt-3 flex min-h-12 items-center justify-center text-sm text-emerald-300">
+                Cancel and return to sign in
+              </a>
+            ) : !isBootstrap && !browser && (
               <p className="siq-auth-alternate mt-5 flex flex-wrap items-center justify-center gap-x-1.5 text-sm text-zinc-400">
                 {isLogin ? "New to siqord?" : "Already have an account?"}
                 <button type="button" onClick={switchMode} disabled={submitting}
