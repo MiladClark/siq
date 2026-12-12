@@ -1,6 +1,7 @@
 "use client";
 
 import type { NoiseCancellationMode } from "@siq/shared/lib/noise-processor";
+import { isMobileWeb } from "@siq/shared/lib/mobile";
 import { DEFAULT_SIQ_DSP_CONFIG, type SiqDspConfig } from "@siq/shared/lib/siq-audio-worklet";
 import {
   DEFAULT_APP_HOTKEYS,
@@ -291,9 +292,14 @@ export function applyAppearancePreferences(
 
 export function loadAppPreferences(): AppPreferences {
   if (typeof window === "undefined") return DEFAULT_APP_PREFERENCES;
+  // Publish the browser's own WebRTC mic track on phones by default. A suspended
+  // AudioWorklet can otherwise silence capture while WebRTC is still connected.
+  const defaults: AppPreferences = isMobileWeb()
+    ? { ...DEFAULT_APP_PREFERENCES, noiseMode: "standard" }
+    : DEFAULT_APP_PREFERENCES;
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (!raw) return DEFAULT_APP_PREFERENCES;
+    if (!raw) return defaults;
     const parsed = JSON.parse(raw) as Partial<AppPreferences>;
     const knownModes: readonly string[] = [
       "siq", "dfn3", "krisp", "gtcrn", "rnnoise", "rnnoise-gate", "speex", "gate", "standard", "off",
@@ -304,7 +310,7 @@ export function loadAppPreferences(): AppPreferences {
       noiseMode:
         typeof parsed.noiseMode === "string" && knownModes.includes(parsed.noiseMode)
           ? parsed.noiseMode
-          : DEFAULT_APP_PREFERENCES.noiseMode,
+          : defaults.noiseMode,
       voiceAudio: {
         ...DEFAULT_VOICE_AUDIO_SETTINGS,
         ...(parsed.voiceAudio ?? {}),
@@ -341,7 +347,7 @@ export function loadAppPreferences(): AppPreferences {
       },
     };
   } catch {
-    return DEFAULT_APP_PREFERENCES;
+    return defaults;
   }
 }
 

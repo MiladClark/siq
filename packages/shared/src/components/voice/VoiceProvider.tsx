@@ -33,11 +33,7 @@ import { useSystemNotify } from "@siq/shared/components/ui/NotificationCenter";
 import { RemoteAudioPlayer } from "@siq/shared/components/voice/AudioRenderer";
 import { voiceControls } from "@/lib/voice-controls";
 import { isHotkeyRecordingActive } from "@siq/shared/lib/hotkeys";
-import {
-  pwaVoiceSession,
-  registerPwaServiceWorker,
-  requestPwaNotificationPermission,
-} from "@siq/shared/lib/pwa-voice";
+import { pwaVoiceSession } from "@siq/shared/lib/pwa-voice";
 import type {
   NativeCaptureSourcesSnapshot,
   NativeConnectionState,
@@ -1920,6 +1916,7 @@ export function VoiceProvider({
       joinRequestRef.current?.controller.abort();
       const native = voiceControls?.nativeEngine;
       if (!native) {
+        pwaVoiceSession.requestControls();
         // Start fetching/compiling the neural model in parallel with token + connect
         if (
           (noiseModeRef.current === "siq" && voiceAudioRef.current.siqDsp.aiEngine === "ultra") ||
@@ -2992,7 +2989,11 @@ export function VoiceProvider({
       channelName: activeChannel?.name ?? null,
     };
     void voiceControls?.syncState(payload);
-    pwaVoiceSession.syncState(payload);
+    pwaVoiceSession.syncState({
+      ...payload,
+      channelId: activeChannel?.id ?? null,
+      inVoice: inVoice && connectionState !== ConnectionState.Connecting,
+    });
   }, [activeChannel, connectionState, isDeafened, isMuted]);
 
   const toggleMuteRef = useRef(toggleMute);
@@ -3005,8 +3006,15 @@ export function VoiceProvider({
   stopScreenShareRef.current = stopScreenShare;
 
   useEffect(() => {
-    void registerPwaServiceWorker();
     return pwaVoiceSession.attachHandlers({
+      onResume: () => {
+        // LiveKit reacquires interrupted tracks. Resume the optional DSP context
+        // separately without ever enabling a muted microphone.
+        activeProcessorRef.current?.resumeAudio?.();
+        if (roomRef.current && !roomRef.current.canPlaybackAudio) {
+          void roomRef.current.startAudio().catch(() => {});
+        }
+      },
       onToggleMute: () => void toggleMuteRef.current(),
       onToggleDeafen: () => void toggleDeafenRef.current(),
       onDisconnect: () => {

@@ -2,6 +2,7 @@
 
 import type { RemoteAudioTrack } from "livekit-client";
 import { useEffect, useRef } from "react";
+import { isMobileWeb } from "@siq/shared/lib/mobile";
 import {
   createVoiceLimiter,
   ensurePlaybackRunning,
@@ -34,6 +35,9 @@ export function RemoteAudioPlayer({ track, volume, deafened, outputDeviceId }: R
   const ctxRef = useRef<AudioContext | null>(null);
   const latestGainRef = useRef(targetGain(volume, deafened));
   latestGainRef.current = targetGain(volume, deafened);
+  // Keep normal mobile calls on the real WebRTC stream, independent of Web Audio.
+  // Preserve the gain graph for custom volume and output routing.
+  const direct = isMobileWeb() && !outputDeviceId && (volume === 1 || volume === 0);
 
   useEffect(() => {
     const mediaStreamTrack = track.mediaStreamTrack;
@@ -41,7 +45,7 @@ export function RemoteAudioPlayer({ track, volume, deafened, outputDeviceId }: R
 
     const stream = new MediaStream([mediaStreamTrack]);
     const el = audioRef.current;
-    const ctx = getPlaybackContext();
+    const ctx = direct ? null : getPlaybackContext();
 
     let source: MediaStreamAudioSourceNode | null = null;
     let gainNode: GainNode | null = null;
@@ -52,7 +56,7 @@ export function RemoteAudioPlayer({ track, volume, deafened, outputDeviceId }: R
     // Chromium only pulls WebRTC audio into Web Audio while a media element consumes it.
     if (el) {
       el.srcObject = stream;
-      el.muted = true;
+      el.muted = !direct || latestGainRef.current === 0;
       void el.play().catch(() => {});
     }
 
@@ -94,11 +98,22 @@ export function RemoteAudioPlayer({ track, volume, deafened, outputDeviceId }: R
     if (!gainNode && el) {
       // Last-resort native playback (0–100 %)
       el.muted = latestGainRef.current === 0;
-      el.volume = Math.min(1, latestGainRef.current);
+      if (!direct) el.volume = Math.min(1, latestGainRef.current);
       void el.play().catch(() => {});
     }
 
+    const resume = () => {
+      if (document.visibilityState !== "visible") return;
+      if (el?.paused) void el.play().catch(() => {});
+      if (sinkEl?.paused) void sinkEl.play().catch(() => {});
+    };
+    document.addEventListener("visibilitychange", resume);
+    window.addEventListener("pageshow", resume);
+    window.addEventListener("pointerdown", resume, true);
     return () => {
+      document.removeEventListener("visibilitychange", resume);
+      window.removeEventListener("pageshow", resume);
+      window.removeEventListener("pointerdown", resume, true);
       try {
         source?.disconnect();
         gainNode?.disconnect();
@@ -118,7 +133,7 @@ export function RemoteAudioPlayer({ track, volume, deafened, outputDeviceId }: R
       ctxRef.current = null;
       gainRef.current = null;
     };
-  }, [track, outputDeviceId]);
+  }, [track, outputDeviceId, direct]);
 
   // Smoothly update volume / deafen without rebuilding the graph
   useEffect(() => {
@@ -128,9 +143,9 @@ export function RemoteAudioPlayer({ track, volume, deafened, outputDeviceId }: R
       ensurePlaybackRunning();
     } else if (audioRef.current && !gainRef.current) {
       audioRef.current.muted = target === 0;
-      audioRef.current.volume = Math.min(1, target);
+      if (!direct) audioRef.current.volume = Math.min(1, target);
     }
-  }, [volume, deafened]);
+  }, [volume, deafened, direct]);
 
   return <audio ref={audioRef} autoPlay playsInline className="hidden" />;
 }

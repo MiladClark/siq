@@ -20,7 +20,7 @@ function attachResumeOnGesture(ctx: AudioContext): void {
   if (resumeListenerAttached || typeof window === "undefined") return;
   resumeListenerAttached = true;
   const resume = () => {
-    if (ctx.state === "suspended") void ctx.resume().catch(() => {});
+    if (ctx.state !== "running" && ctx.state !== "closed") void ctx.resume().catch(() => {});
     if (ctx.state === "running") {
       window.removeEventListener("pointerdown", resume, true);
       window.removeEventListener("keydown", resume, true);
@@ -120,5 +120,9 @@ export function createVoiceLimiter(ctx: AudioContext): DynamicsCompressorNode {
 
 export function ensurePlaybackRunning(): void {
   const ctx = getPlaybackContext();
-  if (ctx && ctx.state === "suspended") void ctx.resume().catch(() => {});
+  // WebKit also reports "interrupted" after a lock or a phone call.
+  if (ctx && ctx.state !== "running" && ctx.state !== "closed") {
+    void ctx.resume().catch(() => {});
+    attachResumeOnGesture(ctx);
+  }
 }

@@ -32,6 +32,19 @@ Built with Next.js (App Router), Tailwind CSS v4, Drizzle ORM (Neon or standard 
    ```
    Open [http://localhost:3100](http://localhost:3100). The first account you register becomes the workspace admin and automatically creates starter channels (`#general`, `#clips`, `Lounge`, `Gaming`).
 
+## Mobile installation and voice
+
+Serve the app over HTTPS with a reachable LiveKit WSS endpoint. Keep `/manifest.webmanifest`, `/sw.js`, `/offline.html` and `/icons/*` public. Preserve the original Host and X-Forwarded-Proto headers at the reverse proxy.
+
+- **Android** — Open the site in Chrome and use **Install siqord** on the login page or above the profile in the navigation drawer. Confirm **Install**. A Chrome shortcut can coexist with an installed app. Check the app drawer and launch from there.
+- **iPhone or iPad** — Open in Safari, choose **Share → Add to Home Screen** and enable **Open as Web App** if offered. Launch from the new icon.
+- **Voice** — Allow the microphone and, where available, notifications. The mobile call bar works without notification permission. With two notification slots, **More** opens **Deafen** and **Disconnect**. Available controls depend on the browser and OS.
+- **Background audio** — New mobile profiles default to standard WebRTC suppression. For an existing profile, try Standard noise suppression and 100% input and output gain to avoid optional Web Audio processing. A suspended or terminated page cannot keep a call alive. Notifications here require a live client. There is no server push for incoming calls while the app is closed.
+
+Run `node --test apps/web/scripts/pwa.test.mjs` from the repository root. Set `SIQ_TEST_ORIGIN` to a running local production build (for example `http://localhost:3100`) to include the manifest discovery regression test.
+
+Before a mobile release, verify on physical Android and iOS devices with a second participant. Check both audio directions after switching apps, locking the screen, changing networks and returning from a phone call. Repeat while muted and deafened. Confirm mute stays on, notification actions reach only the active call, and leaving clears its notification. Record OS and browser versions for failures.
+
 ## Deployment on Vercel
 
 1. Import the GitHub repository or update the existing Vercel project before deploying this layout. Set **Root Directory** to `apps/web` and enable **Include source files outside of the Root Directory in the Build Step** so the workspace dependencies are available. Set **Install Command** to `npx --yes pnpm@11.24.0 install --frozen-lockfile` and **Build Command** to `pnpm run build`.

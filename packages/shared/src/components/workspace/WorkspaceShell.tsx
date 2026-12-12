@@ -1,5 +1,8 @@
 "use client";
 
+import { MobileInstall, useAppPlatform } from "@siq/shared/components/ui/MobileInstall";
+import { pwaVoiceSession } from "@siq/shared/lib/pwa-voice";
+
 import {
   apiFetch,
   ensureSystemNotificationPermission,
@@ -401,6 +404,7 @@ function WorkspaceInner({
   const workspaceRef = useRef<HTMLDivElement | null>(null);
   const [findConvCategory, setFindConvCategory] = useState<SearchCategory>("all");
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const platform = useAppPlatform();
   const [mobileMembersOpen, setMobileMembersOpen] = useState(false);
 
   useEffect(() => {
@@ -1067,7 +1071,7 @@ function WorkspaceInner({
     } | null;
   } | null>(null);
   useEffect(() => {
-    if (!desktopDownloadHref) return;
+    if (!desktopDownloadHref || platform !== "desktop") return;
     let cancelled = false;
     apiFetch("/api/desktop/latest")
       .then((res) => (res.ok ? res.json() : null))
@@ -1078,7 +1082,7 @@ function WorkspaceInner({
     return () => {
       cancelled = true;
     };
-  }, [desktopDownloadHref]);
+  }, [desktopDownloadHref, platform]);
 
   // set right after handleJoinVoiceChannel / handleLeaveVoiceChannel are declared (further down)
   const handleJoinVoiceChannelRef = useRef<((channel: ChannelItem) => void) | null>(null);
@@ -1419,13 +1423,14 @@ function WorkspaceInner({
   };
   useEffect(() => onSystemNotificationClick((route) => osNoticeClickRef.current(route)), []);
 
-  // Browsers ask for notification permission on the first click in the app (desktop needs none)
+  // On phones, ask from Join instead of disrupting unrelated taps (including Install).
   useEffect(() => {
-    if (!appPrefs.systemNotifications) return;
+    pwaVoiceSession.setNotifications(appPrefs.systemNotifications);
+    if (!appPrefs.systemNotifications || platform !== "desktop") return;
     const ask = () => void ensureSystemNotificationPermission();
     window.addEventListener("pointerdown", ask, { once: true });
     return () => window.removeEventListener("pointerdown", ask);
-  }, [appPrefs.systemNotifications]);
+  }, [appPrefs.systemNotifications, platform]);
 
   async function ensureDmConversation(
     targetUserId: string
@@ -1588,6 +1593,7 @@ function WorkspaceInner({
   handleJoinVoiceChannelRef.current = handleJoinVoiceChannel;
 
   async function handleStartDmCall(targetUserId: string, withVideo: boolean) {
+    pwaVoiceSession.requestControls();
     const conv = await ensureDmConversation(targetUserId);
     if (!conv) return;
     selectDmConversation(conv.id);
@@ -3150,7 +3156,7 @@ function WorkspaceInner({
   }
 
   function renderDesktopDownload() {
-    if (!desktopDownloadHref) return null;
+    if (!desktopDownloadHref || platform !== "desktop") return null;
     const version = desktopRelease?.version;
     const sizeMb = desktopRelease?.sizeBytes ? Math.round(desktopRelease.sizeBytes / 1_048_576) : null;
     const installer = desktopRelease?.installer ?? null;
@@ -4272,6 +4278,7 @@ function WorkspaceInner({
           </AnimatePresence>
 
           {/* Persistent Bottom Profile Dock */}
+          {!voice.activeChannel && <MobileInstall />}
           <div className="siq-profile-dock px-2 pb-2">
             <div className="siq-profile-card flex items-center justify-between gap-1 p-1">
               <button
@@ -4622,6 +4629,22 @@ function WorkspaceInner({
           )}
         </div>
 
+        {(platform === "mobile" || platform === "installed") && voice.activeChannel && !isStageMaximized && (
+          <div className="siq-call-bar" role="group" aria-label="Voice controls">
+            <span dir="auto">{voice.activeChannel.name}</span>
+            <button type="button" aria-label={voice.isMuted ? "Unmute" : "Mute"}
+              aria-pressed={voice.isMuted} onClick={() => void voice.toggleMute()}>
+              {voice.isMuted ? <MicOff size={19} /> : <Mic size={19} />}
+            </button>
+            <button type="button" aria-label={voice.isDeafened ? "Undeafen" : "Deafen"}
+              aria-pressed={voice.isDeafened} onClick={() => void voice.toggleDeafen()}>
+              {voice.isDeafened ? <HeadphoneOff size={19} /> : <Headphones size={19} />}
+            </button>
+            <button type="button" aria-label="Disconnect" onClick={handleLeaveVoiceChannel}>
+              <PhoneOff size={19} />
+            </button>
+          </div>
+        )}
         {/* MAIN VIEWPORT */}
         <div ref={viewportRef} className="flex min-h-0 min-w-0 flex-1 select-text">
           {viewMode === "home" && homeView === "friends" ? (

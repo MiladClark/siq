@@ -1,6 +1,7 @@
 "use client";
 
 import { apiFetch, ensureSystemNotificationPermission, mediaUrl } from "@/lib/client-api";
+import { pwaVoiceSession } from "@siq/shared/lib/pwa-voice";
 import {
   Bell,
   Camera,
@@ -2348,7 +2349,10 @@ export function SettingsModal({
                               const next = !appPrefs.systemNotifications;
                               onUpdatePrefs({ systemNotifications: next });
                               if (next) {
-                                void ensureSystemNotificationPermission().then((ok) => setSystemNoticeBlocked(!ok));
+                                void ensureSystemNotificationPermission().then((ok) => {
+                                  setSystemNoticeBlocked(!ok);
+                                  if (ok) pwaVoiceSession.refreshNotification();
+                                });
                               }
                             }}
                             aria-pressed={appPrefs.systemNotifications}

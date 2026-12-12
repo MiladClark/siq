@@ -1,4 +1,5 @@
 import { saveDownload } from "@siq/shared/lib/save-download";
+import { registerPwaServiceWorker } from "@siq/shared/lib/pwa-voice";
 
 export const apiFetch = fetch;
 
@@ -61,12 +62,24 @@ export function showSystemNotification(notice: SystemNotice): void {
       window.dispatchEvent(new CustomEvent(NOTICE_CLICK, { detail: notice.route ?? "" }));
     };
   } catch {
-    // some browsers only allow notifications from a service worker
+    // Mobile Chrome requires persistent notifications created by a service worker.
+    void registerPwaServiceWorker().then(async (registration) => {
+      if (!registration) return;
+      const worker = registration.active ?? (await navigator.serviceWorker.ready).active;
+      worker?.postMessage({ type: "SIQ_NOTICE", notice });
+    }).catch(() => {});
   }
 }
 
 export function onSystemNotificationClick(handler: (route: string) => void): () => void {
   const listener = (event: Event) => handler(String((event as CustomEvent).detail ?? ""));
+  const message = (event: MessageEvent) => {
+    if (event.data?.type === "SIQ_NOTICE_CLICK") handler(String(event.data.route ?? ""));
+  };
+  navigator.serviceWorker?.addEventListener("message", message);
   window.addEventListener(NOTICE_CLICK, listener);
-  return () => window.removeEventListener(NOTICE_CLICK, listener);
+  return () => {
+    window.removeEventListener(NOTICE_CLICK, listener);
+    navigator.serviceWorker?.removeEventListener("message", message);
+  };
 }

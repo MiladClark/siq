@@ -67,6 +67,7 @@ export interface SiqEngineStatus {
 
 export interface LiveConfigurableAudioProcessor
   extends TrackProcessor<Track.Kind.Audio, AudioProcessorOptions> {
+  resumeAudio?: () => void;
   updateSiqConfig?: (config: SiqDspConfig) => void;
   setInputGainPct?: (gainPct: number) => void;
   setBypass?: (bypassed: boolean) => void;
@@ -77,6 +78,12 @@ export interface LiveConfigurableAudioProcessor
   /** Optional fallback message if a heavier neural tier stepped down */
   fallbackNotice?: string | null;
   onPublish?: (room: Room) => Promise<void>;
+}
+
+function resumeAudioContext(context: AudioContext | null) {
+  if (context && context.state !== "running" && context.state !== "closed") {
+    void context.resume().catch(() => {});
+  }
 }
 
 const DF3_WASM_PATH = "/audio-worklets/df3.wasm";
@@ -430,6 +437,11 @@ function createPeakLimiter(ctx: AudioContext): DynamicsCompressorNode {
  * The processed track never changes identity, so engine/state changes never renegotiate WebRTC.
  */
 export class SiqAiTrackProcessor implements LiveConfigurableAudioProcessor {
+  resumeAudio() {
+    resumeAudioContext(this.audioContext);
+    if (this.baseContext !== this.audioContext) resumeAudioContext(this.baseContext);
+  }
+
   readonly name = "siq-voice-engine-v3";
   processedTrack?: MediaStreamTrack;
   activeSiqEngine: SiqAiEngine;
@@ -766,6 +778,8 @@ export interface WorkletChainSpec {
  * WebView2-safe Blob module loading, mono down-mix and live input gain.
  */
 export class WasmNoiseTrackProcessor implements LiveConfigurableAudioProcessor {
+  resumeAudio() { resumeAudioContext(this.audioContext); }
+
   readonly name: string;
   readonly spec: WorkletChainSpec;
   processedTrack?: MediaStreamTrack;
@@ -930,6 +944,8 @@ export class DeepFilterTrackProcessor extends SiqAiTrackProcessor {
 
 /** Featherweight input gain processor used for Standard/Off with custom microphone gain. */
 export class InputGainTrackProcessor implements LiveConfigurableAudioProcessor {
+  resumeAudio() { resumeAudioContext(this.audioContext); }
+
   readonly name = "siq-input-gain-processor";
   processedTrack?: MediaStreamTrack;
 
@@ -999,6 +1015,8 @@ export class InputGainTrackProcessor implements LiveConfigurableAudioProcessor {
 
 /** Wraps KrispNoiseFilter with a post GainNode so Input Gain works live while Krisp is active. */
 class KrispWithGainTrackProcessor implements LiveConfigurableAudioProcessor {
+  resumeAudio() { resumeAudioContext(this.audioContext); }
+
   readonly name = "livekit-noise-filter";
   processedTrack?: MediaStreamTrack;
 

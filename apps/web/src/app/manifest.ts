@@ -1,6 +1,10 @@
 import type { MetadataRoute } from "next";
+import { headers } from "next/headers";
 
-export default function manifest(): MetadataRoute.Manifest {
+export default async function manifest(): Promise<MetadataRoute.Manifest> {
+  const request = await headers();
+  const host = request.get("host");
+  const scheme = request.get("x-forwarded-proto") === "http" ? "http" : "https";
   return {
     id: "/",
     name: "siqord — Private Voice & Chat",
@@ -9,7 +13,6 @@ export default function manifest(): MetadataRoute.Manifest {
     start_url: "/",
     scope: "/",
     display: "standalone",
-    display_override: ["standalone", "minimal-ui"],
     orientation: "any",
     background_color: "#09090b",
     theme_color: "#09090b",
@@ -17,6 +20,9 @@ export default function manifest(): MetadataRoute.Manifest {
     lang: "en",
     dir: "auto",
     prefer_related_applications: false,
+    related_applications: host
+      ? [{ platform: "webapp", url: "/manifest.webmanifest", id: `${scheme}://${host}/` }]
+      : [],
     launch_handler: { client_mode: "focus-existing" },
     icons: [
       {

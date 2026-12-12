@@ -3,12 +3,14 @@
 import {
   AlertCircle,
   ArrowRight,
+  AtSign,
   AudioLines,
   Database,
   Download,
   Eye,
   EyeOff,
   HardDriveDownload,
+  LockKeyhole,
   MonitorUp,
   ShieldCheck,
 } from "lucide-react";
@@ -19,6 +21,7 @@ import { markAppReady } from "@siq/shared/components/ui/SplashScreen";
 import { ContextMenuProvider } from "@siq/shared/components/ui/ContextMenu";
 import { SiqMark } from "@siq/shared/components/ui/SiqMark";
 import { registerPwaServiceWorker } from "@siq/shared/lib/pwa-voice";
+import { MobileInstall, useAppPlatform } from "@siq/shared/components/ui/MobileInstall";
 import { apiFetch } from "@/lib/client-api";
 
 interface AuthViewProps {
@@ -66,6 +69,32 @@ const rise = {
   }),
 };
 
+// Two tapered audio traces frame the wordmark on small screens.
+function VoiceWaves() {
+  return (
+    <svg className="siq-auth-waves" aria-hidden="true" viewBox="0 0 400 144" preserveAspectRatio="none">
+      <defs>
+        <linearGradient id="siq-wave-ink">
+          <stop stopColor="var(--color-emerald-500)" stopOpacity=".5" />
+          <stop offset=".17" stopColor="var(--color-emerald-400)" />
+          <stop offset=".36" stopColor="var(--color-emerald-500)" stopOpacity="0" />
+          <stop offset=".64" stopColor="var(--color-emerald-500)" stopOpacity="0" />
+          <stop offset=".83" stopColor="var(--color-emerald-400)" />
+          <stop offset="1" stopColor="var(--color-emerald-500)" stopOpacity=".5" />
+        </linearGradient>
+      </defs>
+      <g fill="none" stroke="url(#siq-wave-ink)" strokeWidth=".9">
+        {Array.from({ length: 18 }, (_, i) => (
+          <path key={i} opacity={0.16 + i * 0.025}
+            d={`M-10 ${104 - i * 4} C46 ${110 - i * 7} 45 ${-50 + i * 10} 94 68
+                S132 72 200 72 S266 ${106 - i * 4} 304 72
+                C350 ${-25 + i * 10} 353 ${134 - i * 6} 410 ${91 - i * 3}`} />
+        ))}
+      </g>
+    </svg>
+  );
+}
+
 export function AuthView({
   initialMode = "login",
   initialInviteCode = "",
@@ -94,6 +123,7 @@ export function AuthView({
   const [error, setError] = useState<string | null>(null);
   const [desktopRelease, setDesktopRelease] = useState<LatestDesktopInfo | null>(null);
   const isLogin = mode === "login";
+  const platform = useAppPlatform();
 
   // the sign-in screen is a finished first screen: let the start-up screen lift
   useEffect(() => {
@@ -102,7 +132,7 @@ export function AuthView({
   }, []);
 
   useEffect(() => {
-    if (!desktopDownloadHref) return;
+    if (!desktopDownloadHref || platform !== "desktop") return;
     let cancelled = false;
     apiFetch("/api/desktop/latest")
       .then((res) => (res.ok ? res.json() : null))
@@ -115,7 +145,7 @@ export function AuthView({
     return () => {
       cancelled = true;
     };
-  }, [desktopDownloadHref]);
+  }, [desktopDownloadHref, platform]);
 
   useEffect(() => {
     if (isBootstrap) {
@@ -164,6 +194,7 @@ export function AuthView({
 
   function switchMode() {
     setMode(isLogin ? "register" : "login");
+    setPassword("");
     setShowPassword(false);
     setError(null);
   }
@@ -172,9 +203,10 @@ export function AuthView({
 
   return (
     <ContextMenuProvider>
-      <main className="siq-auth siq-ambient">
+      <main className="siq-auth siq-ambient" data-mode={mode}>
         <section className="siq-auth-brand" aria-label="About siqord" data-tauri-drag-region={windowDrag ? "deep" : undefined}>
-          <motion.div initial="hidden" animate="show" custom={0} variants={rise}>
+          <VoiceWaves />
+          <motion.div className="siq-auth-logo" initial="hidden" animate="show" custom={0} variants={rise}>
             <SiqMark className="siq-auth-wordmark" />
           </motion.div>
           <motion.p initial="hidden" animate="show" custom={1} variants={rise}
@@ -193,7 +225,7 @@ export function AuthView({
               </li>
             ))}
           </motion.ul>
-          {desktopDownloadHref && (
+          {desktopDownloadHref && platform === "desktop" && (
             <motion.div initial="hidden" animate="show" custom={4} variants={rise} className="mt-6 space-y-2.5">
               <div className="flex items-center gap-2 text-xs text-zinc-400">
                 <span className="font-medium text-zinc-300">siqord for Windows</span>
@@ -245,12 +277,17 @@ export function AuthView({
             initial={{ opacity: 0, y: 18, scale: 0.98 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             transition={{ type: "spring", stiffness: 260, damping: 28, delay: 0.12 }}
-            className="siq-glass siq-edge-light relative mx-auto w-full max-w-sm rounded-[var(--siq-r-lg)] p-6 sm:p-8"
+            className="siq-auth-panel siq-glass siq-edge-light relative mx-auto w-full max-w-sm rounded-[var(--siq-r-lg)] p-6 sm:p-8"
           >
             <motion.h1 key={action} id="siq-auth-title"
               initial={{ opacity: 0, x: -10 }} animate={{ opacity: 1, x: 0 }} transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
               className="mb-6 text-3xl font-extrabold tracking-tight text-zinc-50">
-              {isBootstrap ? "Create the admin account" : action}
+              {isLogin ? (
+                <>
+                  <span className="siq-auth-greeting">Welcome back</span>
+                  <span className="siq-auth-desktop-title">{action}</span>
+                </>
+              ) : isBootstrap ? "Create the admin account" : action}
             </motion.h1>
 
             {(!dbConfigured || !schemaReady) && (
@@ -283,9 +320,12 @@ export function AuthView({
               {isLogin ? (
                 <div className="space-y-1.5">
                   <label htmlFor="identifier" className={labelClass}>Username or email</label>
-                  <input id="identifier" name="identifier" required autoComplete="username"
-                    autoCapitalize="none" spellCheck={false}
-                    value={identifier} onChange={(event) => setIdentifier(event.target.value.toLowerCase())} className={fieldClass} />
+                  <div className="siq-auth-input">
+                    <AtSign className="siq-auth-symbol" aria-hidden="true" size={19} />
+                    <input id="identifier" name="identifier" required autoComplete="username"
+                      autoCapitalize="none" autoCorrect="off" spellCheck={false} enterKeyHint="next"
+                      value={identifier} onChange={(event) => setIdentifier(event.target.value.toLowerCase())} className={fieldClass} />
+                  </div>
                 </div>
               ) : (
                 <>
@@ -311,9 +351,10 @@ export function AuthView({
 
               <div className="space-y-1.5">
                 <label htmlFor="password" className={labelClass}>Password</label>
-                <div className="relative">
+                <div className="siq-auth-input relative">
+                  <LockKeyhole className="siq-auth-symbol" aria-hidden="true" size={19} />
                   <input id="password" name="password" type={showPassword ? "text" : "password"}
-                    required minLength={6} autoComplete={isLogin ? "current-password" : "new-password"}
+                    required minLength={6} enterKeyHint="go" autoComplete={isLogin ? "current-password" : "new-password"}
                     autoCapitalize="none" autoCorrect="off" spellCheck={false}
                     value={password} onChange={(event) => setPassword(event.target.value)}
                     className={`${fieldClass} pr-12 [&::-ms-reveal]:hidden`} />
@@ -345,7 +386,7 @@ export function AuthView({
               </button>
             </form>
             {!isBootstrap && (
-              <p className="mt-5 flex flex-wrap items-center justify-center gap-x-1.5 text-sm text-zinc-400">
+              <p className="siq-auth-alternate mt-5 flex flex-wrap items-center justify-center gap-x-1.5 text-sm text-zinc-400">
                 {isLogin ? "New to siqord?" : "Already have an account?"}
                 <button type="button" onClick={switchMode} disabled={submitting}
                   className="min-h-11 rounded-md px-1 font-medium text-emerald-300 hover:underline focus-visible:outline-2 focus-visible:outline-emerald-400">
@@ -354,6 +395,7 @@ export function AuthView({
               </p>
             )}
           </motion.div>
+          <MobileInstall />
         </section>
       </main>
     </ContextMenuProvider>

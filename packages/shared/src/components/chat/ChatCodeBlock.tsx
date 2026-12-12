@@ -22,7 +22,7 @@ export function ChatCodeBlock({ code, language, filename, lineNumbers = false }:
     async function highlightCode() {
       try {
         const { codeToTokensBase, bundledLanguages } = await import("shiki/bundle/web");
-        if (!active || !Object.hasOwn(bundledLanguages, lang)) return;
+        if (!active || !Object.prototype.hasOwnProperty.call(bundledLanguages, lang)) return;
         const lines = await codeToTokensBase(code, { lang, theme: "github-dark-default" });
         if (active) setHighlight({ code, language, lines });
       } catch {

@@ -153,6 +153,21 @@ export default function RootLayout({
     >
       <head>
         <script dangerouslySetInnerHTML={{ __html: APPEARANCE_BOOTSTRAP_SCRIPT }} />
+        {/* The browser may offer installation before React hydrates. */}
+        <script dangerouslySetInnerHTML={{ __html: `
+          window.addEventListener("beforeinstallprompt", function (event) {
+            if (!/Android/i.test(navigator.userAgent) || typeof event.prompt !== "function") return;
+            event.preventDefault();
+            window.siqInstallPrompt = event;
+            window.siqInstalled = false;
+            window.dispatchEvent(new Event("siq:install-change"));
+          });
+          window.addEventListener("appinstalled", function () {
+            window.siqInstalled = true;
+            delete window.siqInstallPrompt;
+            window.dispatchEvent(new Event("siq:install-change"));
+          });
+        ` }} />
       </head>
       <body className="flex min-h-[100dvh] flex-col bg-[var(--siq-frame)] text-zinc-100 antialiased">
         <SplashScreen />
