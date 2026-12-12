@@ -5,6 +5,7 @@ import { runInNewContext } from "node:vm";
 import { createRequire } from "node:module";
 import { renderToStaticMarkup } from "react-dom/server";
 import ts from "typescript";
+import { matchesAndroidRelease } from "../src/lib/android-release.mjs";
 
 const script = readFileSync(new URL("../public/sw.js", import.meta.url), "utf8");
 
@@ -37,7 +38,8 @@ test("Android browsers and installed PWAs get the APK link, the APK itself does 
   for (const standalone of [true, false]) {
     const html = render("Android", standalone);
     assert.match(html, /Download APK/);
-    assert.match(html, /href="https:\/\/github\.com\/MiladClark\/siq\/releases\/download\/v[^"]+\.apk"/);
+    assert.match(html, /href="\/downloads\/siqord\.apk"/);
+    assert.doesNotMatch(html, /github\.com/);
     assert.doesNotMatch(html, /Install siqord/);
   }
   assert.equal(render("Android", false, true), "");
@@ -142,6 +144,7 @@ test("only navigation gets offline HTML and unrelated caches survive", async () 
   });
   assert.equal(await request("/login"), "/offline.html");
   assert.equal(request("/api/auth/me"), undefined);
+  assert.equal(request("/downloads/siqord.apk"), undefined);
 });
 
 test("resume keeps mute, rejects stale actions and restores the previous audio session", () => {
@@ -297,6 +300,17 @@ test("Android projection only publishes approved frames and releases the track o
   emit("ended", 2);
   emit("frame", 2);
   assert.deepEqual(events, ["start1", "stop1", "start2", "frame", "stop2", "ended", "released"]);
+});
+
+test("APK download returns the verified release without redirecting", {
+  skip: !process.env.SIQ_TEST_ORIGIN && "Set SIQ_TEST_ORIGIN to a running web build",
+}, async () => {
+  const url = new URL("/downloads/siqord.apk", process.env.SIQ_TEST_ORIGIN);
+  const response = await fetch(url, { redirect: "error" });
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("content-type"), "application/vnd.android.package-archive");
+  assert.equal(response.headers.get("content-disposition"), 'attachment; filename="siqord.apk"');
+  assert.ok(matchesAndroidRelease(new Uint8Array(await response.arrayBuffer())));
 });
 
 test("compiled dynamic routes advertise the manifest in head", {

@@ -4,8 +4,7 @@ import { Download, Share, X } from "lucide-react";
 import { useState, useSyncExternalStore } from "react";
 import { isAppleMobile, isMobileWeb } from "@siq/shared/lib/mobile";
 
-// Pin the asset so a later Windows-only release cannot break APK downloads.
-const androidApk = "https://github.com/MiladClark/siq/releases/download/v0.8.9/siqord-v0.1.0-android-test.apk";
+const androidApk = "/downloads/siqord.apk";
 const mode = "(display-mode: standalone), (display-mode: minimal-ui)";
 
 function subscribe(update: () => void) {

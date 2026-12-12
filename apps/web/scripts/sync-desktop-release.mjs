@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { syncAndroidRelease } from "./sync-android-release.mjs";
 
 /*
  * Mirrors the latest Windows build into public/downloads/ so the web app can
@@ -52,7 +53,7 @@ async function resolveLatestRelease() {
   return fallbackRelease;
 }
 
-const target = await resolveLatestRelease();
+const [target] = await Promise.all([resolveLatestRelease(), syncAndroidRelease()]);
 const fileName = versionedFileName(target.version);
 const destination = new URL(fileName, downloadDirectory);
 

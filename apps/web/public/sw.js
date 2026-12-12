@@ -23,6 +23,7 @@ self.addEventListener("fetch", (event) => {
   const req = event.request;
   const url = new URL(req.url);
   if (req.method !== "GET" || url.origin !== self.location.origin || url.pathname.startsWith("/api/")) return;
+  if (url.pathname === "/downloads/siqord.apk") return;
   if (req.mode === "navigate") {
     event.respondWith(fetch(req).catch(async () =>
       (await caches.match("/offline.html", { cacheName: CACHE })) || Response.error()
