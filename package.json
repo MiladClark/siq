@@ -9,6 +9,7 @@
     "start": "pnpm --filter @siq/web run start",
     "lint": "eslint .",
     "typecheck": "pnpm -r run typecheck",
+    "android:build": "node apps/android/build.mjs",
     "desktop:ui": "pnpm --filter @siq/desktop-native run ui",
     "desktop:dev": "pnpm --filter @siq/desktop-native run dev",
     "desktop:build": "pnpm --filter @siq/desktop-native run build",

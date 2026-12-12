@@ -1,14 +1,18 @@
 import { FlatCompat } from "@eslint/eslintrc";
+import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const compat = new FlatCompat({ baseDirectory: fileURLToPath(new URL(".", import.meta.url)) });
+const compat = new FlatCompat({
+  baseDirectory: fileURLToPath(new URL(".", import.meta.url)),
+  resolvePluginsRelativeTo: dirname(fileURLToPath(import.meta.resolve("eslint-config-next"))),
+});
 
 const config = [
   {
     ignores: [
       "**/.next/**",
       "**/out/**",
-      "build/**",
+      "**/build/**",
       "**/src-tauri/**",
       "**/next-env.d.ts",
       "**/audio-worklets/*.js",

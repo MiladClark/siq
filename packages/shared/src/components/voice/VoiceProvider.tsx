@@ -34,6 +34,7 @@ import { RemoteAudioPlayer } from "@siq/shared/components/voice/AudioRenderer";
 import { voiceControls } from "@/lib/voice-controls";
 import { isHotkeyRecordingActive } from "@siq/shared/lib/hotkeys";
 import { pwaVoiceSession } from "@siq/shared/lib/pwa-voice";
+import { captureAndroidScreen } from "@siq/shared/lib/android-screen";
 import type {
   NativeCaptureSourcesSnapshot,
   NativeConnectionState,
@@ -502,7 +503,7 @@ export function VoiceProvider({
       typeof window !== "undefined" && window.matchMedia("(pointer: coarse)").matches
     );
     setSupportsScreenShare(
-      Boolean(voiceControls?.nativeEngine) ||
+      Boolean(voiceControls?.nativeEngine || window.SiqAndroid) ||
         (typeof navigator !== "undefined" && Boolean(navigator.mediaDevices?.getDisplayMedia))
     );
   }, []);
@@ -2736,6 +2737,35 @@ export function VoiceProvider({
 
       const room = roomRef.current;
       if (!room) return false;
+
+      if (window.SiqAndroid) {
+        if (wasSharing || isUpdatingScreenShareRef.current) return false;
+        isUpdatingScreenShareRef.current = true;
+        let track: LocalVideoTrack | undefined;
+        try {
+          track = await captureAndroidScreen();
+          if (roomRef.current !== room) {
+            track.stop();
+            return false;
+          }
+          await room.localParticipant.publishTrack(track, {
+            source: Track.Source.ScreenShare, simulcast: false, videoCodec: "vp8",
+            screenShareEncoding: { maxBitrate: 2_500_000, maxFramerate: 15 },
+          });
+          playSound("stream-start");
+          syncParticipants();
+          onOccupancyChanged?.();
+          return true;
+        } catch (error) {
+          track?.stop();
+          if (!(error instanceof DOMException && error.name === "NotAllowedError")) {
+            setError("Could not start Android screen sharing.");
+          }
+          return false;
+        } finally {
+          isUpdatingScreenShareRef.current = false;
+        }
+      }
 
       if (typeof navigator === "undefined" || !navigator.mediaDevices?.getDisplayMedia) {
         setError("Screen sharing is not supported in this mobile browser.");

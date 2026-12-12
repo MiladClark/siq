@@ -891,6 +891,7 @@ function WorkspaceInner({
     }
   }, []);
 
+  const incomingActionRef = useRef<(call: IncomingCallItem, answer: boolean) => void>(() => {});
   const syncVoiceOccupancyOnly = useCallback(async () => {
     if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
     try {
@@ -899,7 +900,19 @@ function WorkspaceInner({
       const data = await res.json();
       applyVoiceOccupancy(data.voiceOccupancy);
       if (data.voiceRoomCreatedAt) setVoiceRoomCreatedAt(data.voiceRoomCreatedAt);
-      if (Array.isArray(data.incomingCalls)) setIncomingCalls(data.incomingCalls);
+      if (Array.isArray(data.incomingCalls)) {
+        setIncomingCalls(data.incomingCalls);
+        const action = document.visibilityState === "visible" && window.SiqAndroid?.takeIncomingAction();
+        if (action) {
+          const [kind, id, started] = action.split(":");
+          const call = data.incomingCalls.find((item: IncomingCallItem) =>
+            item.dmConversationId === id && String(item.startedAtMs) === started
+          );
+          if (call && !dismissedCallKeysRef.current.has(id + ":" + started)) {
+            incomingActionRef.current(call, kind === "answer");
+          }
+        }
+      }
     } catch {
       // ignore transient poll error
     }
@@ -1006,10 +1019,16 @@ function WorkspaceInner({
 
   // Fast 3s live voice occupancy & incoming call refresh
   useEffect(() => {
-    const timer = setInterval(() => {
-      void syncVoiceOccupancyOnly();
-    }, 3000);
-    return () => clearInterval(timer);
+    const refresh = () => void syncVoiceOccupancyOnly();
+    if (window.SiqAndroid) {
+      refresh();
+      document.addEventListener("visibilitychange", refresh);
+    }
+    const timer = setInterval(refresh, 3000);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", refresh);
+    };
   }, [syncVoiceOccupancyOnly]);
 
   // Active incoming DM call (not already joined and not dismissed)
@@ -1423,6 +1442,12 @@ function WorkspaceInner({
   };
   useEffect(() => onSystemNotificationClick((route) => osNoticeClickRef.current(route)), []);
 
+  useEffect(() => {
+    window.SiqAndroid?.monitorCalls(
+      appPrefs.androidCallAlerts && appPrefs.systemNotifications && user.presenceStatus !== "dnd"
+    );
+  }, [appPrefs.androidCallAlerts, appPrefs.systemNotifications, user.presenceStatus]);
+
   // On phones, ask from Join instead of disrupting unrelated taps (including Install).
   useEffect(() => {
     pwaVoiceSession.setNotifications(appPrefs.systemNotifications);
@@ -1692,6 +1717,11 @@ function WorkspaceInner({
     }
   }
 
+  incomingActionRef.current = (call, answer) => {
+    if (answer) handleAcceptIncomingCall(call, false);
+    else void handleRejectIncomingCall(call);
+  };
+
   const handleLeaveVoiceChannel = useCallback(() => {
     const prevChannel = voice.activeChannel;
     if (prevChannel) {
@@ -1738,7 +1768,7 @@ function WorkspaceInner({
       try {
         await onSignedOut();
       } catch {
-        onNotifyRef.current({ kind: "error", title: "Sign-out failed", message: "Could not clear the saved Windows session." });
+        onNotifyRef.current({ kind: "error", title: "Sign-out failed", message: "Could not clear the saved session." });
       }
       return;
     }

@@ -7,6 +7,7 @@ if (server.protocol !== "https:" || server.href !== `${server.origin}/`) {
 
 const config: NextConfig = {
   output: "export",
+  ...(process.env.SIQ_ANDROID === "1" && { distDir: "build/android-ui" }),
   env: { NEXT_PUBLIC_SIQ_API_ORIGIN: server.origin },
   transpilePackages: ["@siq/shared"],
   experimental: { cpus: 2 },

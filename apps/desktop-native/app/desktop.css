@@ -12,6 +12,10 @@ body:has(.siq-desktop-host) {
   background: var(--siq-frame);
 }
 
+.siq-android-host {
+  height: 100dvh;
+}
+
 .siq-desktop-host {
   --siq-desktop-rail-width: 64px;
   --siq-desktop-controls-height: 128px;

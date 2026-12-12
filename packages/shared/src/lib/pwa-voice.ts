@@ -25,7 +25,7 @@ function isWeb() {
 let registration: Promise<ServiceWorkerRegistration | null> | undefined;
 
 export function registerPwaServiceWorker(): Promise<ServiceWorkerRegistration | null> {
-  if (!isWeb() || !window.isSecureContext || !("serviceWorker" in navigator)) {
+  if (!isWeb() || window.SiqAndroid || !window.isSecureContext || !("serviceWorker" in navigator)) {
     return Promise.resolve(null);
   }
   registration ??= navigator.serviceWorker.register("/sw.js", {
@@ -54,6 +54,7 @@ class PwaVoiceSessionManager {
   attachHandlers(handlers: PwaVoiceActionHandlers): () => void {
     if (!isWeb()) return () => {};
     this.handlers = handlers;
+    if (window.SiqAndroid) window.addEventListener("siq:call-action", this.androidAction);
     void registerPwaServiceWorker();
     navigator.serviceWorker?.addEventListener("message", this.handleMessage);
     navigator.serviceWorker?.addEventListener("controllerchange", this.refreshNotification);
@@ -61,6 +62,7 @@ class PwaVoiceSessionManager {
     window.addEventListener("pageshow", this.resume);
     window.addEventListener("pagehide", this.pageHide);
     return () => {
+      window.removeEventListener("siq:call-action", this.androidAction);
       navigator.serviceWorker?.removeEventListener("message", this.handleMessage);
       navigator.serviceWorker?.removeEventListener("controllerchange", this.refreshNotification);
       document.removeEventListener("visibilitychange", this.resume);
@@ -78,7 +80,7 @@ class PwaVoiceSessionManager {
 
   // Called synchronously from the join gesture, before token and microphone awaits.
   requestControls() {
-    if (this.askedForControls || !this.notifications || !isMobileWeb() || typeof Notification === "undefined" ||
+    if (window.SiqAndroid || this.askedForControls || !this.notifications || !isMobileWeb() || typeof Notification === "undefined" ||
         Notification.permission !== "default" || navigator.userActivation?.isActive === false) return;
     try {
       this.askedForControls = true;
@@ -86,14 +88,23 @@ class PwaVoiceSessionManager {
     } catch { /* Permission API unavailable in this browsing mode. */ }
   }
 
+  private androidAction = (event: Event) => {
+    const { action, revision } = (event as CustomEvent).detail;
+    if (this.state && revision === this.revision) this.performAction(action);
+  };
+
   private handleMessage = (event: MessageEvent) => {
     const data = event.data;
     if (data?.type !== "SIQ_VOICE_ACTION" || !this.state ||
         data.startedAt !== this.startedAt || data.revision !== this.revision) return;
-    if (data.action === "toggle-mute") this.handlers?.onToggleMute();
-    if (data.action === "toggle-deafen") this.handlers?.onToggleDeafen();
-    if (data.action === "disconnect") this.handlers?.onDisconnect();
+    this.performAction(data.action);
   };
+
+  private performAction(action: string) {
+    if (action === "toggle-mute") this.handlers?.onToggleMute();
+    if (action === "toggle-deafen") this.handlers?.onToggleDeafen();
+    if (action === "disconnect") this.handlers?.onDisconnect();
+  }
 
   private resume = () => {
     if (!this.state || document.visibilityState !== "visible") return;
@@ -145,6 +156,10 @@ class PwaVoiceSessionManager {
   };
 
   private send(state: PwaVoiceCallState | null) {
+    if (window.SiqAndroid) {
+      window.SiqAndroid.syncCall(!!state, !!state?.muted, !!state?.deafened, ++this.revision);
+      return;
+    }
     if (!("serviceWorker" in navigator)) return;
     const visible = state && this.notifications && typeof Notification !== "undefined" &&
       Notification.permission === "granted";

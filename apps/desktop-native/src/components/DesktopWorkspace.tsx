@@ -38,6 +38,21 @@ function DesktopWorkspaceContent({ chrome }: { chrome?: DesktopChrome }) {
   }, [reload]);
 
   useEffect(() => {
+    if (!window.SiqAndroid || state.view !== "unavailable") return;
+    const retry = () => {
+      if (document.visibilityState === "visible" && navigator.onLine) reload();
+    };
+    const timer = window.setTimeout(retry, 5000);
+    window.addEventListener("online", retry);
+    document.addEventListener("visibilitychange", retry);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener("online", retry);
+      document.removeEventListener("visibilitychange", retry);
+    };
+  }, [reload, state.view]);
+
+  useEffect(() => {
     const controller = new AbortController();
     async function load() {
       try {

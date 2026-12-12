@@ -153,19 +153,10 @@ export default function RootLayout({
     >
       <head>
         <script dangerouslySetInnerHTML={{ __html: APPEARANCE_BOOTSTRAP_SCRIPT }} />
-        {/* The browser may offer installation before React hydrates. */}
+        {/* Android uses the APK download even when Chrome offers web installation. */}
         <script dangerouslySetInnerHTML={{ __html: `
           window.addEventListener("beforeinstallprompt", function (event) {
-            if (!/Android/i.test(navigator.userAgent) || typeof event.prompt !== "function") return;
-            event.preventDefault();
-            window.siqInstallPrompt = event;
-            window.siqInstalled = false;
-            window.dispatchEvent(new Event("siq:install-change"));
-          });
-          window.addEventListener("appinstalled", function () {
-            window.siqInstalled = true;
-            delete window.siqInstallPrompt;
-            window.dispatchEvent(new Event("siq:install-change"));
+            if (/Android/i.test(navigator.userAgent)) event.preventDefault();
           });
         ` }} />
       </head>

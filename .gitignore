@@ -8,6 +8,9 @@ node_modules/
 out/
 build/
 *.tsbuildinfo
+*.keystore
+*.jks
+*.apk
 next-env.d.ts
 
 # Environment & local secrets

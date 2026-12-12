@@ -56,6 +56,10 @@ export function markPresenceOffline() {
  * shows it in Explorer. Resolves with the saved path.
  */
 export async function downloadFile(url: string, name: string): Promise<string | undefined> {
+  if (window.SiqAndroid && desktopToken) {
+    window.SiqAndroid.saveFile(url, name, desktopToken);
+    return undefined;
+  }
   const response = await apiFetch(url);
   if (!response.ok) {
     throw new Error(
@@ -91,17 +95,26 @@ export interface SystemNotice {
 }
 
 export function systemNotificationsSupported(): boolean {
-  return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+  return typeof window !== "undefined" && (!!window.SiqAndroid || "__TAURI_INTERNALS__" in window);
 }
 
 /** Windows toasts need no permission prompt. */
 export async function ensureSystemNotificationPermission(): Promise<boolean> {
+  const android = window.SiqAndroid;
+  if (android) return new Promise((resolve) => {
+    window.addEventListener("siq:notice-permission", event => resolve((event as CustomEvent).detail === true), { once: true });
+    android.requestNotices();
+  });
   return systemNotificationsSupported();
 }
 
 /** Shows a native Windows toast and flashes the taskbar button (notify.rs). */
 export function showSystemNotification(notice: SystemNotice): void {
   if (!systemNotificationsSupported()) return;
+  if (window.SiqAndroid) {
+    window.SiqAndroid.notify(notice.title, notice.body, notice.tag ?? "", notice.route ?? "");
+    return;
+  }
   void import("@tauri-apps/api/core")
     .then(({ invoke }) =>
       invoke("desktop_notify", {
@@ -116,6 +129,11 @@ export function showSystemNotification(notice: SystemNotice): void {
 
 export function onSystemNotificationClick(handler: (route: string) => void): () => void {
   if (!systemNotificationsSupported()) return () => {};
+  if (window.SiqAndroid) {
+    const clicked = (event: Event) => handler((event as CustomEvent).detail);
+    window.addEventListener("siq:notice-click", clicked);
+    return () => window.removeEventListener("siq:notice-click", clicked);
+  }
   let disposed = false;
   let unlisten: (() => void) | null = null;
   void import("@tauri-apps/api/event").then(({ listen }) =>

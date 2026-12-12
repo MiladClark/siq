@@ -1631,7 +1631,7 @@ body {
   flex: none;
   margin: 8px;
 }
-.siq-install button, .siq-call-bar button {
+.siq-install :is(button, a), .siq-call-bar button {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1641,7 +1641,7 @@ body {
   background: var(--siq-fill-2);
   color: var(--siq-text-1);
 }
-.siq-install button {
+.siq-install :is(button, a) {
   width: 100%;
   gap: 8px;
   font-size: 14px;
@@ -1698,7 +1698,7 @@ html[data-theme="cobalt"] .siq-auth-panel .siq-cta { background: #3169d9; }
   margin: 16px 0 0;
   text-align: center;
 }
-.siq-auth-form .siq-install button {
+.siq-auth-form .siq-install :is(button, a) {
   min-height: 48px;
   background: transparent;
   color: var(--siq-text-2);
@@ -1814,7 +1814,7 @@ html[data-theme="cobalt"] .siq-auth-panel .siq-cta { background: #3169d9; }
     border-top: 1px solid var(--siq-fill-3);
     padding-top: 10px;
   }
-  .siq-auth-form .siq-install button { color: #b7bcc7; }
+  .siq-auth-form .siq-install :is(button, a) { color: #b7bcc7; }
   .siq-auth[data-mode="register"] .siq-auth-brand { min-height: 112px; }
   .siq-auth[data-google] .siq-auth-brand { min-height: clamp(94px, 15vh, 152px); }
   .siq-auth[data-google] .siq-auth-panel h1 { margin-bottom: 20px; }

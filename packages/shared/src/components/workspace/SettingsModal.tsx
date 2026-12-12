@@ -2349,7 +2349,7 @@ export function SettingsModal({
                             </p>
                             <p className="text-[11px] text-zinc-500">
                               {systemNoticeBlocked
-                                ? "Blocked by the browser. Allow notifications for this site to turn them on."
+                                ? "Allow notifications in your device settings to turn them on."
                                 : "Show a system notification for messages, calls and requests while siqord is in the background."}
                             </p>
                           </div>
@@ -2372,6 +2372,31 @@ export function SettingsModal({
                             {appPrefs.systemNotifications ? "On" : "Off"}
                           </button>
                         </div>
+
+                        {typeof window !== "undefined" && window.SiqAndroid && (
+                          <div className={`${CARD} flex items-center justify-between gap-3 px-4 py-3.5`}>
+                            <div>
+                              <p className="text-xs font-semibold text-zinc-100">Calls when closed</p>
+                              <p className="text-[11px] text-zinc-400">
+                                {window.SiqAndroid.hasSession()
+                                  ? "Check for calls every 6 seconds with a persistent notification. Uses extra battery and data. Paused during Do Not Disturb."
+                                  : "Sign in with Remember me to receive calls when the app is closed."}
+                              </p>
+                            </div>
+                            <button type="button" aria-pressed={appPrefs.androidCallAlerts}
+                              disabled={!appPrefs.androidCallAlerts && !window.SiqAndroid.hasSession()}
+                              className={togglePillClass(appPrefs.androidCallAlerts)}
+                              onClick={async () => {
+                                if (appPrefs.androidCallAlerts) return onUpdatePrefs({ androidCallAlerts: false });
+                                const ok = await ensureSystemNotificationPermission();
+                                setSystemNoticeBlocked(!ok);
+                                if (ok) onUpdatePrefs({ androidCallAlerts: true, systemNotifications: true });
+                              }}>
+                              <StateDot on={appPrefs.androidCallAlerts} />
+                              {appPrefs.androidCallAlerts ? "On" : "Off"}
+                            </button>
+                          </div>
+                        )}
 
                         <div className={`${CARD} space-y-4 p-4`}>
                           <div className="flex items-center justify-between gap-3">

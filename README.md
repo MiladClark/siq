@@ -32,11 +32,26 @@ Built with Next.js (App Router), Tailwind CSS v4, Drizzle ORM (Neon or standard 
    ```
    Open [http://localhost:3100](http://localhost:3100). The first account you register becomes the workspace admin and automatically creates starter channels (`#general`, `#clips`, `Lounge`, `Gaming`).
 
-## Mobile installation and voice
+## Android APK
+
+The Android client bundles the shared UI, fonts, sounds and LiveKit JS client in the APK. The WebView serves those files locally at the existing installed-client origin `https://tauri.localhost`. The server receives the same authenticated API requests as the Windows client. Keep Android System WebView up to date. Android 8 or newer is required.
+
+Run `pnpm install`, then `pnpm android:build` from the root with JDK 17, Android SDK Platform 36 and Build Tools 36.0.0. Set `JAVA_HOME` and `ANDROID_HOME` to the JDK and SDK directories. The build uses SDK command-line tools directly. Override `SIQ_API_ORIGIN` to target a different HTTPS server. The default is `https://involved.ir`.
+
+The installable test build is `release/android/siqord-debug.apk`. Its local test key lives in `build/android-tools/debug.keystore`. To sign a distribution build, set `SIQ_ANDROID_KEYSTORE`, `SIQ_ANDROID_ALIAS`, `SIQ_ANDROID_STORE_PASS` and `SIQ_ANDROID_KEY_PASS` in the build environment. Protect the key and use it for future updates. Increase the manifest version code for releases. Switching signing keys requires uninstalling the previous build, which clears its local data.
+
+- Sign in with a password or use Google in the external browser. The existing website may label the return button **Open desktop app**. Remembered sessions are encrypted with an Android Keystore key.
+- An active call uses a foreground service with mute, deafen and leave actions. Grant microphone and notification permissions when prompted. Leaving or removing the task ends the active call.
+- For incoming calls after dismissing the app, sign in with **Remember me** and turn on **Settings → Notifications & Audio → Calls when closed**. This optional service checks the voice occupancy API every six seconds while the activity is hidden. The notification can answer with the microphone or decline. The service uses extra battery and data. Doze, network outages or process termination can delay or prevent alerts. Reopen the app after a reboot or force stop. Message notifications still depend on a live client.
+- **Share screen** opens Android's capture consent prompt. Capture runs at up to 15 fps with a 1280-pixel long edge. It includes the selected picture and leaves microphone controls independent. Device playback audio is excluded. End capture in the app or from the sharing notification.
+
+Before distribution, test a two-person call on physical devices. Check lock and unlock, a network switch, Bluetooth, mute and deafen persistence, Android's stop-sharing control, declining an incoming call after swiping away the task, and signing out. Confirm that stopping a share or call clears its corresponding foreground notification.
+
+## Mobile web installation and voice
 
 Serve the app over HTTPS with a reachable LiveKit WSS endpoint. Keep `/manifest.webmanifest`, `/sw.js`, `/offline.html` and `/icons/*` public. Preserve the original Host and X-Forwarded-Proto headers at the reverse proxy.
 
-- **Android** — Open the site in Chrome and use **Install siqord** on the login page or above the profile in the navigation drawer. Confirm **Install**. A Chrome shortcut can coexist with an installed app. Check the app drawer and launch from there.
+- **Android** — Choose **Download APK** on the login page or above the profile in the navigation drawer. The same link appears in the installed PWA. It downloads the [Android 0.1.0 test APK](https://github.com/MiladClark/siq/releases/download/v0.8.9/siqord-v0.1.0-android-test.apk) from the existing v0.8.9 release. Update the pinned URL in `MobileInstall.tsx` when publishing another APK.
 - **iPhone or iPad** — Open in Safari, choose **Share → Add to Home Screen** and enable **Open as Web App** if offered. Launch from the new icon.
 - **Voice** — Allow the microphone and, where available, notifications. The mobile call bar works without notification permission. With two notification slots, **More** opens **Deafen** and **Disconnect**. Available controls depend on the browser and OS.
 - **Background audio** — New mobile profiles default to standard WebRTC suppression. For an existing profile, try Standard noise suppression and 100% input and output gain to avoid optional Web Audio processing. A suspended or terminated page cannot keep a call alive. Notifications here require a live client. There is no server push for incoming calls while the app is closed.
@@ -73,6 +88,7 @@ SIQ normally checks Google's signature against the published keys. If the key en
 ## Workspace layout
 
 - `apps/web` contains the Next.js web app, API, and database code. From the repository root, use `pnpm dev` for local development and `pnpm build` for a production build. The root `.env.local` and `.local-uploads` paths still apply.
+- `apps/android` contains the Android activity, call and screen capture services, session storage and APK build. The Android export of the installed UI goes to `apps/desktop-native/build/android-ui`.
 - `apps/desktop-native` contains the native Rust Windows desktop app (WASAPI + LiveKit Rust SDK + native DeepFilterNet 3 & RNNoise v0.2 + WGC screen capture) and Tauri v2 shell. Use `pnpm desktop:ui` to build the static interface, `pnpm desktop:dev` to run the app, or `pnpm desktop:build` to build the Windows portable executable and NSIS installer.
 - `packages/shared` contains the interface, fonts, sounds, audio worklets, and shared API types. Each app resolves `@/lib/client-api` and `@/lib/voice-controls` to its own implementation.
 

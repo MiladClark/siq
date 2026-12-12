@@ -212,7 +212,7 @@ export function AuthView({
         window.location.assign(data.redirect);
       } else if (onAuthenticated) {
         if (typeof data.token !== "string") {
-          setError("The server does not support desktop sign-in yet.");
+          setError("The server does not support app sign-in yet.");
           return;
         }
         await onAuthenticated(data.token, !isLogin || rememberMe);

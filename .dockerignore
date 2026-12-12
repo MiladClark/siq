@@ -3,6 +3,8 @@
 **/out
 **/.vercel
 build
+release
+apps/android
 **/node_modules
 **/.env
 **/.env.*

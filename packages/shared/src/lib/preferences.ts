@@ -200,6 +200,7 @@ export interface AppPreferences {
   toastsEnabled: boolean;
   /** OS notifications (Windows toast / browser) while the app is in the background */
   systemNotifications: boolean;
+  androidCallAlerts: boolean;
   messageDensity: MessageDensity;
   textScale: TextScale;
   fontPreset: AppFontPreset;
@@ -228,6 +229,7 @@ export const DEFAULT_APP_PREFERENCES: AppPreferences = {
   voiceAudio: DEFAULT_VOICE_AUDIO_SETTINGS,
   toastsEnabled: true,
   systemNotifications: true,
+  androidCallAlerts: false,
   messageDensity: "comfortable",
   textScale: "md",
   fontPreset: "geist",

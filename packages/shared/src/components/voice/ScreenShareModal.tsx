@@ -406,7 +406,12 @@ export function ScreenShareModal({ open, onClose, onStarted }: ScreenShareModalP
             </div>
 
             <div className="min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain px-5 pb-5">
-              {!supportsScreenShare && !isScreenSharing ? (
+              {window.SiqAndroid ? (
+                <div className="space-y-2 text-sm leading-6 text-zinc-300">
+                  <p>{isScreenSharing ? "Your screen is live." : "Choose what to share in the Android prompt."}</p>
+                  <p>Everyone in the call can see the selected content, including visible notifications. Your mic stays under your control. Device audio is off.</p>
+                </div>
+              ) : !supportsScreenShare && !isScreenSharing ? (
                 <div className="space-y-3">
                   <p className="text-[13px] leading-relaxed text-zinc-400">
                     This browser can&apos;t share its screen. Stream a camera instead, or open siq
@@ -825,7 +830,7 @@ export function ScreenShareModal({ open, onClose, onStarted }: ScreenShareModalP
                   <button type="button" onClick={onClose} className="siq-btn siq-btn-ghost">
                     Cancel
                   </button>
-                  <button
+                  {!(window.SiqAndroid && isScreenSharing) && <button
                     type="button"
                     disabled={busy || !canStartNative}
                     onClick={() => void handleStart()}
@@ -845,7 +850,7 @@ export function ScreenShareModal({ open, onClose, onStarted }: ScreenShareModalP
                             ? "Apply"
                             : "Switch source"
                         : "Go live"}
-                  </button>
+                  </button>}
                 </div>
               </div>
             )}
