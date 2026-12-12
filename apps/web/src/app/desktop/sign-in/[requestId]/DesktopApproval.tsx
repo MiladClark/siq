@@ -1,16 +1,17 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { GoogleButton } from "@siq/shared/components/auth/GoogleButton";
 import { markAppReady, SiqordWordmark } from "@siq/shared/components/ui/SplashScreen";
 
 const results = {
   approved: ["Sign-in approved", "Return to the siqord app on your PC. You can close this tab."],
   denied: ["Sign-in cancelled", "This request is closed. You can close this tab."],
-  invalid: ["Request unavailable", "The code was incorrect or the request has ended. Start again from the Windows app."],
+  invalid: ["Request unavailable", "This request has ended. Start again from the Windows app."],
 };
 
-export function DesktopApproval({ requestId, username, remember, error, result }: {
+export function DesktopApproval({ requestId, username, remember, error, result, openApp }: {
+  openApp?: boolean;
   requestId?: string;
   username?: string;
   remember?: boolean;
@@ -18,6 +19,33 @@ export function DesktopApproval({ requestId, username, remember, error, result }
   result?: keyof typeof results;
 }) {
   useEffect(() => markAppReady(), []);
+  const [launchUrl, setLaunchUrl] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+
+  async function launch() {
+    if (!requestId || busy) return;
+    if (launchUrl) {
+      window.location.assign(launchUrl);
+      return;
+    }
+    setBusy(true);
+    try {
+      const response = await fetch("/api/auth/desktop", {
+        method: "POST", redirect: "error", body: new URLSearchParams({ id: requestId, action: "launch" }),
+      });
+      if (!response.ok) throw new Error();
+      const { ticket } = await response.json();
+      if (!/^[A-Za-z0-9_-]{43}$/.test(ticket)) throw new Error();
+      const url = "siqord-login://sign-in/" + requestId + "/" + ticket;
+      setLaunchUrl(url);
+      window.location.assign(url);
+    } catch {
+      setFailed(true);
+    } finally {
+      setBusy(false);
+    }
+  }
   return (
     <main className="grid flex-1 place-items-center overflow-y-auto px-5 py-8">
       <section className="siq-glass w-full max-w-sm space-y-5 rounded-3xl p-6 text-center sm:p-8">
@@ -31,6 +59,15 @@ export function DesktopApproval({ requestId, username, remember, error, result }
             <p className="break-words text-sm text-zinc-300">
               {remember ? "Stay signed in" : "Sign in"} as <strong className="text-zinc-100">@{username}</strong> on this PC.
             </p>
+            {openApp ? (
+              <>
+                {failed && <p role="alert" className="text-sm text-red-300">Sign-in could not finish. Start again from the Windows app.</p>}
+                {launchUrl && <p className="text-sm text-zinc-300">Allow your browser to open siqord. Once the app opens, you can close this tab.</p>}
+                <button type="button" disabled={busy || failed} onClick={launch} className="siq-cta min-h-12 w-full">
+                  {busy ? "Opening…" : "Open desktop app"}
+                </button>
+              </>
+            ) : <>
             <label className="block text-left text-sm font-medium">
               Code shown in the Windows app
               <input required name="code" inputMode="numeric" pattern="[0-9]{8}" maxLength={8} autoComplete="off"
@@ -38,11 +75,12 @@ export function DesktopApproval({ requestId, username, remember, error, result }
             </label>
             <p className="text-left text-sm leading-5 text-zinc-400">Only approve your own sign-in. Never enter a code someone sent you.</p>
             <button name="action" value="approve" className="siq-cta min-h-12 w-full">Approve sign-in</button>
-            <button name="action" value="deny" formNoValidate className="min-h-11 w-full text-sm text-zinc-300">Cancel</button>
+            </>}
+            {!launchUrl && <button disabled={busy} name="action" value="deny" formNoValidate className="min-h-11 w-full text-sm text-zinc-300">Cancel</button>}
           </form>
         ) : (
           <>
-            <p className="text-sm leading-6 text-zinc-300">Sign in to siqord in this browser. Then enter the code from your Windows app to approve it.</p>
+            <p className="text-sm leading-6 text-zinc-300">Sign in to siqord here, then return to the Windows app.</p>
             {error && <p role="alert" className="text-sm text-red-300">{error}</p>}
             <GoogleButton desktopRequest={requestId} invite="" register={false} remember={false} disabled={false} />
           </>

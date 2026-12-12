@@ -21,12 +21,13 @@ export default async function DesktopSignIn({ params, searchParams }: {
   }
   if (googleConfig() && z.string().uuid().safeParse(requestId).success) {
     await ensureAppSchema();
-    const [request] = await getDb().select({ remember: desktopSignIns.remember }).from(desktopSignIns)
+    const [request] = await getDb().select({ remember: desktopSignIns.remember, kind: desktopSignIns.codeHash }).from(desktopSignIns)
       .where(and(eq(desktopSignIns.id, requestId), isNull(desktopSignIns.userId), gt(desktopSignIns.expiresAt, new Date())));
     if (request) {
       const user = await getCurrentUser();
       const { googleError } = await googlePageProps(google);
-      return <DesktopApproval requestId={requestId} username={user?.username} remember={request.remember} error={googleError} />;
+      return <DesktopApproval requestId={requestId} username={user?.username} remember={request.remember}
+        openApp={request.kind === "app:pending"} error={googleError} />;
     }
   }
   return <DesktopApproval result="invalid" />;

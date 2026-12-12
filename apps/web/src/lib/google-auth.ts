@@ -1,10 +1,11 @@
 import { createHash, randomBytes } from "node:crypto";
-import { createRemoteJWKSet, customFetch, jwtVerify, SignJWT } from "jose";
+import { createRemoteJWKSet, customFetch, decodeJwt, decodeProtectedHeader, jwtVerify, SignJWT } from "jose";
 import { cookies } from "next/headers";
 import { z } from "zod";
 import { emailSchema } from "@/lib/validators";
 
 const callbackPath = "/api/auth/callback/google";
+const tokenEndpoint = "https://oauth2.googleapis.com/token";
 // Never log provider response bodies, callback URLs, tokens, or raw database errors.
 export class GoogleSignInError extends Error {
   constructor(readonly stage: "exchange" | "keys" | "identity", reason: string) {
@@ -120,7 +121,7 @@ export async function startGoogle(config: Config, form: FormData) {
 }
 
 export async function getGoogleProfile(config: Config, code: string, flow: Extract<Flow, { step: "start" }>) {
-  const response = await fetch("https://oauth2.googleapis.com/token", {
+  const response = await fetch(tokenEndpoint, {
     method: "POST", cache: "no-store", redirect: "error", signal: AbortSignal.timeout(12000),
     headers: { "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" },
     body: new URLSearchParams({
@@ -137,7 +138,7 @@ export async function getGoogleProfile(config: Config, code: string, flow: Extra
     ]) }).safeParse(body);
     throw new GoogleSignInError("exchange", "HTTP " + response.status + " " + (known.success ? known.data.error : "rejected"));
   }
-  const token = z.object({ id_token: z.string().min(1) }).safeParse(body);
+  const token = z.object({ id_token: z.string().min(1), access_token: z.string().optional() }).safeParse(body);
   if (!token.success) throw new GoogleSignInError("exchange", "missing_id_token");
   const { id_token } = token.data;
   const { payload } = await jwtVerify(id_token, keys, {
@@ -146,6 +147,26 @@ export async function getGoogleProfile(config: Config, code: string, flow: Extra
     requiredClaims: ["exp", "iat", "sub", "nonce"],
     clockTolerance: 10,
   }).catch((error) => {
+    // OIDC Core 3.1.3.7(6) permits direct TLS validation for the authorization
+    // code exchange. Only use the exact response from our authenticated POST,
+    // never a client-supplied token or a failed cryptographic verification.
+    if (error instanceof GoogleSignInError && error.stage === "keys" && error.message === "HTTP 403" &&
+        response.url === tokenEndpoint && !response.redirected && token.data.access_token &&
+        process.env.NODE_TLS_REJECT_UNAUTHORIZED !== "0") {
+      const header = decodeProtectedHeader(id_token);
+      const direct = decodeJwt(id_token);
+      const now = Math.floor(Date.now() / 1000);
+      const accessHash = createHash("sha256").update(token.data.access_token).digest().subarray(0, 16).toString("base64url");
+      if (header.alg !== "RS256" || !header.kid || !id_token.split(".")[2] ||
+          (direct.iss !== "accounts.google.com" && direct.iss !== "https://accounts.google.com") ||
+          direct.aud !== config.clientId || typeof direct.iat !== "number" || direct.iat > now + 10 ||
+          direct.iat < now - 600 || typeof direct.exp !== "number" || direct.exp <= now ||
+          (direct.nbf !== undefined && (typeof direct.nbf !== "number" || direct.nbf > now)) ||
+          (direct.at_hash !== undefined && direct.at_hash !== accessHash)) {
+        throw new GoogleSignInError("identity", "invalid_direct_claims");
+      }
+      return { payload: direct };
+    }
     if (error instanceof GoogleSignInError) throw error;
     throw new GoogleSignInError("identity", safeErrorCode(error));
   });

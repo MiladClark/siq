@@ -22,7 +22,7 @@ function load(file, dependencies, globals = {}) {
   return exports;
 }
 
-function fixture(exchange) {
+function fixture(exchange, blockedKeys = false) {
   const env = {
     AUTH_URL: "https://siq.example", AUTH_SECRET: randomBytes(32).toString("hex"),
     AUTH_GOOGLE_ID: "client-id", AUTH_GOOGLE_SECRET: "client-secret", NODE_ENV: "production",
@@ -35,13 +35,14 @@ function fixture(exchange) {
       get: (name) => jar.get(name),
       set: (name, value, options) => jar.set(name, { value, options }),
     }) },
-    jose: { ...jose, createRemoteJWKSet: () => jose.createLocalJWKSet({ keys: [jwk] }) },
+    jose: blockedKeys ? jose : { ...jose, createRemoteJWKSet: () => jose.createLocalJWKSet({ keys: [jwk] }) },
     zod: { z },
     "@/lib/validators": load("validators", { zod: { z } }),
   }, {
     process: { env }, crypto: webcrypto,
     fetch: async (url, options) => {
       requests.push({ url, ...options });
+      if (String(url).endsWith("/certs")) return new Response(null, { status: 403 });
       if (exchange) return exchange();
       return Response.json({ id_token: new URLSearchParams(options.body).get("code") });
     },
@@ -104,6 +105,30 @@ test("Google errors report only a safe stage and reason", async () => {
     await assert.rejects(auth.getGoogleProfile(config, "private", await auth.readGoogleFlow(config)),
       (error) => error.stage === "exchange" && error.message === expected);
   }
+});
+
+test("blocked JWKS permits only the direct Google HTTPS token response with valid claims", async () => {
+  let token, endpoint = "https://oauth2.googleapis.com/token";
+  const { auth, config } = fixture(() => {
+    const response = Response.json({ id_token: token, access_token: "provider-response" });
+    return Object.defineProperty(response, "url", { value: endpoint });
+  }, true);
+  await auth.startGoogle(config, new URLSearchParams());
+  const flow = await auth.readGoogleFlow(config);
+  async function direct(overrides = {}) {
+    token = await new jose.SignJWT({
+      sub: "stable-id", email: "user@example.com", email_verified: true, nonce: flow.nonce,
+      aud: config.clientId, iss: "https://accounts.google.com",
+      at_hash: createHash("sha256").update("provider-response").digest().subarray(0, 16).toString("base64url"),
+      exp: Math.floor(Date.now() / 1000) + 300, ...overrides,
+    }).setIssuedAt().setProtectedHeader({ alg: "RS256", kid: "test-key" }).sign(privateKey);
+    return auth.getGoogleProfile(config, "server-issued-code", flow);
+  }
+  assert.equal((await direct()).sub, "stable-id");
+  for (const invalid of [{ aud: "other" }, { exp: 1 }, { nonce: "wrong" }, { azp: "wrong" },
+    { iss: "unknown" }, { email_verified: false }, { at_hash: "wrong" }]) await assert.rejects(direct(invalid));
+  endpoint = "https://not-google.example/token";
+  await assert.rejects(direct());
 });
 
 test("Google ID tokens require a valid nonce, issuer, client, expiry and verified email", async () => {

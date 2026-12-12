@@ -26,7 +26,7 @@ import { MobileInstall, useAppPlatform } from "@siq/shared/components/ui/MobileI
 import { apiFetch } from "@/lib/client-api";
 
 interface AuthViewProps {
-  signInViaBrowser?: (remember: boolean, signal: AbortSignal, showCode: (code: string) => void) => Promise<string>;
+  signInViaBrowser?: (remember: boolean, signal: AbortSignal) => Promise<string>;
   googleEnabled?: boolean;
   googleError?: string;
   linkEmail?: string;
@@ -132,7 +132,6 @@ export function AuthView({
   const [inviteCode, setInviteCode] = useState(initialInviteCode.toUpperCase());
   const [submitting, setSubmitting] = useState(false);
   const [browser, setBrowser] = useState<AbortController | null>(null);
-  const [browserCode, setBrowserCode] = useState("");
   useEffect(() => () => browser?.abort(), [browser]);
   const [error, setError] = useState<string | null>(googleError ?? null);
   const [desktopRelease, setDesktopRelease] = useState<LatestDesktopInfo | null>(null);
@@ -173,11 +172,10 @@ export function AuthView({
     const controller = new AbortController();
     const remember = !isLogin || rememberMe;
     setBrowser(controller);
-    setBrowserCode("");
     setSubmitting(true);
     setError(null);
     try {
-      const token = await signInViaBrowser(remember, controller.signal, setBrowserCode);
+      const token = await signInViaBrowser(remember, controller.signal);
       if (controller.signal.aborted) return;
       await onAuthenticated(token, remember);
     } catch (error) {
@@ -355,8 +353,7 @@ export function AuthView({
             )}
             {browser ? (
               <div className="space-y-3 text-center" role="status">
-                <p className="text-sm text-zinc-300">{browserCode ? "Enter this code in your browser within 5 minutes." : "Opening browser…"}</p>
-                {browserCode && <strong className="block select-text font-mono text-3xl tracking-widest text-emerald-300">{browserCode}</strong>}
+                <p className="text-sm leading-6 text-zinc-300">Sign in through your browser, then select <strong className="text-zinc-100">Open desktop app</strong> to return here.</p>
                 <button type="button" className="min-h-11 text-sm font-medium" onClick={() => browser.abort()}>Cancel sign-in</button>
               </div>
             ) : offerGoogle && signInViaBrowser ? (

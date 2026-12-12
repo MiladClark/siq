@@ -314,6 +314,27 @@ fn desktop_sync_voice_state(
 }
 
 #[tauri::command]
+fn desktop_prepare_sign_in() -> Result<(), String> {
+  #[cfg(windows)]
+  {
+    use winreg::{enums::HKEY_CURRENT_USER, RegKey};
+    // Register on demand so portable builds and in-place updates target the
+    // running executable. No admin privileges or Google credentials required.
+    let register = || -> std::io::Result<()> {
+      let exe = std::env::current_exe()?;
+      let (protocol, _) = RegKey::predef(HKEY_CURRENT_USER)
+        .create_subkey(r"Software\Classes\siqord-login")?;
+      protocol.set_value("", &"URL:siqord sign-in")?;
+      protocol.set_value("URL Protocol", &"")?;
+      let (command, _) = protocol.create_subkey(r"shell\open\command")?;
+      command.set_value("", &format!(r#""{}" "%1""#, exe.display()))
+    };
+    register().map_err(|_| "Could not register the siqord sign-in link.".to_owned())?;
+  }
+  Ok(())
+}
+
+#[tauri::command]
 fn desktop_reveal_window(app: AppHandle) {
   reveal_main_window(&app);
 }
@@ -359,7 +380,10 @@ pub fn run() {
   let builder = builder.manage(voice::engine::NativeVoiceEngine::default());
 
   builder
-    .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+    .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+      if let Some(link) = args.get(1).filter(|s| s.starts_with("siqord-login://sign-in/") && s.len() <= 128) {
+        let _ = app.emit("siq://sign-in", link);
+      }
       reveal_main_window(app);
     }))
     .plugin(tauri_plugin_opener::init())
@@ -530,6 +554,7 @@ pub fn run() {
       #[cfg(windows)]
       voice::native_voice_stop_mic_test,
       desktop_reveal_window,
+      desktop_prepare_sign_in,
       desktop_quit
     ])
     .run(tauri::generate_context!())

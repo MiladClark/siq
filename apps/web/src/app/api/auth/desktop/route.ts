@@ -1,5 +1,5 @@
 import { createHash, createHmac, randomBytes, randomInt, randomUUID } from "node:crypto";
-import { and, eq, gt, isNotNull, isNull, lte } from "drizzle-orm";
+import { and, eq, gt, isNotNull, isNull, lte, notLike } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { isDesktopRequest } from "@siq/shared/lib/desktop-origin";
@@ -10,14 +10,15 @@ import { createSignInResponse, getCurrentUser, serializePrivateUser } from "@/li
 import { googleConfig } from "@/lib/google-auth";
 
 const command = z.union([
-  z.object({ action: z.literal("start"), remember: z.boolean() }),
+  z.object({ action: z.enum(["start", "open"]), remember: z.boolean() }),
   z.object({
     action: z.enum(["poll", "cancel"]), id: z.string().uuid(),
     verifier: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
+    ticket: z.string().regex(/^[A-Za-z0-9_-]{43}$/).optional(),
   }),
 ]);
 const decision = z.object({
-  id: z.string().uuid(), action: z.enum(["approve", "deny"]), code: z.string().optional(),
+  id: z.string().uuid(), action: z.enum(["launch", "approve", "deny"]), code: z.string().optional(),
 });
 const headers = { "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" };
 const status = (code: number) => new Response(null, { status: code, headers });
@@ -39,6 +40,15 @@ export async function POST(request: Request) {
     const { id, action, code } = parsed.data;
     const db = getDb();
     const available = and(eq(pending.id, id), isNull(pending.userId), gt(pending.expiresAt, new Date()));
+    if (action === "launch") {
+      // The URL handler supplies this half of the exchange. The originating
+      // app keeps the other half, so forwarding the browser link cannot sign it in.
+      const ticket = randomBytes(32).toString("base64url");
+      const approved = await db.update(pending).set({ userId: user.id, codeHash: "app:" + hash(ticket) })
+        .where(and(available, eq(pending.codeHash, "app:pending"))).returning();
+      if (!approved.length) return status(410);
+      return NextResponse.json({ ticket }, { headers });
+    }
     const finish = (result: string) => NextResponse.redirect(
       new URL("/desktop/sign-in/" + id + "?result=" + result, config.origin), { status: 303, headers },
     );
@@ -57,13 +67,14 @@ export async function POST(request: Request) {
   await ensureAppSchema();
   const db = getDb();
   const input = parsed.data;
-  if (input.action === "start") {
+  if ("remember" in input) {
     const id = randomUUID();
     const verifier = randomBytes(32).toString("base64url");
-    const code = randomInt(100000000).toString().padStart(8, "0");
+    // Only the legacy v0.8.8 client uses a manual code.
+    const code = input.action === "start" ? randomInt(100000000).toString().padStart(8, "0") : undefined;
     await db.delete(pending).where(lte(pending.expiresAt, new Date()));
     await db.insert(pending).values({
-      id, verifierHash: hash(verifier), codeHash: codeHash(id, code), remember: input.remember,
+      id, verifierHash: hash(verifier), codeHash: code ? codeHash(id, code) : "app:pending", remember: input.remember,
       expiresAt: new Date(Date.now() + 5 * 60_000),
     });
     return NextResponse.json({ id, verifier, code }, { headers });
@@ -79,7 +90,8 @@ export async function POST(request: Request) {
   if (!row) return status(410);
   if (!row.userId) return status(202);
   // Only the winning poll can issue a desktop session, even across server replicas.
-  const [grant] = await db.delete(pending).where(and(valid, isNotNull(pending.userId))).returning();
+  const proof = input.ticket ? eq(pending.codeHash, "app:" + hash(input.ticket)) : notLike(pending.codeHash, "app:%");
+  const [grant] = await db.delete(pending).where(and(valid, isNotNull(pending.userId), proof)).returning();
   if (!grant?.userId) return status(410);
   const [user] = await db.select().from(users).where(eq(users.id, grant.userId));
   if (!user) return status(410);

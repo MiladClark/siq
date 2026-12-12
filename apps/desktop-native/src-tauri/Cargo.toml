@@ -1,6 +1,6 @@
 [package]
 name = "siq-desktop-native"
-version = "0.8.8"
+version = "0.8.9"
 description = "siq — Native Windows Desktop Client (Rust + Tauri v2)"
 authors = ["siq"]
 edition = "2021"
@@ -27,6 +27,7 @@ tokio = { version = "1", features = ["rt-multi-thread", "fs", "io-util", "sync",
 sha2 = "0.10"
 
 [target.'cfg(windows)'.dependencies]
+winreg = "0.56"
 windows-sys = { version = "0.61", features = ["Win32_Security_Credentials"] }
 # hide WebView2's own screen-sharing bar (share_bar.rs); versions match what wry links
 webview2-com = "0.39"

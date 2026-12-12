@@ -59,7 +59,9 @@ Set these server-side runtime variables in Coolify or the root `.env.local` and 
 
 Create the initial administrator with a password. Google sign-in stays hidden until the database and credentials are ready. New Google users receive a member account and can optionally set a password in **My Account → Password & Security** on the website within ten minutes of Google sign-in. Matching an existing email requires the original password once. Later Google sign-ins use the Google subject ID. Invite links resume after sign-in.
 
-Windows opens the SIQ website in the default browser. Sign in there if needed, verify the displayed SIQ username, then enter the eight digits shown on your own PC. The request expires after five minutes or one wrong code. The desktop app redeems the approval once using a separate random verifier. Only the website uses Google OAuth. Windows receives a SIQ desktop session and needs no Google credentials. The desktop build's `SIQ_API_ORIGIN` and the website's `AUTH_URL` must point at the same HTTPS origin.
+Windows opens the SIQ website in the default browser. Sign in if needed, check the displayed username and choose **Open desktop app**. Windows 0.8.9+ registers the `siqord-login` URL handler for the current user when sign-in starts. The return link supplies a single-use ticket and only the original app holds the matching verifier. The request expires after five minutes. Older 0.8.8 clients can still enter their code. Only the website uses Google OAuth. The desktop build's `SIQ_API_ORIGIN` and the website's `AUTH_URL` must point at the same HTTPS origin.
+
+SIQ normally checks Google's signature against the published keys. If the key endpoint specifically returns HTTP 403, SIQ accepts only the ID token delivered directly by Google's authenticated HTTPS token endpoint, following [OpenID Connect Core §3.1.3.7](https://openid.net/specs/openid-connect-core-1_0.html#IDTokenValidation). Invalid signatures and browser-supplied tokens cannot use this path.
 
 ## Deployment on Vercel
 

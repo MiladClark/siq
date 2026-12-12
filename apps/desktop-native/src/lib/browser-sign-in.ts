@@ -1,3 +1,5 @@
+import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import { apiFetch, desktopServerOrigin } from "./client-api";
 
 function send(body: object, signal?: AbortSignal) {
@@ -9,55 +11,50 @@ function send(body: object, signal?: AbortSignal) {
   });
 }
 
-function waitForPoll(signal: AbortSignal) {
-  return new Promise<void>((resolve, reject) => {
-    signal.throwIfAborted();
-    const cancel = () => {
-      clearTimeout(timer);
-      reject(signal.reason);
-    };
-    const timer = setTimeout(() => {
-      signal.removeEventListener("abort", cancel);
-      resolve();
-    }, 2500);
-    signal.addEventListener("abort", cancel, { once: true });
-  });
-}
-
-export async function signInViaBrowser(remember: boolean, signal: AbortSignal, showCode: (code: string) => void) {
+export async function signInViaBrowser(remember: boolean, signal: AbortSignal) {
   const failed = new Error("Could not sign in through your browser. Try again.");
-  const ended = new Error("The sign-in request ended. Start again to get a new code.");
+  const ended = new Error("The sign-in request ended. Please try again.");
   if (!desktopServerOrigin) throw failed;
-  const response = await send({ action: "start", remember }, signal).catch(() => null);
+  await invoke("desktop_prepare_sign_in").catch(() => { throw failed; });
+  const response = await send({ action: "open", remember }, signal).catch(() => null);
   if (!response?.ok) throw failed;
-  const { id, verifier, code } = await response.json();
-  if (!/^[0-9a-f-]{36}$/.test(id) || !/^\d{8}$/.test(code) || typeof verifier !== "string") throw failed;
+  const { id, verifier } = await response.json();
+  if (!/^[0-9a-f-]{36}$/.test(id) || typeof verifier !== "string") throw failed;
   let complete = false;
+  let unlisten: (() => void) | undefined;
+  const wait = AbortSignal.any([signal, AbortSignal.timeout(300_000)]);
   try {
-    // The browser receives only a request ID. The verifier remains in this process.
-    const { invoke } = await import("@tauri-apps/api/core");
-    signal.throwIfAborted();
-    showCode(code);
+    // Both the locally held verifier and the ticket from the OS link are
+    // required. Ignore unsolicited returns and links for another sign-in.
+    let resolveTicket!: (ticket: string) => void;
+    const returned = new Promise<string>((resolve) => { resolveTicket = resolve; });
+    unlisten = await listen<string>("siq://sign-in", ({ payload }) => {
+      const prefix = "siqord-login://sign-in/" + id + "/";
+      if (typeof payload !== "string" || !payload.startsWith(prefix)) return;
+      const ticket = payload.slice(prefix.length);
+      if (/^[A-Za-z0-9_-]{43}$/.test(ticket)) resolveTicket(ticket);
+    });
+    wait.throwIfAborted();
     const url = desktopServerOrigin + "/desktop/sign-in/" + id;
     await invoke("plugin:opener|open_url", { url, with: null });
-    const expires = Date.now() + 300_000;
-    while (Date.now() < expires) {
-      await waitForPoll(signal);
-      const poll = await send({ action: "poll", id, verifier }, signal);
-      if (poll.status === 202) continue;
-      if (poll.status === 410) throw ended;
-      if (!poll.ok) throw failed;
-      const { token } = await poll.json();
-      if (typeof token !== "string" || !token) throw failed;
-      signal.throwIfAborted();
-      complete = true;
-      void invoke("desktop_reveal_window").catch(() => {});
-      return token as string;
-    }
-    throw ended;
+    wait.throwIfAborted();
+    const ticket = await Promise.race([
+      returned,
+      new Promise<never>((_, reject) => wait.addEventListener("abort", () => reject(ended), { once: true })),
+    ]);
+    const result = await send({ action: "poll", id, verifier, ticket }, wait);
+    if (result.status === 410) throw ended;
+    if (result.status !== 200) throw failed;
+    const { token } = await result.json();
+    if (typeof token !== "string" || !token) throw failed;
+    wait.throwIfAborted();
+    complete = true;
+    void invoke("desktop_reveal_window").catch(() => {});
+    return token as string;
   } catch (error) {
     throw error === ended ? ended : failed;
   } finally {
+    unlisten?.();
     if (!complete) void send({ action: "cancel", id, verifier }).catch(() => {});
   }
 }
