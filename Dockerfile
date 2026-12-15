@@ -26,9 +26,8 @@ COPY apps/web/scripts/db-bootstrap.mjs ./apps/web/scripts/db-bootstrap.mjs
 WORKDIR /app/apps/web
 CMD ["node", "scripts/db-bootstrap.mjs"]
 
-FROM base AS builder
+FROM deps AS builder
 WORKDIR /app
-COPY --from=deps /app/ ./
 COPY . .
 ARG NEXT_PUBLIC_LIVEKIT_URL=""
 ENV NEXT_PUBLIC_LIVEKIT_URL=${NEXT_PUBLIC_LIVEKIT_URL}

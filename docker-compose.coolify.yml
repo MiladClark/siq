@@ -6,7 +6,7 @@
 #   LIVEKIT_NODE_IP=<server public IPv4>            (advertised to WebRTC clients)
 # Mirrors for a host that cannot reach Docker Hub or npm, e.g.
 #   NODE_IMAGE=docker-mirror.liara.ir/library/node:22-alpine
-#   NPM_REGISTRY=https://registry.npmmirror.com
+#   NPM_REGISTRY=https://package-mirror.liara.ir/repository/npm
 #   POSTGRES_IMAGE=docker-mirror.liara.ir/library/postgres:17-alpine
 #   LIVEKIT_IMAGE=docker-mirror.liara.ir/livekit/livekit-server:v1.13.11
 #
