@@ -98,7 +98,19 @@ const APPEARANCE_BOOTSTRAP_SCRIPT = `
       r.dataset.font = p.fontPreset;
     }
     if (p && typeof p.theme === "string") {
-      var legacyMap = { cyan: "teal", forest: "emerald", crimson: "rose", mocha: "amber", indigo: "cobalt", violet: "cobalt", slate: "cobalt" };
+      var legacyMap = {
+        emerald: "forest",
+        cyan: "ocean",
+        teal: "ocean",
+        rose: "crimson",
+        mocha: "sunset",
+        amber: "sunset",
+        coral: "sunset",
+        silver: "onyx",
+        indigo: "chroma",
+        violet: "chroma",
+        slate: "raincloud"
+      };
       r.dataset.theme = legacyMap[p.theme] || p.theme;
     }
     var parse = function(hx){
@@ -107,8 +119,16 @@ const APPEARANCE_BOOTSTRAP_SCRIPT = `
       return [parseInt(h.slice(0,2),16), parseInt(h.slice(2,4),16), parseInt(h.slice(4,6),16)];
     };
     var mix = function(a,b,w){
+      w = Math.max(0, Math.min(1, w));
       var c = function(x,y){ return Math.round(x*(1-w)+y*w).toString(16).padStart(2,"0"); };
       return "#" + c(a[0],b[0]) + c(a[1],b[1]) + c(a[2],b[2]);
+    };
+    var mixT = function(a,b,w){
+      w = Math.max(0, Math.min(1, w));
+      return [Math.round(a[0]*(1-w)+b[0]*w), Math.round(a[1]*(1-w)+b[1]*w), Math.round(a[2]*(1-w)+b[2]*w)];
+    };
+    var toHex = function(rgb){
+      return "#" + rgb[0].toString(16).padStart(2,"0") + rgb[1].toString(16).padStart(2,"0") + rgb[2].toString(16).padStart(2,"0");
     };
     var lum = function(rgb){
       var f = function(v){ var c=v/255; return c<=0.03928 ? c/12.92 : Math.pow((c+0.055)/1.055,2.4); };
@@ -116,7 +136,9 @@ const APPEARANCE_BOOTSTRAP_SCRIPT = `
     };
     var aRgb = parse(p && p.customAccentHex);
     var bRgb = parse(p && p.customBgHex);
-    var st = Math.max(0, Math.min(100, typeof p.surfaceTintStrength === "number" ? p.surfaceTintStrength : 55)) / 100;
+    var b2Rgb = parse(p && p.customBgSecondaryHex);
+    var st = Math.max(0, Math.min(100, typeof p.surfaceTintStrength === "number" ? p.surfaceTintStrength : 65)) / 100;
+    var ang = typeof p.customGradientAngle === "number" ? ((Math.round(p.customGradientAngle) % 360) + 360) % 360 : 135;
     if (aRgb) {
       r.style.setProperty("--color-emerald-200", mix(aRgb,[255,255,255],0.62));
       r.style.setProperty("--color-emerald-300", mix(aRgb,[255,255,255],0.42));
@@ -126,35 +148,54 @@ const APPEARANCE_BOOTSTRAP_SCRIPT = `
       r.style.setProperty("--siq-accent-rgb", aRgb[0] + " " + aRgb[1] + " " + aRgb[2]);
       r.style.setProperty("--siq-accent-fg", lum(aRgb) > 0.42 ? "#09090b" : "#ffffff");
     }
-    if (bRgb) {
+    if (bRgb || b2Rgb || aRgb) {
+      var rawA = bRgb || b2Rgb || aRgb;
+      var rawB = b2Rgb || (bRgb ? mixT(bRgb, aRgb || [12,14,24], 0.35) : aRgb);
+      var normS = function(rgb){
+        var l = lum(rgb);
+        if (mode === "light") {
+          var t = l < 0.5 ? mixT(rgb, [246,248,252], 0.72) : rgb;
+          return mixT([244,246,249], t, st);
+        }
+        var dt = l > 0.16 ? mixT(rgb, [11,12,17], 0.56) : rgb;
+        return mixT([18,19,24], dt, st);
+      };
+      var sA = normS(rawA);
+      var sB = normS(rawB);
+      var mid = mixT(sA, sB, 0.5);
       if (mode === "light") {
-        var lb = lum(bRgb) < 0.45 ? [Math.round(246*(1-0.16*st)+bRgb[0]*0.16*st), Math.round(248*(1-0.16*st)+bRgb[1]*0.16*st), Math.round(251*(1-0.16*st)+bRgb[2]*0.16*st)] : bRgb;
-        r.style.setProperty("--siq-frame", mix(lb,[15,23,42],0.06));
-        r.style.setProperty("--siq-sidebar", mix(lb,[15,23,42],0.025));
-        r.style.setProperty("--siq-content", mix(lb,[255,255,255],0.55));
-        r.style.setProperty("--siq-raised", mix(lb,[255,255,255],0.85));
-        r.style.setProperty("--siq-sunken", mix(lb,[15,23,42],0.09));
+        var lf = mixT(sA, [15,23,42], 0.045), lfe = mixT(sB, [15,23,42], 0.03);
+        var ls = mixT(sA, [255,255,255], 0.28), lse = mixT(sB, [255,255,255], 0.38);
+        var lc1 = mixT(sA, [255,255,255], 0.58), lc2 = mixT(mid, [255,255,255], 0.68), lc3 = mixT(sB, [255,255,255], 0.78);
+        var lr = mixT(mid, [255,255,255], 0.9), lsu = mixT(sA, [15,23,42], 0.08);
+        var ld1 = mixT(sA, aRgb || sB, 0.22 + 0.16 * st), ld2 = mixT(sB, [255,255,255], 0.35);
+        r.style.setProperty("--siq-frame", toHex(lf));
+        r.style.setProperty("--siq-sidebar", toHex(ls));
+        r.style.setProperty("--siq-content", toHex(lc2));
+        r.style.setProperty("--siq-raised", toHex(lr));
+        r.style.setProperty("--siq-sunken", toHex(lsu));
+        r.style.setProperty("--siq-dock", toHex(ld1));
+        r.style.setProperty("--siq-frame-bg", "linear-gradient(180deg," + toHex(lf) + " 0%," + toHex(lfe) + " 100%)");
+        r.style.setProperty("--siq-sidebar-bg", "linear-gradient(180deg," + toHex(ls) + " 0%," + toHex(lse) + " 100%)");
+        r.style.setProperty("--siq-content-bg", "linear-gradient(" + ang + "deg," + toHex(lc1) + " 0%," + toHex(lc2) + " 52%," + toHex(lc3) + " 100%)");
+        r.style.setProperty("--siq-dock-bg", "linear-gradient(135deg," + toHex(ld1) + " 0%," + toHex(ld2) + " 100%)");
       } else {
-        var db = lum(bRgb) > 0.12 ? [Math.round(13*(1-0.24*st)+bRgb[0]*0.24*st), Math.round(14*(1-0.24*st)+bRgb[1]*0.24*st), Math.round(18*(1-0.24*st)+bRgb[2]*0.24*st)] : bRgb;
-        r.style.setProperty("--siq-frame", mix(db,[0,0,0],0.28));
-        r.style.setProperty("--siq-sidebar", mix(db,[255,255,255],0.02));
-        r.style.setProperty("--siq-content", mix(db,[255,255,255],0.055));
-        r.style.setProperty("--siq-raised", mix(db,[255,255,255],0.105));
-        r.style.setProperty("--siq-sunken", mix(db,[0,0,0],0.18));
-      }
-    } else if (aRgb) {
-      if (mode === "light") {
-        r.style.setProperty("--siq-frame", mix([236,239,244],aRgb,0.18*st));
-        r.style.setProperty("--siq-sidebar", mix([244,246,250],aRgb,0.12*st));
-        r.style.setProperty("--siq-content", mix([252,253,255],aRgb,0.05*st));
-        r.style.setProperty("--siq-raised", mix([255,255,255],aRgb,0.02*st));
-        r.style.setProperty("--siq-sunken", mix([230,234,241],aRgb,0.15*st));
-      } else {
-        r.style.setProperty("--siq-frame", mix([9,10,13],aRgb,0.11*st));
-        r.style.setProperty("--siq-sidebar", mix([15,16,21],aRgb,0.13*st));
-        r.style.setProperty("--siq-content", mix([19,21,26],aRgb,0.13*st));
-        r.style.setProperty("--siq-raised", mix([26,28,35],aRgb,0.16*st));
-        r.style.setProperty("--siq-sunken", mix([11,12,16],aRgb,0.11*st));
+        var df = mixT(sA, [0,0,0], 0.28), dfe = mixT(sB, [0,0,0], 0.34);
+        var ds = mixT(sA, [255,255,255], 0.035), dse = mixT(sB, [0,0,0], 0.12);
+        var dc1 = mixT(sA, [255,255,255], 0.02), dc2 = mixT(mid, [255,255,255], 0.04), dc3 = mixT(sB, [0,0,0], 0.2);
+        var dr = mixT(mid, [255,255,255], 0.1), dsu = mixT(sA, [0,0,0], 0.32);
+        var dd1 = mixT(sA, aRgb || rawA, 0.26 * st + 0.12), dd2 = mixT(sB, [255,255,255], 0.04);
+        var ga = (0.04 + 0.18 * st).toFixed(2), gr = aRgb || rawA;
+        r.style.setProperty("--siq-frame", toHex(df));
+        r.style.setProperty("--siq-sidebar", toHex(ds));
+        r.style.setProperty("--siq-content", toHex(dc2));
+        r.style.setProperty("--siq-raised", toHex(dr));
+        r.style.setProperty("--siq-sunken", toHex(dsu));
+        r.style.setProperty("--siq-dock", toHex(dd1));
+        r.style.setProperty("--siq-frame-bg", "linear-gradient(180deg," + toHex(df) + " 0%," + toHex(dfe) + " 100%)");
+        r.style.setProperty("--siq-sidebar-bg", "linear-gradient(180deg," + toHex(ds) + " 0%," + toHex(dse) + " 100%)");
+        r.style.setProperty("--siq-content-bg", "radial-gradient(95% 85% at 85% 15%,rgb(" + gr[0] + " " + gr[1] + " " + gr[2] + " / " + ga + ") 0%,transparent 58%),linear-gradient(" + ang + "deg," + toHex(dc1) + " 0%," + toHex(dc2) + " 50%," + toHex(dc3) + " 100%)");
+        r.style.setProperty("--siq-dock-bg", "linear-gradient(135deg," + toHex(dd1) + " 0%," + toHex(dd2) + " 100%)");
       }
     }
   } catch (e) {}

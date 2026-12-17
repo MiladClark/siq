@@ -7,7 +7,7 @@
 html:has(.siq-desktop-host),
 body:has(.siq-desktop-host) {
   overflow: hidden;
-  background: var(--siq-frame);
+  background: var(--siq-frame-bg, var(--siq-frame));
 }
 
 .siq-android-host {
@@ -20,7 +20,7 @@ body:has(.siq-desktop-host) {
   --siq-shell-radius: 8px;
   height: 100dvh;
   overflow: clip;
-  background: var(--siq-frame);
+  background: var(--siq-frame-bg, var(--siq-frame));
 }
 
 .siq-desktop-shell {
@@ -29,7 +29,7 @@ body:has(.siq-desktop-host) {
   height: 100%;
   width: 100%;
   min-height: 0;
-  background: var(--siq-frame);
+  background: var(--siq-frame-bg, var(--siq-frame));
 }
 
 .siq-desktop-titlebar {
@@ -38,7 +38,7 @@ body:has(.siq-desktop-host) {
   height: var(--siq-desktop-titlebar-height);
   align-items: stretch;
   justify-content: space-between;
-  background: var(--siq-frame);
+  background: transparent;
   user-select: none;
   z-index: 60;
 }

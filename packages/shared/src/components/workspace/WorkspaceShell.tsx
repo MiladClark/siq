@@ -4337,6 +4337,8 @@ function WorkspaceInner({
           )}
 
           {/* Persistent Active Voice / DM Call Connection Dock */}
+          {!voice.activeChannel && <MobileInstall />}
+          <div className="siq-dock-shell">
           <AnimatePresence>
             {isVoiceConnected && voice.activeChannel && (
               <motion.div
@@ -4344,7 +4346,7 @@ function WorkspaceInner({
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: 8 }}
                 transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-                className="relative mx-2 mb-1.5 rounded-[var(--siq-r-md)] bg-[var(--siq-fill-1)] p-1.5"
+                className="siq-voice-dock relative p-2"
               >
                 <div className="flex items-center gap-2 py-0.5 pl-0.5">
                   <ConnectionStatusButton
@@ -4465,8 +4467,7 @@ function WorkspaceInner({
           </AnimatePresence>
 
           {/* Persistent Bottom Profile Dock */}
-          {!voice.activeChannel && <MobileInstall />}
-          <div className="siq-profile-dock px-2 pb-2">
+          <div className="siq-profile-dock p-1">
             <div className="siq-profile-card flex items-center justify-between gap-1 p-1">
               <button
                 type="button"
@@ -4512,6 +4513,7 @@ function WorkspaceInner({
                 <Settings aria-hidden="true" className="size-4" />
               </button>
             </div>
+          </div>
           </div>
         </aside>
       </div>

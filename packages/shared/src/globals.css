@@ -118,53 +118,115 @@ html[data-font="rubik"] {
   --siq-hairline-strong: rgb(255 255 255 / 0.1);
 }
 
-/* ---------------------------------------------------------------- 7 Curated Full-Surface Themes (Dark Mode)
- * Every theme shifts BOTH the accent scale AND all 5 app surface backgrounds
- * (--siq-frame, --siq-sidebar, --siq-content, --siq-raised, --siq-sunken). */
+/* ---------------------------------------------------------------- 10 Discord-Inspired Multi-Layer Themes (Dark Mode)
+ * Every theme sets BOTH solid fallback tokens AND layered background gradients
+ * (--siq-frame-bg, --siq-sidebar-bg, --siq-content-bg, --siq-dock-bg). */
 :root,
-html[data-theme="cobalt"] {
-  --siq-accent-rgb: 76 154 255;
+html[data-theme="onyx"] {
+  --siq-accent-rgb: 88 101 242;
   --siq-accent-fg: #ffffff;
-  --color-emerald-200: #c7e0ff;
-  --color-emerald-300: #99c8ff;
-  --color-emerald-400: #79b6ff;
-  --color-emerald-500: #4c9aff;
-  --color-emerald-600: #2563eb;
-  --siq-frame: #090d16;
-  --siq-sidebar: #0e1422;
-  --siq-content: #131b2c;
-  --siq-raised: #1a2438;
-  --siq-sunken: #0b101b;
+  --color-emerald-200: #c7d0fc;
+  --color-emerald-300: #a5b4fc;
+  --color-emerald-400: #7983f5;
+  --color-emerald-500: #5865f2;
+  --color-emerald-600: #4752c4;
+  --siq-frame: #121214;
+  --siq-sidebar: #17171a;
+  --siq-content: #1b1b1f;
+  --siq-raised: #232329;
+  --siq-sunken: #0f0f12;
+  --siq-dock: #1f2029;
+  --siq-frame-bg: linear-gradient(180deg, #111114 0%, #151518 100%);
+  --siq-sidebar-bg: linear-gradient(180deg, #18181c 0%, #151519 100%);
+  --siq-content-bg: linear-gradient(145deg, #1d1d22 0%, #19191d 55%, #16161a 100%);
+  --siq-dock-bg: linear-gradient(135deg, #22232d 0%, #1a1b22 100%);
 }
-html[data-theme="emerald"] {
-  --siq-accent-rgb: 16 185 129;
-  --siq-accent-fg: #04150e;
-  --color-emerald-200: #a7f3d0;
-  --color-emerald-300: #6ee7b7;
-  --color-emerald-400: #34d399;
-  --color-emerald-500: #10b981;
-  --color-emerald-600: #059669;
-  --siq-frame: #08100d;
-  --siq-sidebar: #0c1714;
-  --siq-content: #111e1a;
-  --siq-raised: #172823;
-  --siq-sunken: #0a1310;
+html[data-theme="cobalt"] {
+  --siq-accent-rgb: 88 101 242;
+  --siq-accent-fg: #ffffff;
+  --color-emerald-200: #c7d2fe;
+  --color-emerald-300: #a5b4fc;
+  --color-emerald-400: #818cf8;
+  --color-emerald-500: #5865f2;
+  --color-emerald-600: #3b49df;
+  --siq-frame: #080b1c;
+  --siq-sidebar: #0e1538;
+  --siq-content: #0d1333;
+  --siq-raised: #162052;
+  --siq-sunken: #060917;
+  --siq-dock: #21308a;
+  --siq-frame-bg: linear-gradient(180deg, #070a19 0%, #0d1438 100%);
+  --siq-sidebar-bg: linear-gradient(180deg, #0c1232 0%, #121b4b 58%, #0c1234 100%);
+  --siq-content-bg:
+    radial-gradient(110% 85% at 86% 14%, rgb(37 56 158 / 0.28) 0%, transparent 56%),
+    linear-gradient(135deg, #090d24 0%, #121944 48%, #070a1c 100%);
+  --siq-dock-bg: linear-gradient(135deg, #21308a 0%, #19246b 55%, #141c54 100%);
 }
-html[data-theme="teal"] {
-  --siq-accent-rgb: 20 184 166;
-  --siq-accent-fg: #031514;
+html[data-theme="chroma"] {
+  --siq-accent-rgb: 157 107 255;
+  --siq-accent-fg: #ffffff;
+  --color-emerald-200: #e9d5ff;
+  --color-emerald-300: #d8b4fe;
+  --color-emerald-400: #c084fc;
+  --color-emerald-500: #9d6bff;
+  --color-emerald-600: #7c3aed;
+  --siq-frame: #12091c;
+  --siq-sidebar: #1d102e;
+  --siq-content: #170c26;
+  --siq-raised: #26153d;
+  --siq-sunken: #0d0615;
+  --siq-dock: #3d278c;
+  --siq-frame-bg: linear-gradient(180deg, #12091c 0%, #1b0e2a 100%);
+  --siq-sidebar-bg: linear-gradient(180deg, #180d26 0%, #241336 60%, #170e29 100%);
+  --siq-content-bg:
+    radial-gradient(95% 85% at 15% 15%, rgb(124 58 237 / 0.24) 0%, transparent 55%),
+    radial-gradient(85% 80% at 88% 85%, rgb(219 39 119 / 0.18) 0%, transparent 58%),
+    linear-gradient(135deg, #140b21 0%, #1f102f 50%, #0e1026 100%);
+  --siq-dock-bg: linear-gradient(135deg, #3d278c 0%, #291c66 55%, #201654 100%);
+}
+html[data-theme="ocean"] {
+  --siq-accent-rgb: 45 212 191;
+  --siq-accent-fg: #041614;
   --color-emerald-200: #99f6e4;
   --color-emerald-300: #5eead4;
   --color-emerald-400: #2dd4bf;
   --color-emerald-500: #14b8a6;
   --color-emerald-600: #0d9488;
-  --siq-frame: #071011;
-  --siq-sidebar: #0b1719;
-  --siq-content: #0f1f21;
-  --siq-raised: #15292c;
-  --siq-sunken: #091315;
+  --siq-frame: #06121a;
+  --siq-sidebar: #0b1e2a;
+  --siq-content: #091b26;
+  --siq-raised: #112d3e;
+  --siq-sunken: #040e14;
+  --siq-dock: #173f63;
+  --siq-frame-bg: linear-gradient(180deg, #06121a 0%, #091b26 100%);
+  --siq-sidebar-bg: linear-gradient(180deg, #091924 0%, #0e2736 60%, #081822 100%);
+  --siq-content-bg:
+    radial-gradient(100% 90% at 80% 10%, rgb(20 184 166 / 0.18) 0%, transparent 55%),
+    linear-gradient(140deg, #07141d 0%, #0c2432 50%, #061119 100%);
+  --siq-dock-bg: linear-gradient(135deg, #173f63 0%, #11304c 60%, #0d243b 100%);
 }
-html[data-theme="rose"] {
+html[data-theme="raincloud"] {
+  --siq-accent-rgb: 121 134 203;
+  --siq-accent-fg: #ffffff;
+  --color-emerald-200: #c5cae9;
+  --color-emerald-300: #9fa8da;
+  --color-emerald-400: #8c9eff;
+  --color-emerald-500: #7986cb;
+  --color-emerald-600: #5c6bc0;
+  --siq-frame: #0e1019;
+  --siq-sidebar: #141827;
+  --siq-content: #131522;
+  --siq-raised: #1e2235;
+  --siq-sunken: #0a0c13;
+  --siq-dock: #27326d;
+  --siq-frame-bg: linear-gradient(180deg, #0e1019 0%, #141724 100%);
+  --siq-sidebar-bg: linear-gradient(180deg, #121521 0%, #181b2b 60%, #11131f 100%);
+  --siq-content-bg:
+    radial-gradient(90% 80% at 75% 20%, rgb(121 134 203 / 0.14) 0%, transparent 55%),
+    linear-gradient(135deg, #0f111b 0%, #181928 52%, #0d0f18 100%);
+  --siq-dock-bg: linear-gradient(135deg, #27326d 0%, #1e2654 58%, #161c40 100%);
+}
+html[data-theme="crimson"] {
   --siq-accent-rgb: 244 63 94;
   --siq-accent-fg: #ffffff;
   --color-emerald-200: #fecdd3;
@@ -172,63 +234,120 @@ html[data-theme="rose"] {
   --color-emerald-400: #fb7185;
   --color-emerald-500: #f43f5e;
   --color-emerald-600: #e11d48;
-  --siq-frame: #130a0e;
-  --siq-sidebar: #1b0f15;
-  --siq-content: #23141c;
-  --siq-raised: #2d1b24;
-  --siq-sunken: #160c11;
+  --siq-frame: #0b0614;
+  --siq-sidebar: #150a22;
+  --siq-content: #11081d;
+  --siq-raised: #201133;
+  --siq-sunken: #07040e;
+  --siq-dock: #2d1e6e;
+  --siq-frame-bg: linear-gradient(180deg, #0b0614 0%, #130920 100%);
+  --siq-sidebar-bg: linear-gradient(180deg, #10081b 0%, #1b0d2c 58%, #12081c 100%);
+  --siq-content-bg:
+    radial-gradient(95% 85% at 15% 15%, rgb(225 29 72 / 0.16) 0%, transparent 52%),
+    radial-gradient(85% 80% at 85% 85%, rgb(88 28 135 / 0.2) 0%, transparent 56%),
+    linear-gradient(135deg, #0b0615 0%, #170b26 52%, #080510 100%);
+  --siq-dock-bg: linear-gradient(135deg, #2d1e6e 0%, #241655 55%, #1a103e 100%);
 }
-html[data-theme="amber"] {
+html[data-theme="forest"] {
+  --siq-accent-rgb: 16 185 129;
+  --siq-accent-fg: #04160e;
+  --color-emerald-200: #a7f3d0;
+  --color-emerald-300: #6ee7b7;
+  --color-emerald-400: #34d399;
+  --color-emerald-500: #10b981;
+  --color-emerald-600: #059669;
+  --siq-frame: #0b140e;
+  --siq-sidebar: #122117;
+  --siq-content: #101d14;
+  --siq-raised: #1a2e20;
+  --siq-sunken: #08100a;
+  --siq-dock: #1e3b2b;
+  --siq-frame-bg: linear-gradient(180deg, #0b140e 0%, #101d14 100%);
+  --siq-sidebar-bg: linear-gradient(180deg, #0e1912 0%, #15251a 55%, #121d14 100%);
+  --siq-content-bg:
+    radial-gradient(90% 80% at 85% 75%, rgb(163 130 54 / 0.14) 0%, transparent 55%),
+    linear-gradient(135deg, #0d1710 0%, #16261b 50%, #121911 100%);
+  --siq-dock-bg: linear-gradient(135deg, #1e3b2b 0%, #172e22 60%, #12241b 100%);
+}
+html[data-theme="sunset"] {
   --siq-accent-rgb: 245 158 11;
-  --siq-accent-fg: #1a1102;
+  --siq-accent-fg: #1a1002;
   --color-emerald-200: #fde68a;
   --color-emerald-300: #fcd34d;
   --color-emerald-400: #fbbf24;
   --color-emerald-500: #f59e0b;
   --color-emerald-600: #d97706;
-  --siq-frame: #120e08;
-  --siq-sidebar: #19140c;
-  --siq-content: #211b10;
-  --siq-raised: #2b2316;
-  --siq-sunken: #141009;
+  --siq-frame: #150c14;
+  --siq-sidebar: #211316;
+  --siq-content: #1d1113;
+  --siq-raised: #2d1c1c;
+  --siq-sunken: #10080d;
+  --siq-dock: #36224e;
+  --siq-frame-bg: linear-gradient(180deg, #150c14 0%, #1e1115 100%);
+  --siq-sidebar-bg: linear-gradient(180deg, #1a0f18 0%, #261614 60%, #1b1014 100%);
+  --siq-content-bg:
+    radial-gradient(95% 85% at 78% 75%, rgb(217 119 6 / 0.16) 0%, transparent 55%),
+    linear-gradient(135deg, #180e1a 0%, #261613 52%, #1c110d 100%);
+  --siq-dock-bg: linear-gradient(135deg, #36224e 0%, #2a1b3d 60%, #211530 100%);
 }
-html[data-theme="coral"] {
-  --siq-accent-rgb: 249 115 22;
-  --siq-accent-fg: #1a0b04;
-  --color-emerald-200: #fed7aa;
-  --color-emerald-300: #fdba74;
-  --color-emerald-400: #fb923c;
-  --color-emerald-500: #f97316;
-  --color-emerald-600: #ea580c;
-  --siq-frame: #130c09;
-  --siq-sidebar: #1c120e;
-  --siq-content: #241812;
-  --siq-raised: #2f2018;
-  --siq-sunken: #160e0b;
+html[data-theme="cotton"] {
+  --siq-accent-rgb: 236 72 153;
+  --siq-accent-fg: #ffffff;
+  --color-emerald-200: #fbcfe8;
+  --color-emerald-300: #f9a8d4;
+  --color-emerald-400: #f472b6;
+  --color-emerald-500: #ec4899;
+  --color-emerald-600: #db2777;
+  --siq-frame: #150c1d;
+  --siq-sidebar: #1e112b;
+  --siq-content: #191025;
+  --siq-raised: #28193b;
+  --siq-sunken: #0f0817;
+  --siq-dock: #3d245e;
+  --siq-frame-bg: linear-gradient(180deg, #150c1d 0%, #171026 100%);
+  --siq-sidebar-bg: linear-gradient(180deg, #1b1026 0%, #231430 55%, #161229 100%);
+  --siq-content-bg:
+    radial-gradient(90% 80% at 20% 15%, rgb(236 72 153 / 0.16) 0%, transparent 55%),
+    radial-gradient(85% 80% at 85% 85%, rgb(99 102 241 / 0.18) 0%, transparent 55%),
+    linear-gradient(135deg, #180e22 0%, #1f142b 50%, #121329 100%);
+  --siq-dock-bg: linear-gradient(135deg, #3d245e 0%, #2c1e59 100%);
 }
-html[data-theme="silver"] {
-  --siq-accent-rgb: 212 212 218;
-  --siq-accent-fg: #111114;
-  --color-emerald-200: #fafafa;
-  --color-emerald-300: #f1f1f4;
-  --color-emerald-400: #e2e2e7;
-  --color-emerald-500: #d4d4da;
-  --color-emerald-600: #9ca3af;
-  --siq-frame: #09090b;
-  --siq-sidebar: #101013;
-  --siq-content: #16161a;
-  --siq-raised: #1e1e24;
-  --siq-sunken: #0c0c0f;
+html[data-theme="aurora"] {
+  --siq-accent-rgb: 6 182 212;
+  --siq-accent-fg: #031619;
+  --color-emerald-200: #a5f3fc;
+  --color-emerald-300: #67e8f9;
+  --color-emerald-400: #22d3ee;
+  --color-emerald-500: #06b6d4;
+  --color-emerald-600: #0891b2;
+  --siq-frame: #071316;
+  --siq-sidebar: #0b1f26;
+  --siq-content: #0b1a22;
+  --siq-raised: #142b37;
+  --siq-sunken: #050e11;
+  --siq-dock: #164454;
+  --siq-frame-bg: linear-gradient(180deg, #071316 0%, #0d1424 100%);
+  --siq-sidebar-bg: linear-gradient(180deg, #0a1b1f 0%, #10242a 55%, #111629 100%);
+  --siq-content-bg:
+    radial-gradient(90% 80% at 20% 20%, rgb(16 185 129 / 0.16) 0%, transparent 55%),
+    radial-gradient(85% 80% at 80% 80%, rgb(99 102 241 / 0.16) 0%, transparent 55%),
+    linear-gradient(135deg, #09171b 0%, #0f2029 50%, #111528 100%);
+  --siq-dock-bg: linear-gradient(135deg, #164454 0%, #19305c 100%);
 }
 
-/* ---------------------------------------------------------------- Light Mode + All 7 Curated Surface Themes */
+/* ---------------------------------------------------------------- Light Mode + All 10 Layered Gradient Themes */
 html[data-mode="light"] {
   color-scheme: light;
-  --siq-frame: #e7ebf2;
-  --siq-sidebar: #f1f4f9;
-  --siq-content: #fafbfd;
+  --siq-frame: #e3e5e8;
+  --siq-sidebar: #f2f3f5;
+  --siq-content: #ffffff;
   --siq-raised: #ffffff;
-  --siq-sunken: #e2e7f0;
+  --siq-sunken: #ebedef;
+  --siq-dock: #e7e9f8;
+  --siq-frame-bg: linear-gradient(180deg, #e3e5e8 0%, #ebedf0 100%);
+  --siq-sidebar-bg: linear-gradient(180deg, #f2f3f5 0%, #eceef2 100%);
+  --siq-content-bg: linear-gradient(135deg, #ffffff 0%, #f9fafc 100%);
+  --siq-dock-bg: linear-gradient(135deg, #e7e9f8 0%, #f1f2f8 100%);
 
   --siq-fill-1: rgb(15 23 42 / 0.045);
   --siq-fill-2: rgb(15 23 42 / 0.08);
@@ -250,77 +369,155 @@ html[data-mode="light"] {
   --siq-hairline: rgb(15 23 42 / 0.08);
   --siq-hairline-strong: rgb(15 23 42 / 0.14);
 }
+html[data-mode="light"][data-theme="onyx"] {
+  --siq-frame: #e3e5e8;
+  --siq-sidebar: #f2f3f5;
+  --siq-content: #ffffff;
+  --siq-raised: #ffffff;
+  --siq-sunken: #ebedef;
+  --siq-dock: #e7e9f8;
+  --siq-frame-bg: linear-gradient(180deg, #e3e5e8 0%, #ebedf0 100%);
+  --siq-sidebar-bg: linear-gradient(180deg, #f2f3f5 0%, #eceef2 100%);
+  --siq-content-bg: linear-gradient(135deg, #ffffff 0%, #f8f9fc 100%);
+  --siq-dock-bg: linear-gradient(135deg, #e4e7fa 0%, #eff1fb 100%);
+  --siq-accent-fg: #ffffff;
+  --color-emerald-500: #5865f2;
+  --color-emerald-600: #4752c4;
+}
 html[data-mode="light"][data-theme="cobalt"] {
-  --siq-frame: #dfe8f8;
-  --siq-sidebar: #edf2fb;
-  --siq-content: #f8faff;
+  --siq-frame: #dce6fa;
+  --siq-sidebar: #e7effc;
+  --siq-content: #f3f7fe;
   --siq-raised: #ffffff;
-  --siq-sunken: #d9e4f5;
+  --siq-sunken: #d4e0f8;
+  --siq-dock: #c7d4fa;
+  --siq-frame-bg: linear-gradient(180deg, #dce6fa 0%, #e6eefc 100%);
+  --siq-sidebar-bg: linear-gradient(180deg, #e7effc 0%, #dce6fa 100%);
+  --siq-content-bg: linear-gradient(135deg, #f0f5fe 0%, #e8effd 55%, #f7f9ff 100%);
+  --siq-dock-bg: linear-gradient(135deg, #c7d4fa 0%, #dce3fc 100%);
   --siq-accent-fg: #ffffff;
-  --color-emerald-500: #2563eb;
-  --color-emerald-600: #1d4ed8;
+  --color-emerald-500: #4752c4;
+  --color-emerald-600: #3b49df;
 }
-html[data-mode="light"][data-theme="emerald"] {
-  --siq-frame: #dcf0e8;
-  --siq-sidebar: #edf7f3;
-  --siq-content: #f7fcfa;
+html[data-mode="light"][data-theme="chroma"] {
+  --siq-frame: #ebe4fa;
+  --siq-sidebar: #f1ecfc;
+  --siq-content: #f9f5fe;
   --siq-raised: #ffffff;
-  --siq-sunken: #d4ece2;
+  --siq-sunken: #e3daf8;
+  --siq-dock: #d3c8fa;
+  --siq-frame-bg: linear-gradient(180deg, #ebe4fa 0%, #e4ecfb 100%);
+  --siq-sidebar-bg: linear-gradient(180deg, #f2ecfc 0%, #e7e9fa 100%);
+  --siq-content-bg: linear-gradient(135deg, #f7f2fe 0%, #eff4fd 52%, #fdf2f8 100%);
+  --siq-dock-bg: linear-gradient(135deg, #d5c8fa 0%, #c6d8fc 100%);
   --siq-accent-fg: #ffffff;
-  --color-emerald-500: #059669;
-  --color-emerald-600: #047857;
+  --color-emerald-500: #7c3aed;
+  --color-emerald-600: #6d28d9;
 }
-html[data-mode="light"][data-theme="teal"] {
-  --siq-frame: #d8f0ee;
-  --siq-sidebar: #eaf7f6;
-  --siq-content: #f6fcfb;
+html[data-mode="light"][data-theme="ocean"] {
+  --siq-frame: #d8eff2;
+  --siq-sidebar: #e4f4f6;
+  --siq-content: #f3fafb;
   --siq-raised: #ffffff;
-  --siq-sunken: #cfeae8;
+  --siq-sunken: #ceeaf0;
+  --siq-dock: #bde5ec;
+  --siq-frame-bg: linear-gradient(180deg, #d8eff2 0%, #e1f3f5 100%);
+  --siq-sidebar-bg: linear-gradient(180deg, #e5f5f7 0%, #d9eff2 100%);
+  --siq-content-bg: linear-gradient(135deg, #f2fafb 0%, #e8f6f8 55%, #f5fbfc 100%);
+  --siq-dock-bg: linear-gradient(135deg, #bee6ec 0%, #d4eff4 100%);
   --siq-accent-fg: #ffffff;
   --color-emerald-500: #0d9488;
   --color-emerald-600: #0f766e;
 }
-html[data-mode="light"][data-theme="rose"] {
-  --siq-frame: #f7dfe5;
-  --siq-sidebar: #fbeef1;
-  --siq-content: #fff8fa;
+html[data-mode="light"][data-theme="raincloud"] {
+  --siq-frame: #e2e6f0;
+  --siq-sidebar: #ecf0f7;
+  --siq-content: #f6f8fc;
   --siq-raised: #ffffff;
-  --siq-sunken: #f3d5dd;
+  --siq-sunken: #d8dfed;
+  --siq-dock: #ccd4ec;
+  --siq-frame-bg: linear-gradient(180deg, #e2e6f0 0%, #e8ecf4 100%);
+  --siq-sidebar-bg: linear-gradient(180deg, #eceff6 0%, #e2e6f0 100%);
+  --siq-content-bg: linear-gradient(135deg, #f6f7fb 0%, #edf0f7 55%, #f9fafd 100%);
+  --siq-dock-bg: linear-gradient(135deg, #ccd4ec 0%, #dde3f4 100%);
+  --siq-accent-fg: #ffffff;
+  --color-emerald-500: #4f5bd5;
+  --color-emerald-600: #4338ca;
+}
+html[data-mode="light"][data-theme="crimson"] {
+  --siq-frame: #f6e2e8;
+  --siq-sidebar: #f9ecf0;
+  --siq-content: #fdf6f8;
+  --siq-raised: #ffffff;
+  --siq-sunken: #f1d6df;
+  --siq-dock: #e8cbe4;
+  --siq-frame-bg: linear-gradient(180deg, #f6e2e8 0%, #f2e3f4 100%);
+  --siq-sidebar-bg: linear-gradient(180deg, #f9ecf0 0%, #f3e5f1 100%);
+  --siq-content-bg: linear-gradient(135deg, #fdf6f8 0%, #f9eff5 55%, #fcf7fd 100%);
+  --siq-dock-bg: linear-gradient(135deg, #e8cbe4 0%, #f4d7e1 100%);
   --siq-accent-fg: #ffffff;
   --color-emerald-500: #e11d48;
   --color-emerald-600: #be123c;
 }
-html[data-mode="light"][data-theme="amber"] {
-  --siq-frame: #f5ebd6;
-  --siq-sidebar: #faf5e9;
-  --siq-content: #fffdf7;
+html[data-mode="light"][data-theme="forest"] {
+  --siq-frame: #dcf0e5;
+  --siq-sidebar: #e6f5ec;
+  --siq-content: #f3fbf6;
   --siq-raised: #ffffff;
-  --siq-sunken: #efe3c8;
+  --siq-sunken: #d1ead9;
+  --siq-dock: #c6cefa;
+  --siq-frame-bg: linear-gradient(180deg, #dcf0e5 0%, #e4f4eb 100%);
+  --siq-sidebar-bg: linear-gradient(180deg, #e3f3ea 0%, #edf8f1 100%);
+  --siq-content-bg: linear-gradient(135deg, #edf8f1 0%, #f4fbf6 50%, #fafdfb 100%);
+  --siq-dock-bg: linear-gradient(135deg, #c6cefa 0%, #dce2fc 100%);
+  --siq-accent-fg: #ffffff;
+  --color-emerald-500: #059669;
+  --color-emerald-600: #047857;
+}
+html[data-mode="light"][data-theme="sunset"] {
+  --siq-frame: #f3eae2;
+  --siq-sidebar: #f7efe8;
+  --siq-content: #fcf7f1;
+  --siq-raised: #ffffff;
+  --siq-sunken: #eadfd5;
+  --siq-dock: #c7cefa;
+  --siq-frame-bg: linear-gradient(180deg, #e2f1e7 0%, #f7ebe1 100%);
+  --siq-sidebar-bg: linear-gradient(180deg, #e9f4ec 0%, #f7ece4 55%, #fbf0e7 100%);
+  --siq-content-bg: linear-gradient(135deg, #fbf4ec 0%, #fdf8f2 55%, #f4f9f5 100%);
+  --siq-dock-bg: linear-gradient(135deg, #c7cefa 0%, #dfe3fc 100%);
   --siq-accent-fg: #ffffff;
   --color-emerald-500: #d97706;
   --color-emerald-600: #b45309;
 }
-html[data-mode="light"][data-theme="coral"] {
-  --siq-frame: #f7e6dc;
-  --siq-sidebar: #fbf2ec;
-  --siq-content: #fffaf7;
+html[data-mode="light"][data-theme="cotton"] {
+  --siq-frame: #eae4fa;
+  --siq-sidebar: #f2ecfc;
+  --siq-content: #faf6fe;
   --siq-raised: #ffffff;
-  --siq-sunken: #f3dfd3;
+  --siq-sunken: #e1d9f7;
+  --siq-dock: #c7cefc;
+  --siq-frame-bg: linear-gradient(180deg, #e6e2fa 0%, #f1e6f7 100%);
+  --siq-sidebar-bg: linear-gradient(180deg, #ece8fb 0%, #f6ecf8 100%);
+  --siq-content-bg: linear-gradient(135deg, #f3eefc 0%, #faf3fb 55%, #f4f5fe 100%);
+  --siq-dock-bg: linear-gradient(135deg, #c7cefc 0%, #e1defc 100%);
   --siq-accent-fg: #ffffff;
-  --color-emerald-500: #ea580c;
-  --color-emerald-600: #c2410c;
+  --color-emerald-500: #db2777;
+  --color-emerald-600: #be185d;
 }
-html[data-mode="light"][data-theme="silver"] {
-  --siq-frame: #e4e5e9;
-  --siq-sidebar: #f0f1f4;
-  --siq-content: #fafafa;
+html[data-mode="light"][data-theme="aurora"] {
+  --siq-frame: #daf2f0;
+  --siq-sidebar: #e6f6f5;
+  --siq-content: #f3fafa;
   --siq-raised: #ffffff;
-  --siq-sunken: #dcdee4;
+  --siq-sunken: #cfeae9;
+  --siq-dock: #bce7ea;
+  --siq-frame-bg: linear-gradient(180deg, #daf2f0 0%, #e2eaf9 100%);
+  --siq-sidebar-bg: linear-gradient(180deg, #e5f6f5 0%, #eaeffa 100%);
+  --siq-content-bg: linear-gradient(135deg, #f1fafa 0%, #f2f6fc 55%, #f7fbfc 100%);
+  --siq-dock-bg: linear-gradient(135deg, #bce7ea 0%, #cfd9fa 100%);
   --siq-accent-fg: #ffffff;
-  --color-emerald-300: #71717a;
-  --color-emerald-400: #52525b;
-  --color-emerald-500: #27272a;
-  --color-emerald-600: #18181b;
+  --color-emerald-500: #0891b2;
+  --color-emerald-600: #0e7490;
 }
 
 /* Light mode utility remapping so existing dark-authored Tailwind classes stay razor-sharp */
@@ -363,6 +560,13 @@ html[data-mode="light"] [class*="bg-white/["] {
 }
 html[data-mode="light"] [class*="hover:bg-white/["]:hover {
   background-color: var(--siq-fill-2);
+}
+html[data-mode="light"] [class*="bg-black/2"],
+html[data-mode="light"] [class*="bg-black/3"] {
+  background-color: var(--siq-fill-1);
+}
+html[data-mode="light"] .siq-nav-item[data-selected="true"] {
+  color: var(--siq-text-1);
 }
 html[data-mode="light"] .siq-btn-primary,
 html[data-mode="light"] .siq-cta {
@@ -665,7 +869,7 @@ body {
   display: grid;
   min-height: 100vh;
   min-height: 100dvh;
-  background: var(--siq-frame);
+  background: var(--siq-frame-bg, var(--siq-frame));
 }
 .siq-auth-brand {
   position: relative;
@@ -768,7 +972,7 @@ body {
   position: relative;
   isolation: isolate;
   overflow: clip;
-  background: var(--siq-frame);
+  background: var(--siq-frame-bg, var(--siq-frame));
 }
 
 .siq-workspace-navigation {
@@ -783,14 +987,14 @@ body {
 .siq-workspace-sidebar {
   margin-block: var(--siq-shell-gap);
   border-radius: var(--workspace-radius) 0 0 var(--workspace-radius);
-  background: var(--siq-sidebar);
+  background: var(--siq-sidebar-bg, var(--siq-sidebar));
 }
 
 .siq-workspace-content {
   position: relative;
   margin: var(--siq-shell-gap) var(--siq-shell-gap) var(--siq-shell-gap) 0;
   border-radius: 0 var(--workspace-radius) var(--workspace-radius) 0;
-  background: var(--siq-content);
+  background: var(--siq-content-bg, var(--siq-content));
   box-shadow: -1px 0 0 rgb(0 0 0 / 0.35);
 }
 
@@ -1098,14 +1302,32 @@ body {
   box-shadow: inset 1px 0 0 rgb(0 0 0 / 0.3);
 }
 
-/* Profile dock */
+/* Profile & Voice Dock (signature Discord-style layered gradient card) */
+.siq-dock-shell {
+  margin: 0 8px 8px;
+  border-radius: var(--siq-r-md);
+  background: var(--siq-dock-bg, var(--siq-dock, var(--siq-fill-1)));
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.08), 0 6px 18px -10px rgb(0 0 0 / 0.5);
+  overflow: hidden;
+}
+html[data-mode="light"] .siq-dock-shell {
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.65), 0 4px 14px -8px rgb(15 23 42 / 0.14);
+}
+.siq-voice-dock {
+  background: rgb(0 0 0 / 0.14);
+  border-bottom: 1px solid rgb(255 255 255 / 0.07);
+}
+html[data-mode="light"] .siq-voice-dock {
+  background: rgb(255 255 255 / 0.36);
+  border-bottom: 1px solid rgb(15 23 42 / 0.07);
+}
 .siq-profile-dock {
   background: transparent !important;
 }
 .siq-profile-card {
   position: relative;
   border-radius: var(--siq-r-md);
-  background: var(--siq-fill-1);
+  background: transparent;
 }
 
 /* Voice dock buttons (sidebar connection card) */
@@ -1842,10 +2064,6 @@ body {
   background: var(--siq-fill-4);
 }
 .siq-auth-waves, .siq-auth-greeting, .siq-auth-symbol { display: none; }
-html[data-theme="cobalt"] .siq-auth-panel .siq-cta { background: #3169d9; }
-@media (hover: hover) {
-  html[data-theme="cobalt"] .siq-auth-panel .siq-cta:enabled:hover { background: #295bc0; }
-}
 .siq-auth-form .siq-install {
   align-self: center;
   margin: 16px 0 0;

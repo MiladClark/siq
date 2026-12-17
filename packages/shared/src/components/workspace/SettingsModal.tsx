@@ -3,6 +3,7 @@
 import { apiFetch, ensureSystemNotificationPermission, mediaUrl } from "@/lib/client-api";
 import { pwaVoiceSession } from "@siq/shared/lib/pwa-voice";
 import {
+  ArrowLeftRight,
   Bell,
   Camera,
   Pencil,
@@ -25,6 +26,7 @@ import {
   ScreenShare,
   Shield,
   ShieldCheck,
+  Shuffle,
   Sliders,
   Sparkles,
   Trash2,
@@ -64,6 +66,8 @@ import {
   APP_THEME_PRESETS,
   CUSTOM_ACCENT_SWATCHES,
   CUSTOM_DARK_BG_SWATCHES,
+  CUSTOM_GRADIENT_PRESETS_DARK,
+  CUSTOM_GRADIENT_PRESETS_LIGHT,
   CUSTOM_LIGHT_BG_SWATCHES,
   DEFAULT_APP_THEME,
   type AppPreferences,
@@ -286,6 +290,80 @@ function staggerIn(index: number) {
   };
 }
 
+function StudioSlider({
+  label,
+  value,
+  min,
+  max,
+  suffix = "",
+  onChange,
+}: {
+  label: string;
+  value: number;
+  min: number;
+  max: number;
+  suffix?: string;
+  onChange: (next: number) => void;
+}) {
+  const clamped = Math.max(min, Math.min(max, Math.round(value)));
+  const pct = max > min ? ((clamped - min) / (max - min)) * 100 : 0;
+
+  function updateFromClientX(el: HTMLDivElement, clientX: number) {
+    const rect = el.getBoundingClientRect();
+    const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+    onChange(Math.round(min + ratio * (max - min)));
+  }
+
+  return (
+    <div
+      role="slider"
+      tabIndex={0}
+      aria-label={label}
+      aria-valuemin={min}
+      aria-valuemax={max}
+      aria-valuenow={clamped}
+      onKeyDown={(e) => {
+        const step = e.shiftKey ? 10 : 2;
+        if (e.key === "ArrowLeft" || e.key === "ArrowDown") {
+          e.preventDefault();
+          onChange(Math.max(min, clamped - step));
+        } else if (e.key === "ArrowRight" || e.key === "ArrowUp") {
+          e.preventDefault();
+          onChange(Math.min(max, clamped + step));
+        }
+      }}
+      onPointerDown={(e) => {
+        if (e.button !== 0) return;
+        e.currentTarget.focus({ preventScroll: true });
+        e.currentTarget.setPointerCapture(e.pointerId);
+        updateFromClientX(e.currentTarget, e.clientX);
+      }}
+      onPointerMove={(e) => {
+        if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+          updateFromClientX(e.currentTarget, e.clientX);
+        }
+      }}
+      className="relative flex h-6 w-full cursor-pointer touch-none items-center rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-400"
+    >
+      <div className="relative h-2 w-full overflow-hidden rounded-full bg-[var(--siq-fill-3)]">
+        <div
+          className="h-full rounded-full bg-emerald-500 transition-[width] duration-75"
+          style={{ width: `${pct}%` }}
+        />
+      </div>
+      <span
+        aria-hidden="true"
+        style={{ left: `${pct}%` }}
+        className="siq-keep-border pointer-events-none absolute top-1/2 size-4 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-emerald-500 bg-white shadow-[0_1px_5px_rgba(0,0,0,0.55)]"
+      />
+      <span className="sr-only">
+        {clamped}
+        {suffix}
+      </span>
+    </div>
+  );
+}
+
 export function SettingsModal({
   open,
   initialTab = "account",
@@ -304,6 +382,7 @@ export function SettingsModal({
   const confirm = useConfirm();
   const themePreset = APP_THEME_PRESETS.find((preset) => preset.id === appPrefs.theme)
     ?? APP_THEME_PRESETS.find((preset) => preset.id === DEFAULT_APP_THEME);
+  const [customPickerSlot, setCustomPickerSlot] = useState<"bgStart" | "bgEnd" | "accent" | null>(null);
 
   const [tab, setTab] = useState<SettingsTab>(initialTab);
 
@@ -2576,39 +2655,146 @@ export function SettingsModal({
                       <div className="space-y-5">{desktopSettings}</div>
                     )}
 
-                    {shownTab === "appearance" && (
+                    {shownTab === "appearance" && (() => {
+                      const isLight = (appPrefs.colorMode ?? "dark") === "light";
+                      const activeModePalette = themePreset
+                        ? isLight
+                          ? themePreset.lightMode
+                          : themePreset.dark
+                        : null;
+                      const isCustomActive = Boolean(
+                        appPrefs.customAccentHex || appPrefs.customBgHex || appPrefs.customBgSecondaryHex
+                      );
+                      const fallbackAccent = isLight
+                        ? themePreset?.lightPrimary ?? "#5865F2"
+                        : themePreset?.primary ?? "#5865F2";
+                      const customStart =
+                        appPrefs.customBgHex ?? activeModePalette?.sidebar ?? (isLight ? "#E6EEFC" : "#111A4D");
+                      const customEnd =
+                        appPrefs.customBgSecondaryHex ?? activeModePalette?.content ?? (isLight ? "#F3F7FE" : "#070A1C");
+                      const customAccent = appPrefs.customAccentHex ?? fallbackAccent;
+                      const gradientPresets = isLight
+                        ? CUSTOM_GRADIENT_PRESETS_LIGHT
+                        : CUSTOM_GRADIENT_PRESETS_DARK;
+                      const customPresetsForSlot =
+                        customPickerSlot === "accent"
+                          ? CUSTOM_ACCENT_SWATCHES
+                          : isLight
+                            ? CUSTOM_LIGHT_BG_SWATCHES
+                            : CUSTOM_DARK_BG_SWATCHES;
+
+                      return (
                       <div className="space-y-5">
-                        {/* Dark / Light Mode Switch */}
-                        <div className={`${CARD} flex flex-wrap items-center justify-between gap-3 p-4 sm:p-5`}>
-                          <div>
-                            <p className="text-[13px] font-bold tracking-tight text-zinc-50">
-                              Color Mode
-                            </p>
-                            <p className="mt-0.5 text-[11px] text-zinc-500">
-                              Switch between Dark and Light surfaces. Every color theme below adapts all app backgrounds.
-                            </p>
+                        {/* Live Mini Workspace Preview + Dark / Light Mode Switch */}
+                        <div className={`${CARD} space-y-4 p-4 sm:p-5`}>
+                          <div className="flex flex-wrap items-center justify-between gap-3">
+                            <div>
+                              <p className="text-[13px] font-bold tracking-tight text-zinc-50">
+                                Color Mode
+                              </p>
+                              <p className="mt-0.5 text-[11px] text-zinc-500">
+                                Every theme ships with dedicated Dark &amp; Light multi-layer gradients.
+                              </p>
+                            </div>
+                            <div role="radiogroup" aria-label="Color mode" className="siq-seg">
+                              {(["dark", "light"] as const).map((m) => {
+                                const active = (appPrefs.colorMode ?? "dark") === m;
+                                return (
+                                  <button
+                                    key={m}
+                                    type="button"
+                                    role="radio"
+                                    aria-checked={active}
+                                    onClick={() => onUpdatePrefs({ colorMode: m })}
+                                    className="siq-seg-item px-4"
+                                  >
+                                    {active && <span aria-hidden="true" className="siq-seg-pill" />}
+                                    {m === "dark" ? "Dark" : "Light"}
+                                  </button>
+                                );
+                              })}
+                            </div>
                           </div>
-                          <div role="radiogroup" aria-label="Color mode" className="siq-seg">
-                            {(["dark", "light"] as const).map((m) => {
-                              const active = (appPrefs.colorMode ?? "dark") === m;
-                              return (
-                                <button
-                                  key={m}
-                                  type="button"
-                                  role="radio"
-                                  aria-checked={active}
-                                  onClick={() => onUpdatePrefs({ colorMode: m })}
-                                  className="siq-seg-item px-4"
+
+                          {/* Live Mini Workspace Preview */}
+                          <div
+                            aria-hidden="true"
+                            className="overflow-hidden rounded-xl p-1.5 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.07)]"
+                            style={{ background: "var(--siq-frame-bg, var(--siq-frame))" }}
+                          >
+                            <div className="flex h-24 gap-1.5">
+                              {/* Mini Rail */}
+                              <div className="flex w-7 shrink-0 flex-col items-center gap-1.5 pt-1">
+                                <span
+                                  className="size-4 rounded-md"
+                                  style={{ backgroundColor: "var(--color-emerald-500)" }}
+                                />
+                                <span className="h-0.5 w-3 rounded-full bg-[var(--siq-fill-3)]" />
+                                <span className="size-4 rounded-md bg-[var(--siq-fill-3)]" />
+                                <span className="size-4 rounded-md bg-[var(--siq-fill-2)]" />
+                              </div>
+
+                              {/* Mini Sidebar + Voice Dock */}
+                              <div
+                                className="flex w-32 shrink-0 flex-col justify-between rounded-l-lg p-2"
+                                style={{ background: "var(--siq-sidebar-bg, var(--siq-sidebar))" }}
+                              >
+                                <div className="space-y-1.5">
+                                  <div className="h-2.5 w-16 rounded bg-[var(--siq-fill-3)]" />
+                                  <div className="h-2 w-24 rounded bg-[var(--siq-fill-2)]" />
+                                  <div className="h-2 w-20 rounded bg-[var(--siq-fill-1)]" />
+                                </div>
+                                <div
+                                  className="flex items-center justify-between rounded-md px-1.5 py-1"
+                                  style={{ background: "var(--siq-dock-bg, var(--siq-dock))" }}
                                 >
-                                  {active && <span aria-hidden="true" className="siq-seg-pill" />}
-                                  {m === "dark" ? "Dark" : "Light"}
-                                </button>
-                              );
-                            })}
+                                  <div className="flex items-center gap-1">
+                                    <span className="size-3 rounded-full bg-emerald-400" />
+                                    <span className="h-1.5 w-10 rounded bg-[var(--siq-fill-4)]" />
+                                  </div>
+                                  <span
+                                    className="h-2.5 w-4 rounded"
+                                    style={{ backgroundColor: "var(--color-emerald-500)" }}
+                                  />
+                                </div>
+                              </div>
+
+                              {/* Mini Main Content */}
+                              <div
+                                className="flex min-w-0 flex-1 flex-col justify-between rounded-r-lg p-2.5"
+                                style={{ background: "var(--siq-content-bg, var(--siq-content))" }}
+                              >
+                                <div className="flex items-center justify-between">
+                                  <div className="flex items-center gap-1.5">
+                                    <span className="h-2 w-12 rounded bg-[var(--siq-fill-4)]" />
+                                    <span className="h-2 w-8 rounded bg-[var(--siq-fill-2)]" />
+                                  </div>
+                                  <span
+                                    className="rounded px-2 py-0.5 text-[9px] font-bold"
+                                    style={{
+                                      backgroundColor: "var(--color-emerald-500)",
+                                      color: "var(--siq-accent-fg)",
+                                    }}
+                                  >
+                                    {isCustomActive ? "Custom" : themePreset?.name}
+                                  </span>
+                                </div>
+                                <div className="space-y-1.5">
+                                  <div className="flex items-center gap-1.5">
+                                    <span className="size-3.5 rounded-full bg-[var(--siq-fill-3)]" />
+                                    <span className="h-2 w-28 rounded bg-[var(--siq-fill-3)]" />
+                                  </div>
+                                  <div className="flex items-center gap-1.5">
+                                    <span className="size-3.5 rounded-full bg-[var(--siq-fill-3)]" />
+                                    <span className="h-2 w-36 rounded bg-[var(--siq-fill-2)]" />
+                                  </div>
+                                </div>
+                              </div>
+                            </div>
                           </div>
                         </div>
 
-                        {/* 7-Palette Curated Theme Studio */}
+                        {/* 10 Discord-Inspired Gradient Themes */}
                         <div className={`${CARD} space-y-4 p-4 sm:p-5`}>
                           <div className="flex items-center justify-between gap-2">
                             <div className="flex items-start gap-3">
@@ -2620,161 +2806,423 @@ export function SettingsModal({
                                   Color Themes
                                 </p>
                                 <p className="mt-0.5 text-[11px] text-zinc-500">
-                                  7 curated studio palettes — transforms all backgrounds and accents in both Dark &amp; Light mode.
+                                  10 Discord-inspired multi-layer gradient themes — tailored for both Dark &amp; Light mode.
                                 </p>
                               </div>
                             </div>
-                            <span className="shrink-0 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-[10px] font-bold text-emerald-300 shadow-[0_0_18px_-8px_rgb(var(--siq-accent-rgb)/0.9)]">
-                              {appPrefs.customAccentHex || appPrefs.customBgHex
-                                ? "Custom studio"
-                                : themePreset?.name}
+                            <span className="shrink-0 rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-[10px] font-bold text-emerald-300">
+                              {isCustomActive ? "Custom Gradient" : themePreset?.name}
                             </span>
                           </div>
 
-                          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+                          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-5">
                             {APP_THEME_PRESETS.map((themeItem, index) => {
-                              const active =
-                                !appPrefs.customAccentHex &&
-                                !appPrefs.customBgHex &&
-                                appPrefs.theme === themeItem.id;
+                              const active = !isCustomActive && appPrefs.theme === themeItem.id;
+                              const palette = isLight ? themeItem.lightMode : themeItem.dark;
+                              const accentHex = isLight ? themeItem.lightPrimary : themeItem.primary;
                               return (
                                 <motion.div key={themeItem.id} {...staggerIn(index)} className="h-full">
-                                <motion.button
-                                  type="button"
-                                  whileTap={{ scale: 0.97 }}
-                                  aria-pressed={active}
-                                  onClick={() =>
-                                    onUpdatePrefs({
-                                      theme: themeItem.id,
-                                      customAccentHex: null,
-                                      customBgHex: null,
-                                    })
-                                  }
-                                  className={`group relative flex h-full w-full flex-col justify-between rounded-[var(--siq-r-md)] p-3 text-left transition-colors duration-150 ${
-                                    active
-                                      ? OPTION_ON
-                                      : OPTION_OFF
-                                  }`}
-                                >
-                                  <div className="flex items-center justify-between gap-2">
-                                    <div className="flex items-center gap-1">
+                                  <motion.button
+                                    type="button"
+                                    whileTap={{ scale: 0.96 }}
+                                    aria-pressed={active}
+                                    onClick={() => {
+                                      setCustomPickerSlot(null);
+                                      onUpdatePrefs({
+                                        theme: themeItem.id,
+                                        customAccentHex: null,
+                                        customBgHex: null,
+                                        customBgSecondaryHex: null,
+                                      });
+                                    }}
+                                    className={`group relative flex h-full w-full flex-col rounded-[var(--siq-r-md)] p-2 text-left transition-colors duration-150 ${
+                                      active ? OPTION_ON : OPTION_OFF
+                                    }`}
+                                  >
+                                    {/* Gradient Swatch Preview Tile */}
+                                    <div
+                                      className="siq-keep-border relative h-14 w-full overflow-hidden rounded-lg border transition-transform duration-200 group-hover:scale-[1.02]"
+                                      style={{
+                                        background: palette.swatchGradient,
+                                        borderColor: active
+                                          ? accentHex
+                                          : isLight
+                                            ? "rgba(15,23,42,0.12)"
+                                            : "rgba(255,255,255,0.1)",
+                                      }}
+                                    >
+                                      {/* Mini Dock + Accent indicator inside swatch */}
                                       <span
-                                        className="h-4 w-4 rounded-full ring-2 ring-black/40"
-                                        style={{ backgroundColor: themeItem.primary }}
+                                        aria-hidden="true"
+                                        className="absolute bottom-1.5 left-1.5 h-3 w-7 rounded-[4px] shadow-sm"
+                                        style={{ backgroundColor: palette.dock }}
                                       />
                                       <span
-                                        className="-ml-1.5 h-3.5 w-3.5 rounded-full ring-2 ring-black/50"
-                                        style={{ backgroundColor: themeItem.light }}
+                                        aria-hidden="true"
+                                        className="siq-keep-border absolute bottom-1.5 right-1.5 size-3 rounded-full border border-white/40 shadow-sm"
+                                        style={{ backgroundColor: accentHex }}
                                       />
-                                      <span
-                                        className="-ml-1.5 h-3.5 w-3.5 rounded-full ring-2 ring-black/50"
-                                        style={{ backgroundColor: themeItem.deep }}
-                                      />
+
+                                      <AnimatePresence initial={false}>
+                                        {active && (
+                                          <motion.span
+                                            initial={{ opacity: 0, scale: 0.3 }}
+                                            animate={{ opacity: 1, scale: 1 }}
+                                            exit={{ opacity: 0, scale: 0.3 }}
+                                            transition={{ type: "spring", stiffness: 600, damping: 26 }}
+                                            className="absolute right-1.5 top-1.5 flex size-4 items-center justify-center rounded-full shadow-md"
+                                            style={{
+                                              backgroundColor: accentHex,
+                                              color: palette.accentFg,
+                                            }}
+                                          >
+                                            <Check className="h-2.5 w-2.5 stroke-[3]" />
+                                          </motion.span>
+                                        )}
+                                      </AnimatePresence>
                                     </div>
 
-                                    <AnimatePresence initial={false}>
-                                      {active && (
-                                        <motion.span
-                                          initial={{ opacity: 0, scale: 0.3 }}
-                                          animate={{ opacity: 1, scale: 1 }}
-                                          exit={{ opacity: 0, scale: 0.3 }}
-                                          transition={{ type: "spring", stiffness: 600, damping: 26 }}
-                                          className="flex size-4 items-center justify-center rounded-full bg-emerald-500 text-[var(--siq-accent-fg)]"
-                                        >
-                                          <Check className="h-2.5 w-2.5 stroke-[3]" />
-                                        </motion.span>
-                                      )}
-                                    </AnimatePresence>
-                                  </div>
-
-                                  <div className="mt-2.5">
-                                    <p className="truncate text-[11px] font-bold text-zinc-100">
-                                      {themeItem.name}
-                                    </p>
-                                    <p className="truncate text-[10px] text-zinc-500">
-                                      {themeItem.vibe}
-                                    </p>
-                                  </div>
-                                  <span
-                                    aria-hidden="true"
-                                    className="mt-2.5 block h-1 w-full rounded-full opacity-70 transition-opacity duration-200 group-hover:opacity-100"
-                                    style={{
-                                      background: `linear-gradient(90deg, ${themeItem.deep}, ${themeItem.primary}, ${themeItem.light})`,
-                                    }}
-                                  />
-                                </motion.button>
+                                    <div className="mt-2 px-0.5">
+                                      <p className="truncate text-[11px] font-bold text-zinc-100">
+                                        {themeItem.name}
+                                      </p>
+                                      <p className="truncate text-[9.5px] text-zinc-500">
+                                        {themeItem.vibe}
+                                      </p>
+                                    </div>
+                                  </motion.button>
                                 </motion.div>
                               );
                             })}
                           </div>
+                        </div>
 
-                          {/* Custom Color Studio — full accent, background & tint control */}
-                          <div className="space-y-4 border-t border-white/[0.06] pt-4">
-                            <ColorPicker
-                              label="Custom accent color"
-                              value={appPrefs.customAccentHex ?? themePreset?.primary ?? "#4C9AFF"}
-                              onChange={(customAccentHex) => onUpdatePrefs({ customAccentHex })}
-                              presets={CUSTOM_ACCENT_SWATCHES}
-                            />
+                        {/* Rebuilt Custom Gradient Studio */}
+                        <div className={`${CARD} space-y-4 p-4 sm:p-5`}>
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex items-start gap-3">
+                              <span className={`${SECTION_ICON} mt-0.5`}>
+                                <Sparkles className="h-3.5 w-3.5" />
+                              </span>
+                              <div>
+                                <p className="text-[13px] font-bold tracking-tight text-zinc-50">
+                                  Custom Gradient Studio
+                                </p>
+                                <p className="mt-0.5 text-[11px] text-zinc-500">
+                                  Craft your own multi-layer gradient background, accent, intensity, and flow angle.
+                                </p>
+                              </div>
+                            </div>
 
-                            <ColorPicker
-                              label="Custom background color"
-                              value={
-                                appPrefs.customBgHex ??
-                                ((appPrefs.colorMode ?? "dark") === "light"
-                                  ? themePreset?.lightBg ?? "#ECF2FC"
-                                  : themePreset?.darkBg ?? "#0D1320")
-                              }
-                              onChange={(customBgHex) => onUpdatePrefs({ customBgHex })}
-                              presets={
-                                (appPrefs.colorMode ?? "dark") === "light"
-                                  ? CUSTOM_LIGHT_BG_SWATCHES
-                                  : CUSTOM_DARK_BG_SWATCHES
-                              }
-                            />
+                            <div className="flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const pick =
+                                    gradientPresets[Math.floor(Math.random() * gradientPresets.length)];
+                                  onUpdatePrefs({
+                                    customBgHex: pick.start,
+                                    customBgSecondaryHex: pick.end,
+                                    customAccentHex: pick.accent,
+                                    customGradientAngle: pick.angle,
+                                    surfaceTintStrength: appPrefs.surfaceTintStrength || 75,
+                                  });
+                                }}
+                                className={`${GHOST_BUTTON} px-2.5 py-1.5 text-[11px]`}
+                              >
+                                <Shuffle className="h-3 w-3" />
+                                Shuffle
+                              </button>
+                              {isCustomActive && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setCustomPickerSlot(null);
+                                    onUpdatePrefs({
+                                      customAccentHex: null,
+                                      customBgHex: null,
+                                      customBgSecondaryHex: null,
+                                      customGradientAngle: 135,
+                                      surfaceTintStrength: 65,
+                                    });
+                                  }}
+                                  className={`${GHOST_BUTTON} px-2.5 py-1.5 text-[11px]`}
+                                >
+                                  <RotateCcw className="h-3 w-3" />
+                                  Reset
+                                </button>
+                              )}
+                            </div>
+                          </div>
 
-                            <div className="space-y-1.5">
+                          {/* One-Click Curated Gradient Combos */}
+                          <div className="flex flex-wrap gap-1.5">
+                            {gradientPresets.map((combo) => {
+                              const selected =
+                                appPrefs.customBgHex?.toUpperCase() === combo.start.toUpperCase() &&
+                                appPrefs.customBgSecondaryHex?.toUpperCase() === combo.end.toUpperCase();
+                              return (
+                                <button
+                                  key={combo.name}
+                                  type="button"
+                                  onClick={() =>
+                                    onUpdatePrefs({
+                                      customBgHex: combo.start,
+                                      customBgSecondaryHex: combo.end,
+                                      customAccentHex: combo.accent,
+                                      customGradientAngle: combo.angle,
+                                      surfaceTintStrength:
+                                        appPrefs.surfaceTintStrength === 0
+                                          ? 70
+                                          : appPrefs.surfaceTintStrength ?? 70,
+                                    })
+                                  }
+                                  className={`inline-flex items-center gap-2 rounded-full px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                                    selected ? CHIP_ON : CHIP_OFF
+                                  }`}
+                                >
+                                  <span
+                                    aria-hidden="true"
+                                    className="siq-keep-border size-3.5 rounded-full border border-white/25"
+                                    style={{
+                                      background: `linear-gradient(${combo.angle}deg, ${combo.start}, ${combo.end})`,
+                                    }}
+                                  />
+                                  {combo.name}
+                                </button>
+                              );
+                            })}
+                          </div>
+
+                          {/* 3 Color Slot Cards + Swap */}
+                          <div className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_auto_1fr_1fr]">
+                            {(
+                              [
+                                {
+                                  slot: "bgStart" as const,
+                                  title: "Gradient Start",
+                                  hex: customStart,
+                                },
+                                {
+                                  slot: "bgEnd" as const,
+                                  title: "Gradient End",
+                                  hex: customEnd,
+                                },
+                                {
+                                  slot: "accent" as const,
+                                  title: "Accent Color",
+                                  hex: customAccent,
+                                },
+                              ] as const
+                            ).map((item, idx) => {
+                              const openSlot = customPickerSlot === item.slot;
+                              return (
+                                <div key={item.slot} className="contents">
+                                  {idx === 1 && (
+                                    <button
+                                      type="button"
+                                      title="Swap start and end colors"
+                                      aria-label="Swap gradient start and end colors"
+                                      onClick={() =>
+                                        onUpdatePrefs({
+                                          customBgHex: customEnd,
+                                          customBgSecondaryHex: customStart,
+                                        })
+                                      }
+                                      className="hidden h-full items-center justify-center rounded-[var(--siq-r-md)] bg-white/[0.04] px-2 text-zinc-400 transition-colors hover:bg-white/[0.08] hover:text-zinc-100 sm:flex"
+                                    >
+                                      <ArrowLeftRight className="size-3.5" />
+                                    </button>
+                                  )}
+                                  <button
+                                    type="button"
+                                    aria-expanded={openSlot}
+                                    onClick={() =>
+                                      setCustomPickerSlot((prev) =>
+                                        prev === item.slot ? null : item.slot
+                                      )
+                                    }
+                                    className={`flex items-center gap-2.5 rounded-[var(--siq-r-md)] p-2.5 text-left transition-colors ${
+                                      openSlot ? OPTION_ON : OPTION_OFF
+                                    }`}
+                                  >
+                                    <span
+                                      aria-hidden="true"
+                                      style={{ backgroundColor: item.hex }}
+                                      className="siq-keep-border size-7 shrink-0 rounded-lg border border-white/20 shadow-sm"
+                                    />
+                                    <div className="min-w-0 flex-1">
+                                      <p className="truncate text-[11px] font-bold text-zinc-100">
+                                        {item.title}
+                                      </p>
+                                      <p className="font-mono text-[10px] text-zinc-400">
+                                        {item.hex.toUpperCase()}
+                                      </p>
+                                    </div>
+                                  </button>
+                                </div>
+                              );
+                            })}
+                          </div>
+
+                          {/* Expanded HSV ColorPicker Tray for the Selected Slot */}
+                          <AnimatePresence initial={false}>
+                            {customPickerSlot && (
+                              <motion.div
+                                key={customPickerSlot}
+                                initial={{ opacity: 0, y: -6 }}
+                                animate={{ opacity: 1, y: 0 }}
+                                exit={{ opacity: 0, y: -6 }}
+                                transition={{ duration: 0.16 }}
+                                className="rounded-xl bg-black/20 p-3"
+                              >
+                                <div className="mb-2.5 flex items-center justify-between">
+                                  <span className="text-xs font-bold text-zinc-100">
+                                    {customPickerSlot === "bgStart"
+                                      ? "Editing Gradient Start"
+                                      : customPickerSlot === "bgEnd"
+                                        ? "Editing Gradient End"
+                                        : "Editing Accent Color"}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() => setCustomPickerSlot(null)}
+                                    className="siq-icon-btn siq-icon-btn-sm"
+                                    aria-label="Close color picker"
+                                  >
+                                    <X className="size-3.5" />
+                                  </button>
+                                </div>
+                                <ColorPicker
+                                  label={
+                                    customPickerSlot === "bgStart"
+                                      ? "Gradient Start"
+                                      : customPickerSlot === "bgEnd"
+                                        ? "Gradient End"
+                                        : "Accent Color"
+                                  }
+                                  value={
+                                    customPickerSlot === "bgStart"
+                                      ? customStart
+                                      : customPickerSlot === "bgEnd"
+                                        ? customEnd
+                                        : customAccent
+                                  }
+                                  onChange={(hex) => {
+                                    if (customPickerSlot === "bgStart") {
+                                      onUpdatePrefs({
+                                        customBgHex: hex,
+                                        customBgSecondaryHex: appPrefs.customBgSecondaryHex ?? customEnd,
+                                      });
+                                    } else if (customPickerSlot === "bgEnd") {
+                                      onUpdatePrefs({
+                                        customBgHex: appPrefs.customBgHex ?? customStart,
+                                        customBgSecondaryHex: hex,
+                                      });
+                                    } else {
+                                      onUpdatePrefs({ customAccentHex: hex });
+                                    }
+                                  }}
+                                  presets={customPresetsForSlot}
+                                  hideHeaderToggle
+                                />
+                              </motion.div>
+                            )}
+                          </AnimatePresence>
+
+                          {/* Working Gradient Intensity & Angle Sliders */}
+                          <div className="grid grid-cols-1 gap-4 pt-1 sm:grid-cols-2">
+                            <div className="space-y-1.5 rounded-[var(--siq-r-md)] bg-black/20 p-3">
                               <div className="flex items-center justify-between text-xs">
-                                <span className="font-medium text-zinc-300">
-                                  Custom surface color intensity
+                                <span className="font-semibold text-zinc-200">
+                                  Gradient Intensity
                                 </span>
-                                <span className="font-mono text-[11px] tabular-nums text-zinc-400">
-                                  {Math.round(appPrefs.surfaceTintStrength ?? 55)}%
+                                <span className={VALUE_CHIP}>
+                                  {Math.round(appPrefs.surfaceTintStrength ?? 65)}%
                                 </span>
                               </div>
-                              <input
-                                type="range"
+                              <StudioSlider
+                                label="Gradient Intensity"
                                 min={0}
                                 max={100}
-                                value={Math.round(appPrefs.surfaceTintStrength ?? 55)}
-                                onChange={(e) =>
-                                  onUpdatePrefs({ surfaceTintStrength: Number(e.target.value) })
+                                suffix="%"
+                                value={appPrefs.surfaceTintStrength ?? 65}
+                                onChange={(val) =>
+                                  onUpdatePrefs({
+                                    surfaceTintStrength: val,
+                                    ...(isCustomActive
+                                      ? {}
+                                      : {
+                                          customBgHex: customStart,
+                                          customBgSecondaryHex: customEnd,
+                                          customAccentHex: customAccent,
+                                        }),
+                                  })
                                 }
-                                className="w-full cursor-pointer"
                               />
                               <div className="flex justify-between text-[10px] text-zinc-500">
                                 <span>Neutral</span>
                                 <span>Balanced</span>
-                                <span>Rich</span>
+                                <span>Vivid</span>
                               </div>
                             </div>
 
-                            {(appPrefs.customAccentHex || appPrefs.customBgHex) && (
-                              <button
-                                type="button"
-                                onClick={() =>
+                            <div className="space-y-1.5 rounded-[var(--siq-r-md)] bg-black/20 p-3">
+                              <div className="flex items-center justify-between text-xs">
+                                <span className="font-semibold text-zinc-200">
+                                  Gradient Angle
+                                </span>
+                                <span className={VALUE_CHIP}>
+                                  {Math.round(appPrefs.customGradientAngle ?? 135)}°
+                                </span>
+                              </div>
+                              <StudioSlider
+                                label="Gradient Angle"
+                                min={0}
+                                max={360}
+                                suffix="°"
+                                value={appPrefs.customGradientAngle ?? 135}
+                                onChange={(val) =>
                                   onUpdatePrefs({
-                                    customAccentHex: null,
-                                    customBgHex: null,
-                                    surfaceTintStrength: 55,
+                                    customGradientAngle: val,
+                                    ...(isCustomActive
+                                      ? {}
+                                      : {
+                                          customBgHex: customStart,
+                                          customBgSecondaryHex: customEnd,
+                                          customAccentHex: customAccent,
+                                        }),
                                   })
                                 }
-                                className={`${GHOST_BUTTON} px-3 py-1.5 text-xs`}
-                              >
-                                <RotateCcw className="h-3.5 w-3.5" />
-                                Reset custom colors
-                              </button>
-                            )}
+                              />
+                              <div className="flex items-center justify-between gap-1 pt-0.5">
+                                {[45, 135, 180, 225, 315].map((deg) => (
+                                  <button
+                                    key={deg}
+                                    type="button"
+                                    onClick={() =>
+                                      onUpdatePrefs({
+                                        customGradientAngle: deg,
+                                        ...(isCustomActive
+                                          ? {}
+                                          : {
+                                              customBgHex: customStart,
+                                              customBgSecondaryHex: customEnd,
+                                              customAccentHex: customAccent,
+                                            }),
+                                      })
+                                    }
+                                    className={`rounded px-1.5 py-0.5 font-mono text-[10px] transition-colors ${
+                                      Math.round(appPrefs.customGradientAngle ?? 135) === deg
+                                        ? "bg-emerald-500/20 text-emerald-300"
+                                        : "text-zinc-500 hover:bg-white/[0.06] hover:text-zinc-300"
+                                    }`}
+                                  >
+                                    {deg}°
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
                           </div>
                         </div>
 
@@ -2971,7 +3419,8 @@ export function SettingsModal({
                           </button>
                         </div>
                       </div>
-                    )}
+                      );
+                    })()}
 
                     {/* Narrow layout Log Out: end of content, never next to Close */}
                     <div className="border-t border-white/[0.06] pt-4 md:hidden">
