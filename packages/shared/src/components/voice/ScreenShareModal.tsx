@@ -235,6 +235,9 @@ export function ScreenShareModal({ open, onClose, onStarted }: ScreenShareModalP
       if (hasNativeScreenPicker) {
         void loadNativeSources();
       }
+    } else {
+      // Free Base64 monitor/window thumbnails immediately when the picker closes
+      setSources(null);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, hasNativeScreenPicker]);

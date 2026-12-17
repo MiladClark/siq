@@ -160,6 +160,8 @@ export function ServerSettingsModal({
   const [srvColor, setSrvColor] = useState<string>(AVATAR_PALETTE[0]);
   const [srvIconUrl, setSrvIconUrl] = useState<string | null>(null);
   const [srvBannerUrl, setSrvBannerUrl] = useState<string | null>(null);
+  const [pokeCooldownSec, setPokeCooldownSec] = useState<number>(5);
+  const [pokeBurstLimit, setPokeBurstLimit] = useState<number>(5);
   const [savingOverview, setSavingOverview] = useState(false);
   const [uploadingAsset, setUploadingAsset] = useState(false);
   const [cropJob, setCropJob] = useState<{ file: File; mode: CropMode } | null>(null);
@@ -225,6 +227,8 @@ export function ServerSettingsModal({
     setSrvColor(server.accentColor);
     setSrvIconUrl(server.iconUrl);
     setSrvBannerUrl(server.bannerUrl);
+    setPokeCooldownSec(server.pokeCooldownSec ?? 5);
+    setPokeBurstLimit(server.pokeBurstLimit ?? 5);
     setMemberSearch("");
     setRoleMenuMemberId(null);
 
@@ -349,6 +353,8 @@ export function ServerSettingsModal({
           accentColor: srvColor,
           iconUrl: srvIconUrl,
           bannerUrl: srvBannerUrl,
+          pokeCooldownSec: Math.max(0, Math.min(300, Math.round(pokeCooldownSec))),
+          pokeBurstLimit: Math.max(1, Math.min(60, Math.round(pokeBurstLimit))),
         }),
       });
       const data = await res.json();
@@ -1071,6 +1077,42 @@ export function ServerSettingsModal({
                       presets={AVATAR_PALETTE}
                       disabled={!canManageServer}
                     />
+
+                    {/* Poke Anti-Spam Controls */}
+                    <div className={`${CARD} space-y-3 p-4`}>
+                      <div>
+                        <p className="text-xs font-bold text-zinc-100">Poke Anti-Spam Limits</p>
+                        <p className="mt-0.5 text-[11px] text-zinc-500">
+                          Control how often members can poke each other in this server.
+                        </p>
+                      </div>
+                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                        <label className="space-y-1.5">
+                          <span className={LABEL}>Cooldown per target (seconds)</span>
+                          <input
+                            type="number"
+                            min={0}
+                            max={300}
+                            disabled={!canManageServer}
+                            value={pokeCooldownSec}
+                            onChange={(e) => setPokeCooldownSec(Number(e.target.value) || 0)}
+                            className={`${FIELD} px-3 py-2 text-sm tabular-nums disabled:opacity-60`}
+                          />
+                        </label>
+                        <label className="space-y-1.5">
+                          <span className={LABEL}>Max pokes per minute</span>
+                          <input
+                            type="number"
+                            min={1}
+                            max={60}
+                            disabled={!canManageServer}
+                            value={pokeBurstLimit}
+                            onChange={(e) => setPokeBurstLimit(Math.max(1, Number(e.target.value) || 1))}
+                            className={`${FIELD} px-3 py-2 text-sm tabular-nums disabled:opacity-60`}
+                          />
+                        </label>
+                      </div>
+                    </div>
 
                     {canManageServer && (
                       <div className="flex justify-end border-t border-white/[0.06] pt-5">

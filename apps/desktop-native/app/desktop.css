@@ -1,9 +1,7 @@
 /* ============================================================================
  * siq desktop shell
- * The window is opaque and Windows 11 rounds its corners (8px). The inset
- * panels use the same 8px radius so every corner in the app reads as one
- * family. The window never gets narrower than 1080px (tauri.conf.json), so
- * none of the web app's phone/tablet layouts apply here.
+ * Opaque Windows 11 window with a clean 32px top titlebar (Minimize / Maximize / Close
+ * at top-right) and zero backdrop-blur GPU overhead.
  * ========================================================================== */
 
 html:has(.siq-desktop-host),
@@ -18,21 +16,76 @@ body:has(.siq-desktop-host) {
 
 .siq-desktop-host {
   --siq-desktop-rail-width: 64px;
-  --siq-desktop-controls-height: 128px;
+  --siq-desktop-titlebar-height: 32px;
   --siq-shell-radius: 8px;
   height: 100dvh;
   overflow: clip;
   background: var(--siq-frame);
 }
 
+.siq-desktop-shell {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  width: 100%;
+  min-height: 0;
+  background: var(--siq-frame);
+}
+
+.siq-desktop-titlebar {
+  display: flex;
+  flex: none;
+  height: var(--siq-desktop-titlebar-height);
+  align-items: stretch;
+  justify-content: space-between;
+  background: var(--siq-frame);
+  user-select: none;
+  z-index: 60;
+}
+
+.siq-desktop-titlebar-drag {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+  padding-inline: 14px;
+}
+
+.siq-desktop-titlebar-mark {
+  font-size: 13px;
+}
+
+.siq-desktop-titlebar-name {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  color: var(--siq-text-2);
+}
+
+.siq-desktop-body {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
 .siq-desktop-host .siq-workspace {
   position: relative;
+  height: 100%;
   --workspace-tab-width: var(--siq-desktop-rail-width);
 }
 
-/* the rail leaves room for the window controls pinned at its foot */
+.siq-desktop-host .siq-workspace-sidebar {
+  margin-top: 0;
+}
+
+.siq-desktop-host .siq-workspace-content {
+  margin-top: 0;
+}
+
 .siq-desktop-host .siq-workspace-tabs {
-  padding-bottom: var(--siq-desktop-controls-height);
+  padding-bottom: 10px;
 }
 
 .siq-desktop-host [data-tauri-drag-region="deep"] {
@@ -57,13 +110,6 @@ body:has(.siq-desktop-host) {
   height: 100%;
 }
 
-.siq-desktop-entry-rail {
-  display: flex;
-  flex: 0 0 var(--siq-desktop-rail-width);
-  flex-direction: column;
-  background: var(--siq-frame);
-}
-
 .siq-desktop-entry-body {
   flex: 1;
   min-width: 0;
@@ -74,32 +120,22 @@ body:has(.siq-desktop-host) {
   min-height: 100%;
 }
 
-/* window controls: three quiet 40px squares at the foot of the rail */
+/* window controls: clean Windows 11 top-right horizontal caption buttons */
 .siq-desktop-window-controls {
-  display: grid;
-  width: var(--siq-desktop-rail-width);
+  display: flex;
   flex: none;
-  justify-items: center;
-  gap: 2px;
-  padding: 8px 0 10px;
-}
-
-.siq-desktop-host .siq-workspace > .siq-desktop-window-controls {
-  position: absolute;
-  z-index: 41;
-  inset: auto auto 0 0;
-  background: var(--siq-frame);
+  align-items: stretch;
 }
 
 .siq-desktop-window-controls button {
   display: grid;
-  width: 40px;
-  height: 36px;
+  width: 46px;
+  height: 100%;
   place-items: center;
   cursor: pointer;
-  border-radius: var(--siq-r-sm);
-  color: var(--siq-text-3);
-  transition: background-color 140ms ease, color 140ms ease;
+  border-radius: 0;
+  color: var(--siq-text-2);
+  transition: background-color 120ms ease, color 120ms ease;
 }
 
 .siq-desktop-window-controls button:hover {
@@ -117,7 +153,7 @@ body:has(.siq-desktop-host) {
   color: #fff;
 }
 
-/* close prompt (native <dialog>, in the top layer) */
+/* close prompt (native <dialog>, 100% solid opaque surface, zero blur) */
 .siq-close-dialog {
   position: fixed;
   inset: 0;
@@ -125,22 +161,14 @@ body:has(.siq-desktop-host) {
   max-height: calc(100% - 32px);
   margin: auto;
   overflow: auto;
-  border: 0;
+  border: 1px solid var(--siq-fill-3);
   border-radius: var(--siq-r-xl);
-  background: var(--siq-float-bg);
-  box-shadow: var(--siq-float-hi), var(--siq-float-shadow);
-  -webkit-backdrop-filter: blur(var(--siq-float-blur)) saturate(var(--siq-float-sat));
+  background: var(--siq-raised);
+  box-shadow: var(--siq-float-shadow);
   padding: 20px;
   color: var(--siq-text-1);
 }
 
-@supports (backdrop-filter: blur(1px)) {
-  .siq-close-dialog {
-    backdrop-filter: blur(var(--siq-float-blur)) saturate(var(--siq-float-sat));
-  }
-}
-
 .siq-close-dialog::backdrop {
-  background: rgb(4 4 6 / 0.5);
+  background: rgb(4 4 6 / 0.58);
 }
-

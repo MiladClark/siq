@@ -20,8 +20,13 @@ mod imp {
 
     const PLAYBACK_CHANNELS: usize = 2;
     const MAX_TRACK_QUEUE_SAMPLES: usize = (SAMPLE_RATE as usize) * PLAYBACK_CHANNELS / 5; // 200ms cap
-    const SPEAK_RMS_THRESHOLD: f32 = 0.0045;
-    const SPEAK_HOLD_MS: u64 = 140;
+    // Discord-grade Schmitt trigger thresholds (post-DSP/gate transmitted & received voice audio)
+    const LOCAL_SPEAK_OPEN_RMS: f32 = 0.012;   // ~ -38 dBFS to enter speaking
+    const LOCAL_SPEAK_CLOSE_RMS: f32 = 0.0065; // ~ -44 dBFS to sustain speaking
+    const REMOTE_SPEAK_OPEN_RMS: f32 = 0.010;  // ~ -40 dBFS
+    const REMOTE_SPEAK_CLOSE_RMS: f32 = 0.0055;// ~ -45 dBFS
+    const SPEAK_ONSET_FRAMES: u8 = 2;          // 20 ms consecutive voice (or instant if >= 3x open)
+    const SPEAK_HOLD_MS: u64 = 220;            // smooth tail between syllables
 
     /// Per-voice soft limiter (threshold -6 dBFS, ratio 12:1) matching `AudioRenderer.tsx`.
     struct SoftLimiter {
@@ -66,6 +71,8 @@ mod imp {
         samples: VecDeque<f32>, // interleaved stereo 48 kHz
         smoothed_gain: f32,
         limiter: SoftLimiter,
+        speaking: bool,
+        onset_frames: u8,
         last_loud_at: Option<Instant>,
     }
 
@@ -184,11 +191,13 @@ mod imp {
                     samples: VecDeque::with_capacity(FRAME_SAMPLES * 8 * PLAYBACK_CHANNELS),
                     smoothed_gain: 1.0,
                     limiter: SoftLimiter::new(SAMPLE_RATE as f32),
+                    speaking: false,
+                    onset_frames: 0,
                     last_loud_at: None,
                 });
 
-            // Compute fast RMS for speaking indicator on remote mic tracks
-            let mut started_speaking = false;
+            // Discord-grade Schmitt trigger RMS detector on actual received remote voice PCM
+            let mut state_changed = false;
             if !is_screen_audio && !pcm.is_empty() {
                 let mut sq = 0.0f64;
                 for &s in pcm {
@@ -196,16 +205,33 @@ mod imp {
                     sq += f * f;
                 }
                 let rms = (sq / pcm.len() as f64).sqrt() as f32;
-                if rms >= SPEAK_RMS_THRESHOLD {
-                    let now = Instant::now();
-                    let was_speaking = ch
+                let now = Instant::now();
+                if ch.speaking {
+                    if rms >= REMOTE_SPEAK_CLOSE_RMS {
+                        ch.last_loud_at = Some(now);
+                    } else if ch
                         .last_loud_at
-                        .map(|t| now.duration_since(t) <= Duration::from_millis(SPEAK_HOLD_MS))
-                        .unwrap_or(false);
-                    ch.last_loud_at = Some(now);
-                    if !was_speaking {
-                        started_speaking = true;
+                        .map(|t| now.duration_since(t) > Duration::from_millis(SPEAK_HOLD_MS))
+                        .unwrap_or(true)
+                    {
+                        ch.speaking = false;
+                        ch.onset_frames = 0;
+                        state_changed = true;
                     }
+                } else if rms >= REMOTE_SPEAK_OPEN_RMS * 3.0 {
+                    ch.speaking = true;
+                    ch.onset_frames = SPEAK_ONSET_FRAMES;
+                    ch.last_loud_at = Some(now);
+                    state_changed = true;
+                } else if rms >= REMOTE_SPEAK_OPEN_RMS {
+                    ch.onset_frames = ch.onset_frames.saturating_add(1);
+                    if ch.onset_frames >= SPEAK_ONSET_FRAMES {
+                        ch.speaking = true;
+                        ch.last_loud_at = Some(now);
+                        state_changed = true;
+                    }
+                } else {
+                    ch.onset_frames = 0;
                 }
             }
 
@@ -231,7 +257,7 @@ mod imp {
                 }
             }
             drop(g);
-            if started_speaking {
+            if state_changed {
                 self.speaker_notify.notify_one();
             }
         }
@@ -254,7 +280,7 @@ mod imp {
             let now = Instant::now();
             let mut out = Vec::new();
             for ch in g.tracks.values() {
-                if !ch.is_screen_audio {
+                if !ch.is_screen_audio && ch.speaking {
                     if let Some(t) = ch.last_loud_at {
                         if now.duration_since(t) <= Duration::from_millis(SPEAK_HOLD_MS) {
                             out.push(ch.participant_identity.clone());
@@ -476,6 +502,8 @@ mod imp {
         muted: bool,
         bypassed: bool,
         sidetone: bool,
+        speaking: bool,
+        onset_frames: u8,
         last_loud_at: Option<Instant>,
     }
 
@@ -511,6 +539,8 @@ mod imp {
                 muted: start_muted,
                 bypassed,
                 sidetone,
+                speaking: false,
+                onset_frames: 0,
                 last_loud_at: None,
             }));
             let stop_flag = Arc::new(AtomicBool::new(false));
@@ -559,6 +589,8 @@ mod imp {
             let mut g = self.control.lock();
             g.muted = muted;
             if muted {
+                g.speaking = false;
+                g.onset_frames = 0;
                 g.last_loud_at = None;
             }
             drop(g);
@@ -585,7 +617,7 @@ mod imp {
 
         pub fn is_speaking(&self) -> bool {
             let g = self.control.lock();
-            if g.muted {
+            if g.muted || !g.speaking {
                 return false;
             }
             g.last_loud_at
@@ -727,19 +759,61 @@ mod imp {
                             }
                         }
 
-                        let (rms, telemetry_opt) =
+                        let (_dsp_rms, telemetry_opt) =
                             dsp.process_frame(&in_f32, &mut out_i16, &mut out_f32, muted);
 
-                        if !muted && rms >= SPEAK_RMS_THRESHOLD {
+                        // Measure RMS strictly from the post-DSP/post-gate transmitted PCM frame
+                        let tx_rms = if muted {
+                            0.0f32
+                        } else {
+                            let mut sq = 0.0f64;
+                            for &s in &out_i16 {
+                                let f = s as f64 / 32768.0;
+                                sq += f * f;
+                            }
+                            (sq / FRAME_SAMPLES as f64).sqrt() as f32
+                        };
+
+                        {
                             let now = Instant::now();
                             let mut g = control.lock();
-                            let was_speaking = g
-                                .last_loud_at
-                                .map(|t| now.duration_since(t) <= Duration::from_millis(SPEAK_HOLD_MS))
-                                .unwrap_or(false);
-                            g.last_loud_at = Some(now);
+                            let mut changed = false;
+                            if muted {
+                                if g.speaking {
+                                    g.speaking = false;
+                                    changed = true;
+                                }
+                                g.onset_frames = 0;
+                                g.last_loud_at = None;
+                            } else if g.speaking {
+                                if tx_rms >= LOCAL_SPEAK_CLOSE_RMS {
+                                    g.last_loud_at = Some(now);
+                                } else if g
+                                    .last_loud_at
+                                    .map(|t| now.duration_since(t) > Duration::from_millis(SPEAK_HOLD_MS))
+                                    .unwrap_or(true)
+                                {
+                                    g.speaking = false;
+                                    g.onset_frames = 0;
+                                    changed = true;
+                                }
+                            } else if tx_rms >= LOCAL_SPEAK_OPEN_RMS * 3.0 {
+                                g.speaking = true;
+                                g.onset_frames = SPEAK_ONSET_FRAMES;
+                                g.last_loud_at = Some(now);
+                                changed = true;
+                            } else if tx_rms >= LOCAL_SPEAK_OPEN_RMS {
+                                g.onset_frames = g.onset_frames.saturating_add(1);
+                                if g.onset_frames >= SPEAK_ONSET_FRAMES {
+                                    g.speaking = true;
+                                    g.last_loud_at = Some(now);
+                                    changed = true;
+                                }
+                            } else {
+                                g.onset_frames = 0;
+                            }
                             drop(g);
-                            if !was_speaking {
+                            if changed {
                                 if let Some(ref notify) = speaker_notify {
                                     notify.notify_one();
                                 }

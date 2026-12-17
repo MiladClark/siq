@@ -45,6 +45,8 @@ export async function PATCH(
     if (parsed.data.accentColor !== undefined) updates.accentColor = parsed.data.accentColor;
     if (parsed.data.iconUrl !== undefined) updates.iconUrl = parsed.data.iconUrl;
     if (parsed.data.bannerUrl !== undefined) updates.bannerUrl = parsed.data.bannerUrl;
+    if (parsed.data.pokeCooldownSec !== undefined) updates.pokeCooldownSec = parsed.data.pokeCooldownSec;
+    if (parsed.data.pokeBurstLimit !== undefined) updates.pokeBurstLimit = parsed.data.pokeBurstLimit;
 
     await db.update(servers).set(updates).where(eq(servers.id, serverId));
     const list = await loadUserServers(user.id);

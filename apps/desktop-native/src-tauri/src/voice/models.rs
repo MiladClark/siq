@@ -9,8 +9,6 @@ mod imp {
     use sha2::{Digest, Sha256};
     use tokio::io::AsyncWriteExt;
 
-    use crate::voice::dsp::prewarm_native_ai_models;
-
     pub const DF3_FILE_NAME: &str = "deep_filter_ladspa.dll";
     pub const DF3_SHA256: &str = "f97e34275eb884b6076a96d261683d2a43c6b2d97ddf9e346bc06f7c8057eb04";
     const DF3_URLS: &[&str] = &[
@@ -110,17 +108,14 @@ mod imp {
         false
     }
 
-    /// Ensures native DeepFilterNet 3 DLL & RNNoise v0.2 weights exist locally (for
-    /// standalone portable .exe / auto-updated installs) and warms them up off the UI thread.
+    /// Ensures native DeepFilterNet 3 DLL & RNNoise v0.2 weights exist on disk (for
+    /// standalone portable .exe / auto-updated installs) without eagerly loading ~62 MB
+    /// of neural model weights into RAM before the user joins voice or runs mic test.
     pub fn ensure_models_background() {
         let have_df3 = find_model_file(DF3_FILE_NAME).is_some();
         let have_rnn = find_model_file(RNNOISE_FILE_NAME).is_some();
 
         if have_df3 && have_rnn {
-            std::thread::Builder::new()
-                .name("siq-ai-prewarm".to_string())
-                .spawn(prewarm_native_ai_models)
-                .ok();
             return;
         }
 
@@ -139,7 +134,6 @@ mod imp {
                 }
             }
             DOWNLOAD_IN_FLIGHT.store(false, Ordering::Release);
-            let _ = tokio::task::spawn_blocking(prewarm_native_ai_models).await;
         });
     }
 }

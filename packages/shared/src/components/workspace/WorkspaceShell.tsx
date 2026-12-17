@@ -13,6 +13,7 @@ import {
   type SystemNotice,
 } from "@/lib/client-api";
 import {
+  BellRing,
   ChevronDown,
   Copy,
   Download,
@@ -53,7 +54,7 @@ import {
   X,
 } from "lucide-react";
 import { ConnectionState } from "livekit-client";
-import { AnimatePresence, motion, MotionConfig } from "motion/react";
+import { AnimatePresence, motion, MotionConfig, MotionGlobalConfig } from "motion/react";
 import { useRouter } from "next/navigation";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ChannelHeaderTools } from "@siq/shared/components/chat/ChannelHeaderTools";
@@ -97,10 +98,6 @@ import {
 import { ConnectionStatusButton } from "@siq/shared/components/voice/ConnectionStatusPopover";
 import { FloatingScreenShareMini } from "@siq/shared/components/voice/FloatingScreenShareMini";
 import { ScreenShareModal } from "@siq/shared/components/voice/ScreenShareModal";
-import {
-  StreamPreviewPopover,
-  type StreamPreviewTarget,
-} from "@siq/shared/components/voice/StreamPreviewPopover";
 import { useVoice, VoiceProvider } from "@siq/shared/components/voice/VoiceProvider";
 import { VoiceStage } from "@siq/shared/components/voice/VoiceStage";
 import { CategoryModal } from "@siq/shared/components/workspace/CategoryModal";
@@ -131,7 +128,8 @@ import {
   type AppPreferences,
   DEFAULT_APP_PREFERENCES,
   loadAppPreferences,
-  saveAppPreferences,
+  patchAppPreferences,
+  PREFS_UPDATED_EVENT,
 } from "@siq/shared/lib/preferences";
 import {
   playSound,
@@ -147,6 +145,7 @@ import type {
   DmConversationItem,
   FriendItem,
   IncomingCallItem,
+  IncomingPokeItem,
   NotificationItem,
   PrivateUser,
   PublicUser,
@@ -279,15 +278,24 @@ function WorkspaceInner({
     const loaded = loadAppPreferences();
     setAppPrefs(loaded);
     applyAppearancePreferences(loaded);
+
+    const onPrefsUpdated = (event: Event) => {
+      const detail = (event as CustomEvent<AppPreferences>).detail;
+      if (detail) {
+        setAppPrefs(detail);
+      } else {
+        setAppPrefs(loadAppPreferences());
+      }
+    };
+    window.addEventListener(PREFS_UPDATED_EVENT, onPrefsUpdated);
+    return () => window.removeEventListener(PREFS_UPDATED_EVENT, onPrefsUpdated);
   }, []);
 
   const updateAppPrefs = useCallback((patch: Partial<AppPreferences>) => {
-    setAppPrefs((prev) => {
-      const next = { ...prev, ...patch };
-      saveAppPreferences(next);
-      return next;
-    });
+    const next = patchAppPreferences(patch);
+    setAppPrefs(next);
   }, []);
+  const [reconnectDismissed, setReconnectDismissed] = useState(false);
 
   // Navigation state: Home (Friends / DMs) vs Server
   const [viewMode, setViewMode] = useState<"home" | "server">(
@@ -351,8 +359,6 @@ function WorkspaceInner({
 
   // Popovers & Modals
   const [profilePopover, setProfilePopover] = useState<ProfilePopoverTarget | null>(null);
-  const [streamPreview, setStreamPreview] = useState<StreamPreviewTarget | null>(null);
-  const streamPreviewTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [statusPickerOpen, setStatusPickerOpen] = useState(false);
   const [serverDropdownOpen, setServerDropdownOpen] = useState(false);
   const serverDropdownRef = useRef<HTMLDivElement | null>(null);
@@ -372,7 +378,6 @@ function WorkspaceInner({
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsTab, setSettingsTab] = useState<SettingsTab>("account");
   const [screenShareModalOpen, setScreenShareModalOpen] = useState(false);
-  const [miniLocalDismissed, setMiniLocalDismissed] = useState(false);
   const [draggingVoiceUser, setDraggingVoiceUser] = useState<{
     identity: string;
     name: string;
@@ -548,12 +553,6 @@ function WorkspaceInner({
   );
 
   useEffect(() => {
-    if (isViewingActiveVoiceStage || !voice.isScreenSharing) {
-      setMiniLocalDismissed(false);
-    }
-  }, [isViewingActiveVoiceStage, voice.isScreenSharing]);
-
-  useEffect(() => {
     if (
       !isVoiceConnected ||
       isViewingActiveVoiceStage ||
@@ -581,22 +580,14 @@ function WorkspaceInner({
     if (!isVoiceConnected || isViewingActiveVoiceStage) return null;
     if (voice.watchTargetIdentity) {
       const watched = voice.participants.find(
-        (p) => p.identity === voice.watchTargetIdentity && p.isScreenSharing
+        (p) => !p.isLocal && p.identity === voice.watchTargetIdentity && p.isScreenSharing
       );
-      if (watched) {
-        if (watched.isLocal && miniLocalDismissed) return null;
-        return watched;
-      }
-    }
-    if (voice.isScreenSharing && !miniLocalDismissed) {
-      return voice.participants.find((p) => p.isLocal && p.isScreenSharing) ?? null;
+      if (watched) return watched;
     }
     return null;
   }, [
     isViewingActiveVoiceStage,
     isVoiceConnected,
-    miniLocalDismissed,
-    voice.isScreenSharing,
     voice.participants,
     voice.watchTargetIdentity,
   ]);
@@ -805,6 +796,47 @@ function WorkspaceInner({
         lastNotifyCheckRef.current = data.serverTime;
       }
       setNowMs(Date.now());
+
+      const incomingPokes: IncomingPokeItem[] = Array.isArray(data.incomingPokes)
+        ? data.incomingPokes
+        : [];
+      if (incomingPokes.length > 0) {
+        for (const poke of incomingPokes) {
+          if (seenPokeIdsRef.current.has(poke.id)) continue;
+          seenPokeIdsRef.current.add(poke.id);
+          if (seenPokeIdsRef.current.size > 100) {
+            const first = seenPokeIdsRef.current.values().next().value;
+            if (first) seenPokeIdsRef.current.delete(first);
+          }
+          if (appPrefsRef.current.allowPokes === false) continue;
+          if (presenceStatusRef.current !== "dnd") {
+            playSound("poke");
+          }
+          const where = poke.channelName ? ` from ${poke.channelName}` : "";
+          const item: NotificationItem = {
+            id: `poke-${poke.id}`,
+            kind: "info",
+            channelId: poke.channelId ?? "",
+            serverId: poke.serverId,
+            channelName: poke.channelName ?? "Poke",
+            authorId: poke.fromUserId,
+            authorDisplayName: `${poke.fromDisplayName} poked you!`,
+            authorAvatarColor: poke.fromAvatarColor,
+            authorAvatarUrl: poke.fromAvatarUrl,
+            content: `${poke.fromDisplayName} (@${poke.fromUsername}) poked you${where}`,
+            hasAttachments: false,
+            createdAt: poke.createdAt,
+            read: false,
+          };
+          setNotifications((prev) => [item, ...prev].slice(0, 30));
+          setToasts((prev) => [...prev, item].slice(-4));
+          notifyOs({
+            title: `${poke.fromDisplayName} poked you!`,
+            body: `Hey! ${poke.fromDisplayName} wants your attention${where}.`,
+            tag: `poke-${poke.fromUserId}`,
+          });
+        }
+      }
 
       const incoming: NotificationItem[] = data.recentNotifications ?? [];
       if (incoming.length > 0) {
@@ -1016,6 +1048,52 @@ function WorkspaceInner({
       setIsSyncingWorkspace(false);
     }
   }, [syncPresence, syncVoiceOccupancyOnly]);
+
+  const seenPokeIdsRef = useRef<Set<string>>(new Set());
+
+  const handlePokeMember = useCallback(
+    async (targetId: string, targetName: string) => {
+      if (targetId === user.id) return;
+      try {
+        const res = await apiFetch("/api/poke", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            targetUserId: targetId,
+            serverId: activeServer?.id,
+            channelId: voice.activeChannel?.id ?? null,
+            channelName: voice.activeChannel?.name ?? null,
+          }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          pushSystemNotification({
+            kind: "warning",
+            title: "Poke",
+            message: data.error ?? `Could not poke ${targetName}.`,
+            source: "Poke",
+          });
+          return;
+        }
+        playSound("copy");
+        pushSystemNotification({
+          kind: "success",
+          title: "Poked!",
+          message: `You poked ${targetName}.`,
+          source: "Poke",
+          sound: false,
+        });
+      } catch {
+        pushSystemNotification({
+          kind: "error",
+          title: "Poke Failed",
+          message: `Could not reach the server to poke ${targetName}.`,
+          source: "Poke",
+        });
+      }
+    },
+    [activeServer?.id, pushSystemNotification, user.id, voice.activeChannel?.id, voice.activeChannel?.name]
+  );
 
   // Fast 3s live voice occupancy & incoming call refresh
   useEffect(() => {
@@ -1273,21 +1351,6 @@ function WorkspaceInner({
       stopOutgoingRingtone();
     };
   }, [dmCallWaiting]);
-
-  const scheduleHideStreamPreview = useCallback(() => {
-    if (streamPreviewTimerRef.current) clearTimeout(streamPreviewTimerRef.current);
-    streamPreviewTimerRef.current = setTimeout(() => {
-      setStreamPreview(null);
-      voice.setPreviewTargetIdentity(null);
-    }, 180);
-  }, [voice]);
-
-  const cancelHideStreamPreview = useCallback(() => {
-    if (streamPreviewTimerRef.current) {
-      clearTimeout(streamPreviewTimerRef.current);
-      streamPreviewTimerRef.current = null;
-    }
-  }, []);
 
   // Mark active view read when returning focus to browser tab
   useEffect(() => {
@@ -1607,6 +1670,17 @@ function WorkspaceInner({
         return next;
       });
 
+      setReconnectDismissed(false);
+      patchAppPreferences({
+        lastVoiceChannel: {
+          id: targetChannel.id,
+          name: targetChannel.name,
+          slug: targetChannel.slug,
+          serverId: targetChannel.serverId ?? null,
+          dmConversationId: null,
+        },
+      });
+
       void voice.joinVoiceChannel(targetChannel, {
         watchIdentity,
         seedOccupants,
@@ -1641,6 +1715,17 @@ function WorkspaceInner({
     const seedOccupants = (voiceOccupancy[dmRoomSlug] ?? []).filter(
       (o) => o.identity !== user.id
     );
+
+    setReconnectDismissed(false);
+    patchAppPreferences({
+      lastVoiceChannel: {
+        id: conv.id,
+        name: conv.peer.displayName,
+        slug: dmRoomSlug,
+        serverId: null,
+        dmConversationId: conv.id,
+      },
+    });
 
     void voice.joinVoiceChannel(syntheticVoice, {
       dmConversationId: conv.id,
@@ -2198,7 +2283,6 @@ function WorkspaceInner({
       Boolean(activeServer) &&
       (myServerPermissions.administrator || myServerPermissions.manageRoles);
 
-    setStreamPreview(null);
     // Clicking the same person again closes their card (toggle, like Discord)
     if (profilePopover?.id === rawTarget.id) {
       setProfilePopover(null);
@@ -2357,6 +2441,16 @@ function WorkspaceInner({
     }
 
     const uname = person.username ?? matchedMember?.username;
+    if (!isSelf) {
+      entries.push({
+        type: "item",
+        id: "u-poke",
+        label: `Poke ${person.displayName}`,
+        icon: <BellRing className="h-3.5 w-3.5 text-emerald-400" />,
+        onSelect: () => void handlePokeMember(person.id, person.displayName),
+      });
+    }
+
     if (uname) {
       entries.push({
         type: "item",
@@ -2842,7 +2936,6 @@ function WorkspaceInner({
         if (!active) {
           if (Math.hypot(ev.clientX - startX, ev.clientY - startY) < 5) return;
           active = true;
-          setStreamPreview(null);
           voice.setPreviewTargetIdentity(null);
           document.body.style.userSelect = "none";
         }
@@ -3012,36 +3105,6 @@ function WorkspaceInner({
                       { voiceRoomSlug: channel.slug, allowVolumeControl: true }
                     )
                   }
-                  onMouseEnter={(e) => {
-                    if (draggingVoiceUser || !occ.isScreenSharing) return;
-                    cancelHideStreamPreview();
-                    if (voice.activeChannel?.id === channel.id) {
-                      voice.setPreviewTargetIdentity(occ.identity);
-                    }
-                    const rect = e.currentTarget.getBoundingClientRect();
-                    setStreamPreview({
-                      identity: occ.identity,
-                      displayName: occ.name,
-                      avatarColor: occ.avatarColor,
-                      avatarUrl: occ.avatarUrl,
-                      status: resolveDisplayStatus(true, occ.presenceStatus),
-                      channelId: channel.id,
-                      channelName: channel.name,
-                      startedAtMs: occ.joinedAt ?? roomStartedAt,
-                      liveScreenTrack: occ.screenTrack ?? null,
-                      anchorRect: {
-                        top: rect.top,
-                        left: rect.left,
-                        right: rect.right,
-                        bottom: rect.bottom,
-                        width: rect.width,
-                        height: rect.height,
-                      },
-                    });
-                  }}
-                  onMouseLeave={() => {
-                    if (occ.isScreenSharing) scheduleHideStreamPreview();
-                  }}
                   className={`flex w-full items-center gap-2 rounded-lg px-1.5 py-1 text-left text-xs transition-colors hover:bg-white/[0.05] ${
                     occ.isSpeaking && !occ.isMuted ? "text-white" : "text-zinc-300"
                   } ${canDragOccupant ? "cursor-grab active:cursor-grabbing" : ""} ${
@@ -3069,16 +3132,14 @@ function WorkspaceInner({
                       aria-label={`Watch ${occ.name}'s stream`}
                       onClick={(e) => {
                         e.stopPropagation();
-                        setStreamPreview(null);
-                        voice.setPreviewTargetIdentity(null);
+                        if (occ.identity === user.id) return;
                         void handleWatchUserStream(occ.identity, channel.id);
                       }}
                       onKeyDown={(e) => {
                         if (e.key !== "Enter" && e.key !== " ") return;
                         e.preventDefault();
                         e.stopPropagation();
-                        setStreamPreview(null);
-                        voice.setPreviewTargetIdentity(null);
+                        if (occ.identity === user.id) return;
                         void handleWatchUserStream(occ.identity, channel.id);
                       }}
                       title="Watch stream"
@@ -3274,6 +3335,90 @@ function WorkspaceInner({
           <Search aria-hidden="true" className="size-4" />
         </button>
         {searchPanel}
+      </div>
+    );
+  }
+
+  const reconnectTarget = useMemo(() => {
+    if (
+      reconnectDismissed ||
+      isVoiceConnected ||
+      voice.connectionState === ConnectionState.Connecting ||
+      voice.connectionState === ConnectionState.Reconnecting
+    ) {
+      return null;
+    }
+    const last = appPrefs.lastVoiceChannel;
+    if (!last) return null;
+    if (last.dmConversationId || last.slug.startsWith("dm-")) {
+      const dmId = last.dmConversationId || last.slug.replace(/^dm-/, "");
+      const conv = dmConversations.find((c) => c.id === dmId);
+      if (!conv) return null;
+      return { kind: "dm" as const, conv, label: conv.peer.displayName };
+    }
+    for (const srv of servers) {
+      const ch = srv.channels.find(
+        (c) => c.type === "voice" && (c.id === last.id || c.slug === last.slug)
+      );
+      if (ch) {
+        return { kind: "server" as const, server: srv, channel: ch, label: ch.name };
+      }
+    }
+    return null;
+  }, [
+    appPrefs.lastVoiceChannel,
+    dmConversations,
+    isVoiceConnected,
+    reconnectDismissed,
+    servers,
+    voice.connectionState,
+  ]);
+
+  function handleReconnectLastVoice() {
+    if (!reconnectTarget) return;
+    if (reconnectTarget.kind === "dm") {
+      void handleStartDmCall(reconnectTarget.conv.peer.id, false);
+      return;
+    }
+    setViewMode("server");
+    setActiveServerId(reconnectTarget.server.id);
+    setSelectedChannelId(reconnectTarget.channel.id);
+    handleJoinVoiceChannel(reconnectTarget.channel);
+  }
+
+  function renderHeaderReconnect() {
+    if (!reconnectTarget) return null;
+    const tooltip =
+      reconnectTarget.kind === "server"
+        ? `Reconnect to ${reconnectTarget.channel.name} (${reconnectTarget.server.name})`
+        : `Reconnect call with ${reconnectTarget.label}`;
+    return (
+      <div className="inline-flex h-8 shrink-0 items-center overflow-hidden rounded-[var(--siq-r-sm)] border border-emerald-500/30 bg-emerald-500/15 text-emerald-300">
+        <button
+          type="button"
+          onClick={handleReconnectLastVoice}
+          title={tooltip}
+          aria-label={tooltip}
+          className="siq-press inline-flex h-full items-center gap-1.5 pl-2.5 pr-2 text-xs font-semibold hover:bg-emerald-500/20"
+        >
+          <Headphones aria-hidden="true" className="size-3.5 shrink-0" />
+          <span>Reconnect</span>
+          <span
+            dir="auto"
+            className="hidden max-w-[100px] truncate text-[11px] font-medium opacity-80 sm:inline"
+          >
+            · {reconnectTarget.label}
+          </span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setReconnectDismissed(true)}
+          title="Dismiss reconnect"
+          aria-label="Dismiss reconnect"
+          className="inline-flex h-full items-center justify-center border-l border-emerald-500/20 px-1.5 opacity-70 hover:bg-emerald-500/20 hover:opacity-100"
+        >
+          <X aria-hidden="true" className="size-3" />
+        </button>
       </div>
     );
   }
@@ -4222,14 +4367,26 @@ function WorkspaceInner({
                   >
                     <p
                       className={`text-[12px] font-semibold leading-tight ${
-                        voice.connectionState === ConnectionState.Connecting
-                          ? "text-amber-300"
-                          : "text-green-400"
+                        voice.connectionHealth === "offline" || voice.connectionHealth === "disconnected"
+                          ? "text-rose-400"
+                          : voice.connectionHealth === "connecting" ||
+                              voice.connectionHealth === "reconnecting" ||
+                              voice.connectionHealth === "unstable"
+                            ? "text-amber-300"
+                            : "text-green-400"
                       }`}
                     >
-                      {voice.connectionState === ConnectionState.Connecting
-                        ? "Connecting…"
-                        : "Voice connected"}
+                      {voice.connectionHealth === "offline"
+                        ? "No network"
+                        : voice.connectionHealth === "reconnecting"
+                          ? "Reconnecting…"
+                          : voice.connectionHealth === "connecting"
+                            ? "Connecting…"
+                            : voice.connectionHealth === "unstable"
+                              ? "Poor connection"
+                              : voice.connectionHealth === "disconnected"
+                                ? "Disconnected"
+                                : "Voice connected"}
                     </p>
                     <p className="mt-0.5 flex min-w-0 items-center gap-1 text-[11.5px] leading-tight text-zinc-400">
                       <span dir="auto" className="truncate">
@@ -4448,6 +4605,7 @@ function WorkspaceInner({
               </div>
 
               <div className="flex shrink-0 items-center gap-2">
+                {renderHeaderReconnect()}
                 {renderDesktopDownload()}
                 {renderHeaderSmartSearch()}
                 {renderSyncButton()}
@@ -4570,6 +4728,7 @@ function WorkspaceInner({
                   <PanelRight className="h-4 w-4" />
                 </button>
 
+                {renderHeaderReconnect()}
                 {renderDesktopDownload()}
                 {renderHeaderSmartSearch()}
 
@@ -4643,6 +4802,7 @@ function WorkspaceInner({
                   />
                 )}
 
+                {renderHeaderReconnect()}
                 {renderDesktopDownload()}
                 {renderHeaderSmartSearch()}
 
@@ -5084,32 +5244,14 @@ function WorkspaceInner({
         onOpenDm={(uid) => void handleStartDm(uid)}
       />
 
-      <AnimatePresence>
-        {streamPreview && (
-          <StreamPreviewPopover
-            target={{
-              ...streamPreview,
-              liveScreenTrack:
-                voice.participants.find((p) => p.identity === streamPreview.identity)
-                  ?.screenTrack ?? streamPreview.liveScreenTrack,
-            }}
-            onMouseEnter={cancelHideStreamPreview}
-            onMouseLeave={scheduleHideStreamPreview}
-            onWatchStream={(target) => {
-              setStreamPreview(null);
-              voice.setPreviewTargetIdentity(null);
-              handleWatchUserStream(target.identity, target.channelId);
-            }}
-          />
-        )}
-      </AnimatePresence>
+      {/* Hover stream preview popover removed to keep RAM & GPU usage minimal */}
 
       {floatingMiniSharer && voice.activeChannel && (
         <FloatingScreenShareMini
           sharer={floatingMiniSharer}
           channelName={voice.activeChannel.name}
           members={members}
-          onDismissLocal={() => setMiniLocalDismissed(true)}
+          onDismissLocal={() => {}}
           onReturnToVoice={() => {
             const ch = voice.activeChannel;
             if (!ch) return;
@@ -5194,6 +5336,21 @@ function filterStable<T>(list: T[], keep: (item: T) => boolean): T[] {
 }
 
 export function WorkspaceShell(props: WorkspaceShellProps) {
+  const [reduceMotion, setReduceMotion] = useState(false);
+  useEffect(() => {
+    const syncMotion = (disabled: boolean) => {
+      MotionGlobalConfig.skipAnimations = disabled;
+      setReduceMotion(disabled);
+    };
+    syncMotion(loadAppPreferences().reduceMotion);
+    const onPrefsUpdated = (event: Event) => {
+      const detail = (event as CustomEvent<AppPreferences>).detail;
+      syncMotion(Boolean(detail ? detail.reduceMotion : loadAppPreferences().reduceMotion));
+    };
+    window.addEventListener(PREFS_UPDATED_EVENT, onPrefsUpdated);
+    return () => window.removeEventListener(PREFS_UPDATED_EVENT, onPrefsUpdated);
+  }, []);
+
   const [presenceRef] = useState<{ current: () => void }>(() => ({
     current: () => {},
   }));
@@ -5213,7 +5370,10 @@ export function WorkspaceShell(props: WorkspaceShellProps) {
   const handleOccupancyChanged = useCallback(() => presenceRef.current(), [presenceRef]);
 
   return (
-    <MotionConfig reducedMotion="never">
+    <MotionConfig
+      reducedMotion={reduceMotion ? "always" : "never"}
+      transition={reduceMotion ? { duration: 0 } : undefined}
+    >
       <SystemNotifyProvider value={notify}>
         <ConfirmProvider>
         <ContextMenuProvider>

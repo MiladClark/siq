@@ -62,6 +62,9 @@ import { NOISE_ENGINE_NAME, NOISE_ENGINES } from "@siq/shared/lib/noise-engines"
 import {
   APP_FONT_PRESETS,
   APP_THEME_PRESETS,
+  CUSTOM_ACCENT_SWATCHES,
+  CUSTOM_DARK_BG_SWATCHES,
+  CUSTOM_LIGHT_BG_SWATCHES,
   DEFAULT_APP_THEME,
   type AppPreferences,
   clearLocalWorkspaceData,
@@ -2345,6 +2348,28 @@ export function SettingsModal({
                         <div className={`${CARD} flex items-center justify-between gap-3 px-4 py-3.5`}>
                           <div>
                             <p className="text-xs font-semibold text-zinc-100">
+                              Allow Pokes
+                            </p>
+                            <p className="text-[11px] text-zinc-500">
+                              Play an alert sound and popup when someone pokes you to grab your attention.
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onUpdatePrefs({ allowPokes: !appPrefs.allowPokes })
+                            }
+                            aria-pressed={appPrefs.allowPokes}
+                            className={togglePillClass(appPrefs.allowPokes)}
+                          >
+                            <StateDot on={appPrefs.allowPokes} />
+                            {appPrefs.allowPokes ? "On" : "Off"}
+                          </button>
+                        </div>
+
+                        <div className={`${CARD} flex items-center justify-between gap-3 px-4 py-3.5`}>
+                          <div>
+                            <p className="text-xs font-semibold text-zinc-100">
                               System Notifications
                             </p>
                             <p className="text-[11px] text-zinc-500">
@@ -2553,7 +2578,37 @@ export function SettingsModal({
 
                     {shownTab === "appearance" && (
                       <div className="space-y-5">
-                        {/* 8-Color Theme Studio */}
+                        {/* Dark / Light Mode Switch */}
+                        <div className={`${CARD} flex flex-wrap items-center justify-between gap-3 p-4 sm:p-5`}>
+                          <div>
+                            <p className="text-[13px] font-bold tracking-tight text-zinc-50">
+                              Color Mode
+                            </p>
+                            <p className="mt-0.5 text-[11px] text-zinc-500">
+                              Switch between Dark and Light surfaces. Every color theme below adapts all app backgrounds.
+                            </p>
+                          </div>
+                          <div role="radiogroup" aria-label="Color mode" className="siq-seg">
+                            {(["dark", "light"] as const).map((m) => {
+                              const active = (appPrefs.colorMode ?? "dark") === m;
+                              return (
+                                <button
+                                  key={m}
+                                  type="button"
+                                  role="radio"
+                                  aria-checked={active}
+                                  onClick={() => onUpdatePrefs({ colorMode: m })}
+                                  className="siq-seg-item px-4"
+                                >
+                                  {active && <span aria-hidden="true" className="siq-seg-pill" />}
+                                  {m === "dark" ? "Dark" : "Light"}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+
+                        {/* 7-Palette Curated Theme Studio */}
                         <div className={`${CARD} space-y-4 p-4 sm:p-5`}>
                           <div className="flex items-center justify-between gap-2">
                             <div className="flex items-start gap-3">
@@ -2562,30 +2617,39 @@ export function SettingsModal({
                               </span>
                               <div>
                                 <p className="text-[13px] font-bold tracking-tight text-zinc-50">
-                                  Accent Theme
+                                  Color Themes
                                 </p>
                                 <p className="mt-0.5 text-[11px] text-zinc-500">
-                                  8 calibrated studio palettes — updates the entire workspace live.
+                                  7 curated studio palettes — transforms all backgrounds and accents in both Dark &amp; Light mode.
                                 </p>
                               </div>
                             </div>
                             <span className="shrink-0 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-[10px] font-bold text-emerald-300 shadow-[0_0_18px_-8px_rgb(var(--siq-accent-rgb)/0.9)]">
-                              {appPrefs.customAccentHex
-                                ? "Custom accent"
+                              {appPrefs.customAccentHex || appPrefs.customBgHex
+                                ? "Custom studio"
                                 : themePreset?.name}
                             </span>
                           </div>
 
                           <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
                             {APP_THEME_PRESETS.map((themeItem, index) => {
-                              const active = !appPrefs.customAccentHex && appPrefs.theme === themeItem.id;
+                              const active =
+                                !appPrefs.customAccentHex &&
+                                !appPrefs.customBgHex &&
+                                appPrefs.theme === themeItem.id;
                               return (
                                 <motion.div key={themeItem.id} {...staggerIn(index)} className="h-full">
                                 <motion.button
                                   type="button"
                                   whileTap={{ scale: 0.97 }}
                                   aria-pressed={active}
-                                  onClick={() => onUpdatePrefs({ theme: themeItem.id, customAccentHex: null })}
+                                  onClick={() =>
+                                    onUpdatePrefs({
+                                      theme: themeItem.id,
+                                      customAccentHex: null,
+                                      customBgHex: null,
+                                    })
+                                  }
                                   className={`group relative flex h-full w-full flex-col justify-between rounded-[var(--siq-r-md)] p-3 text-left transition-colors duration-150 ${
                                     active
                                       ? OPTION_ON
@@ -2603,7 +2667,7 @@ export function SettingsModal({
                                         style={{ backgroundColor: themeItem.light }}
                                       />
                                       <span
-                                        className="-ml-1.5 h-3 w-3 rounded-full ring-2 ring-black/50"
+                                        className="-ml-1.5 h-3.5 w-3.5 rounded-full ring-2 ring-black/50"
                                         style={{ backgroundColor: themeItem.deep }}
                                       />
                                     </div>
@@ -2643,21 +2707,72 @@ export function SettingsModal({
                               );
                             })}
                           </div>
-                          <div className="space-y-2.5 border-t border-white/[0.06] pt-4">
+
+                          {/* Custom Color Studio — full accent, background & tint control */}
+                          <div className="space-y-4 border-t border-white/[0.06] pt-4">
                             <ColorPicker
-                              label="Custom app accent"
-                              value={appPrefs.customAccentHex ?? themePreset?.primary ?? "#9D7BFA"}
+                              label="Custom accent color"
+                              value={appPrefs.customAccentHex ?? themePreset?.primary ?? "#4C9AFF"}
                               onChange={(customAccentHex) => onUpdatePrefs({ customAccentHex })}
-                              presets={AVATAR_PALETTE}
+                              presets={CUSTOM_ACCENT_SWATCHES}
                             />
-                            {appPrefs.customAccentHex && (
+
+                            <ColorPicker
+                              label="Custom background color"
+                              value={
+                                appPrefs.customBgHex ??
+                                ((appPrefs.colorMode ?? "dark") === "light"
+                                  ? themePreset?.lightBg ?? "#ECF2FC"
+                                  : themePreset?.darkBg ?? "#0D1320")
+                              }
+                              onChange={(customBgHex) => onUpdatePrefs({ customBgHex })}
+                              presets={
+                                (appPrefs.colorMode ?? "dark") === "light"
+                                  ? CUSTOM_LIGHT_BG_SWATCHES
+                                  : CUSTOM_DARK_BG_SWATCHES
+                              }
+                            />
+
+                            <div className="space-y-1.5">
+                              <div className="flex items-center justify-between text-xs">
+                                <span className="font-medium text-zinc-300">
+                                  Custom surface color intensity
+                                </span>
+                                <span className="font-mono text-[11px] tabular-nums text-zinc-400">
+                                  {Math.round(appPrefs.surfaceTintStrength ?? 55)}%
+                                </span>
+                              </div>
+                              <input
+                                type="range"
+                                min={0}
+                                max={100}
+                                value={Math.round(appPrefs.surfaceTintStrength ?? 55)}
+                                onChange={(e) =>
+                                  onUpdatePrefs({ surfaceTintStrength: Number(e.target.value) })
+                                }
+                                className="w-full cursor-pointer"
+                              />
+                              <div className="flex justify-between text-[10px] text-zinc-500">
+                                <span>Neutral</span>
+                                <span>Balanced</span>
+                                <span>Rich</span>
+                              </div>
+                            </div>
+
+                            {(appPrefs.customAccentHex || appPrefs.customBgHex) && (
                               <button
                                 type="button"
-                                onClick={() => onUpdatePrefs({ customAccentHex: null })}
+                                onClick={() =>
+                                  onUpdatePrefs({
+                                    customAccentHex: null,
+                                    customBgHex: null,
+                                    surfaceTintStrength: 55,
+                                  })
+                                }
                                 className={`${GHOST_BUTTON} px-3 py-1.5 text-xs`}
                               >
                                 <RotateCcw className="h-3.5 w-3.5" />
-                                Reset to preset
+                                Reset custom colors
                               </button>
                             )}
                           </div>
@@ -2808,6 +2923,29 @@ export function SettingsModal({
                               ))}
                             </div>
                           </div>
+                        </div>
+
+                        <div className={`${CARD} flex items-center justify-between gap-3 px-4 py-3.5`}>
+                          <div>
+                            <p className="text-xs font-semibold text-zinc-100">
+                              UI Animations
+                            </p>
+                            <p className="text-[11px] text-zinc-500">
+                              Smooth transitions for dropdowns, search, modals, and menus. Turn off for lower CPU &amp; GPU usage.
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onUpdatePrefs({
+                                reduceMotion: !appPrefs.reduceMotion,
+                              })
+                            }
+                            className={togglePillClass(!appPrefs.reduceMotion)}
+                          >
+                            <StateDot on={!appPrefs.reduceMotion} />
+                            {appPrefs.reduceMotion ? "Off" : "On"}
+                          </button>
                         </div>
 
                         <div className={`${CARD} flex items-center justify-between gap-3 px-4 py-3.5`}>

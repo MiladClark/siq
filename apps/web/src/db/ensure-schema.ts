@@ -84,6 +84,29 @@ export async function ensureAppSchema(): Promise<void> {
     await db.execute(
       sql`CREATE UNIQUE INDEX IF NOT EXISTS servers_single_default_idx ON servers(is_default) WHERE is_default = true`
     );
+    await db.execute(
+      sql`ALTER TABLE servers ADD COLUMN IF NOT EXISTS poke_cooldown_sec INTEGER NOT NULL DEFAULT 5`
+    );
+    await db.execute(
+      sql`ALTER TABLE servers ADD COLUMN IF NOT EXISTS poke_burst_limit INTEGER NOT NULL DEFAULT 5`
+    );
+    await db.execute(sql`
+      CREATE TABLE IF NOT EXISTS user_pokes (
+        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        server_id UUID REFERENCES servers(id) ON DELETE CASCADE,
+        from_user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        to_user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        channel_id UUID,
+        channel_name VARCHAR(64),
+        created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+      )
+    `);
+    await db.execute(
+      sql`CREATE INDEX IF NOT EXISTS user_pokes_to_created_idx ON user_pokes(to_user_id, created_at)`
+    );
+    await db.execute(
+      sql`CREATE INDEX IF NOT EXISTS user_pokes_from_to_created_idx ON user_pokes(from_user_id, to_user_id, created_at)`
+    );
     await db.execute(sql`
       CREATE TABLE IF NOT EXISTS server_members (
         id UUID PRIMARY KEY DEFAULT gen_random_uuid(),

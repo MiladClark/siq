@@ -54,7 +54,6 @@ import {
   type VoiceParticipantView,
 } from "@siq/shared/components/voice/VoiceProvider";
 import { playSound } from "@siq/shared/lib/sounds";
-import { useWindowFocused } from "@siq/shared/lib/use-window-focused";
 import type { ChannelItem, PublicUser, VoiceParticipantSummary } from "@siq/shared/lib/types";
 
 function VideoTrackCanvas({
@@ -174,7 +173,6 @@ export function VoiceStage({
   const [isPipActive, setIsPipActive] = useState(false);
   const [pipSupported, setPipSupported] = useState(false);
   const [viewersOpen, setViewersOpen] = useState(false);
-  const isWindowFocused = useWindowFocused();
   const [hudVisible, setHudVisible] = useState(true);
   const hudTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const prevStreamVolRef = useRef<number>(1);
@@ -255,9 +253,8 @@ export function VoiceStage({
         (p) => !p.isLocal && p.watchingStreamIdentity === currentUser.id
       )
     : [];
-  const pauseLocalPreview = Boolean(
-    focusedSharer?.isLocal && !isWindowFocused && !isPipActive
-  );
+  // Self-preview is disabled so sharing your screen uses zero WebView2/GPU video memory
+  const pauseLocalPreview = Boolean(focusedSharer?.isLocal);
 
   useEffect(() => {
     setViewersOpen(false);
@@ -584,11 +581,11 @@ export function VoiceStage({
       { type: "header", id: "hdr", label: fresh.name },
     ];
 
-    if (p.isScreenSharing) {
+    if (p.isScreenSharing && !p.isLocal) {
       entries.push({
         type: "item",
         id: "watch-stream",
-        label: p.isLocal ? "Preview My Stream" : "Watch Stream",
+        label: "Watch Stream",
         icon: <Play className="h-3.5 w-3.5 text-emerald-400" />,
         onSelect: () => {
           setWatchTargetIdentity(p.identity);
@@ -828,12 +825,12 @@ export function VoiceStage({
           type="button"
           data-popover-trigger="user-profile"
           onClick={(e) =>
-            p.isScreenSharing && !isBeingWatched
+            p.isScreenSharing && !p.isLocal && !isBeingWatched
               ? setWatchTargetIdentity(p.identity)
               : openParticipantProfile(e, p)
           }
           onContextMenu={(e) => handleParticipantContextMenu(e, p)}
-          title={p.isScreenSharing && !isBeingWatched ? `Watch ${fresh.name}` : fresh.name}
+          title={p.isScreenSharing && !p.isLocal && !isBeingWatched ? `Watch ${fresh.name}` : fresh.name}
           className={`flex h-10 shrink-0 items-center gap-2 rounded-full py-1 pl-1 pr-3 transition-colors ${
             isBeingWatched ? "bg-white/[0.1]" : "bg-white/[0.04] hover:bg-white/[0.08]"
           }`}
@@ -887,20 +884,26 @@ export function VoiceStage({
         </div>
 
         {p.isScreenSharing && (
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              if (isBeingWatched) handleCloseStream();
-              else setWatchTargetIdentity(p.identity);
-            }}
-            title={isBeingWatched ? "Stop watching" : "Watch stream"}
-            className={`absolute right-2.5 top-2.5 ${
-              isBeingWatched ? "siq-chip !bg-white/[0.12] !text-zinc-100" : "siq-chip siq-chip-live"
-            }`}
-          >
-            {isBeingWatched ? "Watching" : p.isLocal ? "LIVE · Preview" : "LIVE · Watch"}
-          </button>
+          p.isLocal ? (
+            <span className="siq-chip siq-chip-live absolute right-2.5 top-2.5">
+              LIVE
+            </span>
+          ) : (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                if (isBeingWatched) handleCloseStream();
+                else setWatchTargetIdentity(p.identity);
+              }}
+              title={isBeingWatched ? "Stop watching" : "Watch stream"}
+              className={`absolute right-2.5 top-2.5 ${
+                isBeingWatched ? "siq-chip !bg-white/[0.12] !text-zinc-100" : "siq-chip siq-chip-live"
+              }`}
+            >
+              {isBeingWatched ? "Watching" : "LIVE · Watch"}
+            </button>
+          )
         )}
 
         {p.isLocal && p.isCameraOn && canSwitchCamera && (
@@ -972,6 +975,24 @@ export function VoiceStage({
             >
               {screenSharers.map((sharer) => {
                 const v = resolveMemberVisuals(sharer.identity, sharer);
+                if (sharer.isLocal) {
+                  return (
+                    <div
+                      key={sharer.identity}
+                      className="flex h-9 items-center gap-2 rounded-full bg-white/[0.05] py-1 pl-1 pr-3.5 text-[12.5px] font-medium text-zinc-200"
+                    >
+                      <Avatar name={v.name} color={v.avatarColor} avatarUrl={v.avatarUrl} size="xs" />
+                      <span className="siq-chip siq-chip-live !h-4 !px-1 !text-[8.5px]">LIVE</span>
+                      <span>Sharing your screen</span>
+                      {myStreamViewers.length > 0 && (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-white/[0.08] px-1.5 py-0.5 font-mono text-[10.5px] tabular-nums text-zinc-300">
+                          <Eye className="size-3 text-emerald-400" />
+                          {myStreamViewers.length}
+                        </span>
+                      )}
+                    </div>
+                  );
+                }
                 return (
                   <button
                     key={sharer.identity}
@@ -981,13 +1002,7 @@ export function VoiceStage({
                   >
                     <Avatar name={v.name} color={v.avatarColor} avatarUrl={v.avatarUrl} size="xs" />
                     <span className="siq-chip siq-chip-live !h-4 !px-1 !text-[8.5px]">LIVE</span>
-                    <span dir="auto">{sharer.isLocal ? "Preview your stream" : `Watch ${v.name}`}</span>
-                    {sharer.isLocal && myStreamViewers.length > 0 && (
-                      <span className="inline-flex items-center gap-1 rounded-full bg-white/[0.08] px-1.5 py-0.5 font-mono text-[10.5px] tabular-nums text-zinc-300">
-                        <Eye className="size-3 text-emerald-400" />
-                        {myStreamViewers.length}
-                      </span>
-                    )}
+                    <span dir="auto">Watch {v.name}</span>
                   </button>
                 );
               })}
@@ -1034,7 +1049,7 @@ export function VoiceStage({
                     Your stream is live
                   </p>
                   <p className="max-w-xs text-[12px] text-zinc-400">
-                    Preview is paused while the window is unfocused.
+                    Local preview is disabled to save RAM and GPU. Viewers still see your full-quality stream.
                   </p>
                 </div>
               ) : focusedSharer.screenTrack ? (

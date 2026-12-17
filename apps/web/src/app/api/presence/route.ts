@@ -1,7 +1,7 @@
 import { and, asc, desc, eq, gt, inArray, ne } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { getDb, isDatabaseConfigured } from "@/db";
-import { channels, messages, users } from "@/db/schema";
+import { channels, messages, userPokes, users } from "@/db/schema";
 import { getCurrentUser, serializeUser } from "@/lib/auth";
 import { fetchVoiceOccupancySnapshot, isLiveKitConfigured } from "@/lib/livekit";
 import { mentionsUsername } from "@siq/shared/lib/mentions";
@@ -52,7 +52,8 @@ export async function GET(request: Request) {
     const visibleChannelIds = userServers.flatMap((s) => s.channels.map((c) => c.id));
     const userDmIds = dms.map((d) => d.id);
 
-    const [recentChannelRows, recentDmRows] = await Promise.all([
+    const pokeSince = validSince ?? new Date(now.getTime() - 18_000);
+    const [recentChannelRows, recentDmRows, recentPokeRows] = await Promise.all([
       validSince && visibleChannelIds.length > 0
         ? db
             .select({
@@ -106,7 +107,39 @@ export async function GET(request: Request) {
             .orderBy(desc(messages.createdAt))
             .limit(15)
         : Promise.resolve([]),
+      db
+        .select({
+          id: userPokes.id,
+          serverId: userPokes.serverId,
+          channelId: userPokes.channelId,
+          channelName: userPokes.channelName,
+          fromUserId: userPokes.fromUserId,
+          createdAt: userPokes.createdAt,
+          fromDisplayName: users.displayName,
+          fromUsername: users.username,
+          fromAvatarColor: users.avatarColor,
+          fromAvatarUrl: users.avatarUrl,
+        })
+        .from(userPokes)
+        .innerJoin(users, eq(userPokes.fromUserId, users.id))
+        .where(and(eq(userPokes.toUserId, user.id), gt(userPokes.createdAt, pokeSince)))
+        .orderBy(asc(userPokes.createdAt))
+        .limit(10)
+        .catch(() => []),
     ]);
+
+    const incomingPokes = recentPokeRows.map((p) => ({
+      id: p.id,
+      serverId: p.serverId ?? null,
+      channelId: p.channelId ?? null,
+      channelName: p.channelName ?? null,
+      fromUserId: p.fromUserId,
+      fromDisplayName: p.fromDisplayName,
+      fromUsername: p.fromUsername,
+      fromAvatarColor: p.fromAvatarColor,
+      fromAvatarUrl: p.fromAvatarUrl ?? null,
+      createdAt: p.createdAt.toISOString(),
+    }));
 
     const combinedNotifications = [
       ...recentChannelRows.map((m) => ({
@@ -179,6 +212,7 @@ export async function GET(request: Request) {
         voiceOccupancy: filteredVoice ? filteredVoice.occupancy : null,
         voiceRoomCreatedAt: filteredVoice ? filteredVoice.roomCreatedAt : null,
         incomingCalls,
+        incomingPokes,
         recentNotifications: combinedNotifications,
         capabilities: {
           livekitReady: isLiveKitConfigured(),

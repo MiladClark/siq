@@ -79,6 +79,8 @@ export interface ServerDetail {
   accentColor: string;
   ownerId: string | null;
   isDefault: boolean;
+  pokeCooldownSec?: number;
+  pokeBurstLimit?: number;
   createdAt: string;
   categories: CategoryItem[];
   channels: ChannelItem[];
@@ -165,6 +167,19 @@ export interface VoiceParticipantSummary {
   /** has turned their sound off (deafened) */
   isDeafened?: boolean;
   joinedAt?: number | null;
+}
+
+export interface IncomingPokeItem {
+  id: string;
+  serverId: string | null;
+  channelId: string | null;
+  channelName: string | null;
+  fromUserId: string;
+  fromDisplayName: string;
+  fromUsername: string;
+  fromAvatarColor: string;
+  fromAvatarUrl: string | null;
+  createdAt: string;
 }
 
 export interface IncomingCallItem {

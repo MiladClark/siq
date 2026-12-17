@@ -1,7 +1,7 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "siq",
-  "version": "0.8.9",
+  "version": "0.9.0",
   "identifier": "app.siq.desktop.native",
   "build": {
     "beforeDevCommand": "pnpm run ui",
@@ -26,7 +26,7 @@
         "transparent": false,
         "useHttpsScheme": true,
         "backgroundColor": "#090c0d",
-        "additionalBrowserArgs": "--autoplay-policy=no-user-gesture-required"
+        "additionalBrowserArgs": "--autoplay-policy=no-user-gesture-required --renderer-process-limit=1 --disk-cache-size=33554432 --js-flags=--max-old-space-size=192 --disable-background-networking --disable-component-update --disable-sync --disable-default-apps --disable-features=msEdgeSmartScreen,msSmartScreenProtection,OptimizationHints,MediaRouter,Translate,EdgeCollections,EdgeSidebar"
       }
     ],
     "security": {

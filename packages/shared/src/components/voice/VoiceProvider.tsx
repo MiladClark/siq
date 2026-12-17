@@ -59,7 +59,9 @@ import {
   DEFAULT_SCREEN_SHARE_CONFIG,
   DEFAULT_VOICE_AUDIO_SETTINGS,
   loadAppPreferences,
-  saveAppPreferences,
+  patchAppPreferences,
+  PREFS_UPDATED_EVENT,
+  type AppPreferences,
   type ScreenShareConfig,
   type VoiceAudioSettings,
 } from "@siq/shared/lib/preferences";
@@ -119,9 +121,18 @@ interface MediaDevicesList {
   videoInputs: MediaDeviceInfo[];
 }
 
+export type VoiceConnectionHealth =
+  | "disconnected"
+  | "connecting"
+  | "connected"
+  | "reconnecting"
+  | "unstable"
+  | "offline";
+
 interface VoiceContextValue {
   activeChannel: ChannelItem | null;
   connectionState: ConnectionState;
+  connectionHealth: VoiceConnectionHealth;
   error: string | null;
   notice: string | null;
   participants: VoiceParticipantView[];
@@ -275,7 +286,7 @@ function buildNativeParticipantView(
         ? (native.getVideoTrack(p.cameraTrackKey) as unknown as Track | null)
         : null,
     screenTrack:
-      p.isScreenSharing && p.screenTrackKey
+      !p.isLocal && p.isScreenSharing && p.screenTrackKey
         ? (native.getVideoTrack(p.screenTrackKey) as unknown as Track | null)
         : null,
     micAudioTrack: null,
@@ -445,6 +456,21 @@ export function VoiceProvider({
   const [connectionState, setConnectionState] = useState<ConnectionState>(
     ConnectionState.Disconnected
   );
+  const [networkOnline, setNetworkOnline] = useState<boolean>(() =>
+    typeof navigator === "undefined" ? true : navigator.onLine
+  );
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const onOnline = () => setNetworkOnline(true);
+    const onOffline = () => setNetworkOnline(false);
+    window.addEventListener("online", onOnline);
+    window.addEventListener("offline", onOffline);
+    return () => {
+      window.removeEventListener("online", onOnline);
+      window.removeEventListener("offline", onOffline);
+    };
+  }, []);
   const [error, setErrorState] = useState<string | null>(null);
   const [notice, setNoticeState] = useState<string | null>(null);
 
@@ -476,7 +502,10 @@ export function VoiceProvider({
   const localIdentityRef = useRef<string | null>(null);
   const localIsScreenSharingRef = useRef(false);
   const pendingAutoWatchLocalRef = useRef(false);
-  const [previewTargetIdentity, setPreviewTargetIdentity] = useState<string | null>(null);
+  const [previewTargetIdentity] = useState<string | null>(null);
+  const setPreviewTargetIdentity = useCallback(() => {
+    // Screen share hover/self previews are disabled to keep RAM & GPU usage minimal.
+  }, []);
   const previewTargetIdentityRef = useRef<string | null>(null);
   previewTargetIdentityRef.current = previewTargetIdentity;
   const leaveVoiceChannelRef = useRef<(options?: { silent?: boolean }) => Promise<void>>(
@@ -542,23 +571,48 @@ export function VoiceProvider({
     return mode;
   };
 
-  // Hydrate persisted audio/screen preferences on mount
+  // Hydrate persisted audio/screen preferences on mount & sync if desktop disk hydration completes after mount
   useEffect(() => {
-    const prefs = loadAppPreferences();
-    const initialMode = voiceControls?.nativeEngine
-      ? normalizeNativeNoiseMode(prefs.noiseMode)
-      : prefs.noiseMode === "krisp"
-        ? "siq"
-        : prefs.noiseMode === "speex"
-          ? "rnnoise"
-          : prefs.noiseMode;
-    setNoiseModeState(initialMode);
-    setActiveNoiseEngine(initialMode);
-    setActiveSiqEngine(prefs.voiceAudio.siqDsp.aiEngine);
-    setEchoCancellationState(prefs.echoCancellation);
-    setAutoGainControlState(prefs.autoGainControl);
-    setVoiceAudioState(prefs.voiceAudio);
-    setScreenShareConfig(prefs.screenShareConfig);
+    let lastVoiceSig = "";
+    const applyFromPrefs = (prefs: AppPreferences) => {
+      const sig = JSON.stringify({
+        n: prefs.noiseMode,
+        e: prefs.echoCancellation,
+        a: prefs.autoGainControl,
+        v: prefs.voiceAudio,
+        s: prefs.screenShareConfig,
+        i: prefs.selectedAudioInputId,
+        o: prefs.selectedAudioOutputId,
+        c: prefs.selectedVideoInputId,
+      });
+      if (sig === lastVoiceSig) return;
+      lastVoiceSig = sig;
+
+      const initialMode = voiceControls?.nativeEngine
+        ? normalizeNativeNoiseMode(prefs.noiseMode)
+        : prefs.noiseMode === "krisp"
+          ? "siq"
+          : prefs.noiseMode === "speex"
+            ? "rnnoise"
+            : prefs.noiseMode;
+      setNoiseModeState(initialMode);
+      setActiveNoiseEngine(initialMode);
+      setActiveSiqEngine(prefs.voiceAudio.siqDsp.aiEngine);
+      setEchoCancellationState(prefs.echoCancellation);
+      setAutoGainControlState(prefs.autoGainControl);
+      setVoiceAudioState(prefs.voiceAudio);
+      setScreenShareConfig(prefs.screenShareConfig);
+      setSelectedAudioInput(prefs.selectedAudioInputId || "");
+      setSelectedAudioOutput(prefs.selectedAudioOutputId || "");
+      setSelectedVideoInput(prefs.selectedVideoInputId || "");
+    };
+    applyFromPrefs(loadAppPreferences());
+    const onPrefsUpdated = (event: Event) => {
+      const detail = (event as CustomEvent<AppPreferences>).detail;
+      applyFromPrefs(detail ?? loadAppPreferences());
+    };
+    window.addEventListener(PREFS_UPDATED_EVENT, onPrefsUpdated);
+    return () => window.removeEventListener(PREFS_UPDATED_EVENT, onPrefsUpdated);
   }, []);
 
   const [devices, setDevices] = useState<MediaDevicesList>({
@@ -714,7 +768,6 @@ export function VoiceProvider({
 
     if (pendingAutoWatchLocalRef.current && localView.isScreenSharing) {
       pendingAutoWatchLocalRef.current = false;
-      setWatchTargetIdentity(localView.identity);
     }
 
     const local: LocalParticipant = room.localParticipant;
@@ -835,7 +888,6 @@ export function VoiceProvider({
       });
       if (pendingAutoWatchLocalRef.current && localParticipantView?.isScreenSharing) {
         pendingAutoWatchLocalRef.current = false;
-        setWatchTargetIdentity(localParticipantView.identity);
       }
       setIsMuted(snap.isMuted);
       setIsDeafened(snap.isDeafened);
@@ -1167,8 +1219,7 @@ export function VoiceProvider({
       const previousMode = noiseModeRef.current;
       noiseModeRef.current = mode;
       setNoiseModeState(mode);
-      const prefs = loadAppPreferences();
-      saveAppPreferences({ ...prefs, noiseMode: mode });
+      patchAppPreferences({ noiseMode: mode });
       setNotice(null);
       if (
         !voiceControls?.nativeEngine &&
@@ -1191,8 +1242,7 @@ export function VoiceProvider({
   const setEchoCancellation = useCallback(
     async (enabled: boolean) => {
       setEchoCancellationState(enabled);
-      const prefs = loadAppPreferences();
-      saveAppPreferences({ ...prefs, echoCancellation: enabled });
+      patchAppPreferences({ echoCancellation: enabled });
       await applyNoiseProcessorToCurrentMic(noiseMode, enabled, autoGainControl, true);
     },
     [applyNoiseProcessorToCurrentMic, autoGainControl, noiseMode]
@@ -1201,8 +1251,7 @@ export function VoiceProvider({
   const setAutoGainControl = useCallback(
     async (enabled: boolean) => {
       setAutoGainControlState(enabled);
-      const prefs = loadAppPreferences();
-      saveAppPreferences({ ...prefs, autoGainControl: enabled });
+      patchAppPreferences({ autoGainControl: enabled });
       await applyNoiseProcessorToCurrentMic(noiseMode, echoCancellation, enabled, true);
     },
     [applyNoiseProcessorToCurrentMic, echoCancellation, noiseMode]
@@ -1223,8 +1272,7 @@ export function VoiceProvider({
       voiceAudioRef.current = next;
       setVoiceAudioState(next);
 
-      const prefs = loadAppPreferences();
-      saveAppPreferences({ ...prefs, voiceAudio: next });
+      patchAppPreferences({ voiceAudio: next });
 
       const native = voiceControls?.nativeEngine;
       if (native) {
@@ -1333,8 +1381,7 @@ export function VoiceProvider({
       voiceAudioRef.current = next;
       setVoiceAudioState(next);
 
-      const prefs = loadAppPreferences();
-      saveAppPreferences({ ...prefs, voiceAudio: next });
+      patchAppPreferences({ voiceAudio: next });
 
       const engineChanged =
         patch.aiEngine !== undefined && patch.aiEngine !== prev.siqDsp.aiEngine;
@@ -1512,8 +1559,7 @@ export function VoiceProvider({
   const updateScreenShareConfig = useCallback((patch: Partial<ScreenShareConfig>) => {
     setScreenShareConfig((prev) => {
       const next = { ...prev, ...patch };
-      const prefs = loadAppPreferences();
-      saveAppPreferences({ ...prefs, screenShareConfig: next });
+      patchAppPreferences({ screenShareConfig: next });
       return next;
     });
   }, []);
@@ -1661,12 +1707,16 @@ export function VoiceProvider({
       source: MediaStreamAudioSourceNode;
       analyser: AnalyserNode;
       data: Uint8Array<ArrayBuffer>;
+      speaking: boolean;
+      onsetFrames: number;
       lastLoudAt: number;
     }
 
     const meters = new Map<string, MeterEntry>();
-    const SPEAK_THRESHOLD = 0.005;
-    const HOLD_MS = 140;
+    const SPEAK_OPEN_THRESHOLD = 0.012;
+    const SPEAK_CLOSE_THRESHOLD = 0.0065;
+    const ONSET_FRAMES = 2;
+    const HOLD_MS = 220;
 
     const tick = () => {
       const room = roomRef.current;
@@ -1722,6 +1772,8 @@ export function VoiceProvider({
               source,
               analyser,
               data: new Uint8Array(new ArrayBuffer(analyser.frequencyBinCount)),
+              speaking: false,
+              onsetFrames: 0,
               lastLoudAt: 0,
             });
           } catch {
@@ -1754,10 +1806,27 @@ export function VoiceProvider({
           sumSq += norm * norm;
         }
         const rms = Math.sqrt(sumSq / entry.data.length);
-        if (rms >= SPEAK_THRESHOLD) {
+        if (entry.speaking) {
+          if (rms >= SPEAK_CLOSE_THRESHOLD) {
+            entry.lastLoudAt = now;
+          } else if (now - entry.lastLoudAt > HOLD_MS) {
+            entry.speaking = false;
+            entry.onsetFrames = 0;
+          }
+        } else if (rms >= SPEAK_OPEN_THRESHOLD * 3) {
+          entry.speaking = true;
+          entry.onsetFrames = ONSET_FRAMES;
           entry.lastLoudAt = now;
+        } else if (rms >= SPEAK_OPEN_THRESHOLD) {
+          entry.onsetFrames += 1;
+          if (entry.onsetFrames >= ONSET_FRAMES) {
+            entry.speaking = true;
+            entry.lastLoudAt = now;
+          }
+        } else {
+          entry.onsetFrames = 0;
         }
-        if (now - entry.lastLoudAt <= HOLD_MS) {
+        if (entry.speaking && now - entry.lastLoudAt <= HOLD_MS) {
           nextSpeakers.add(identity);
         }
       });
@@ -1777,7 +1846,7 @@ export function VoiceProvider({
       }
     };
 
-    const timer = setInterval(tick, 16);
+    const timer = setInterval(tick, 32);
 
     return () => {
       clearInterval(timer);
@@ -2026,7 +2095,7 @@ export function VoiceProvider({
           // Krisp can't run on a self-hosted server: move the saved choice to SIQ AI for good
           noiseModeRef.current = "siq";
           setNoiseModeState("siq");
-          saveAppPreferences({ ...loadAppPreferences(), noiseMode: "siq" });
+          patchAppPreferences({ noiseMode: "siq" });
         }
 
         if (native) {
@@ -2950,6 +3019,8 @@ export function VoiceProvider({
       if (!ok) {
         setSelectedAudioInput(previous);
         setError("Couldn't switch to that microphone. It may be unplugged or in use by another app.");
+      } else {
+        patchAppPreferences({ selectedAudioInputId: deviceId });
       }
       return;
     }
@@ -2960,12 +3031,15 @@ export function VoiceProvider({
         // Keep the picker honest: show the mic that's actually in use
         setSelectedAudioInput(previous);
         setError("Couldn't switch to that microphone. It may be unplugged or in use by another app.");
+        return;
       }
     }
+    patchAppPreferences({ selectedAudioInputId: deviceId });
   }, [setError]);
 
   const setAudioOutput = useCallback((deviceId: string) => {
     setSelectedAudioOutput(deviceId);
+    patchAppPreferences({ selectedAudioOutputId: deviceId });
     const native = voiceControls?.nativeEngine;
     if (native) {
       void native.setAudioOutput(deviceId);
@@ -2996,6 +3070,8 @@ export function VoiceProvider({
       if (!ok) {
         setSelectedVideoInput(previous);
         setError("Couldn't switch to that camera. It may be unplugged or in use by another app.");
+      } else {
+        patchAppPreferences({ selectedVideoInputId: deviceId });
       }
       return;
     }
@@ -3005,8 +3081,10 @@ export function VoiceProvider({
       if (!ok) {
         setSelectedVideoInput(previous);
         setError("Couldn't switch to that camera. It may be unplugged or in use by another app.");
+        return;
       }
     }
+    patchAppPreferences({ selectedVideoInputId: deviceId });
   }, [setError]);
 
   useEffect(() => {
@@ -3112,10 +3190,37 @@ export function VoiceProvider({
 
   const canSwitchCamera = devices.videoInputs.length > 1 || isTouchDevice;
 
+  const connectionHealth: VoiceConnectionHealth = useMemo(() => {
+    if (!activeChannel && connectionState === ConnectionState.Disconnected) {
+      return "disconnected";
+    }
+    if (!networkOnline) return "offline";
+    if (
+      connectionState === ConnectionState.Reconnecting ||
+      connectionState === ConnectionState.SignalReconnecting
+    ) {
+      return "reconnecting";
+    }
+    if (connectionState === ConnectionState.Connecting) {
+      return "connecting";
+    }
+    if (connectionState === ConnectionState.Disconnected) {
+      return "disconnected";
+    }
+    if (
+      (networkStats.lastPingMs !== null && networkStats.lastPingMs >= 250) ||
+      (networkStats.packetLossPct !== null && networkStats.packetLossPct >= 8)
+    ) {
+      return "unstable";
+    }
+    return "connected";
+  }, [activeChannel, connectionState, networkOnline, networkStats.lastPingMs, networkStats.packetLossPct]);
+
   const value = useMemo<VoiceContextValue>(
     () => ({
       activeChannel,
       connectionState,
+      connectionHealth,
       error,
       notice,
       participants,
@@ -3183,6 +3288,7 @@ export function VoiceProvider({
     [
       activeChannel,
       connectionState,
+      connectionHealth,
       error,
       notice,
       participants,
@@ -3235,6 +3341,7 @@ export function VoiceProvider({
       serverMuteParticipant,
       watchTargetIdentity,
       previewTargetIdentity,
+      setPreviewTargetIdentity,
       joinVoiceChannel,
       leaveVoiceChannel,
       toggleMute,

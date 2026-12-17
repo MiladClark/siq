@@ -79,7 +79,7 @@ const CARD_CUTOUT_RING = "ring-[#1b1c23]";
 export const USER_PROFILE_TRIGGER = "user-profile";
 
 const BANNER_ACTION_CLASS =
-  "siq-press grid h-7 w-7 place-items-center rounded-[var(--siq-r-sm)] bg-black/45 text-zinc-200 ring-1 ring-inset ring-white/10 backdrop-blur-md";
+  "siq-press grid h-7 w-7 place-items-center rounded-[var(--siq-r-sm)] bg-[var(--siq-sunken)] text-zinc-200 ring-1 ring-inset ring-white/10";
 
 export interface ProfilePopoverTarget {
   id: string;
@@ -322,7 +322,7 @@ export function UserProfilePopover({
         >
           {/* Banner Image or Accent Gradient */}
           <div
-            className="relative h-24 w-full overflow-hidden rounded-t-[19px] [mask-image:linear-gradient(to_bottom,black_55%,transparent)]"
+            className="relative h-24 w-full overflow-hidden rounded-t-[var(--siq-r-lg)] [mask-image:linear-gradient(to_bottom,black_55%,transparent)]"
             style={
               !target.bannerUrl
                 ? {
@@ -366,20 +366,20 @@ export function UserProfilePopover({
                     onClick={() => onAcceptFriend(target.friendshipId!)}
                     title="Accept Friend Request"
                     aria-label="Accept Friend Request"
-                    className="siq-press grid h-7 w-7 place-items-center rounded-[var(--siq-r-sm)] bg-emerald-500/90 text-zinc-950 shadow-[0_0_18px_-4px_rgb(var(--siq-accent-rgb)/0.8)] ring-1 ring-inset ring-white/25 backdrop-blur-md hover:bg-emerald-400"
+                    className="siq-press grid h-7 w-7 place-items-center rounded-[var(--siq-r-sm)] bg-emerald-500 text-zinc-950 ring-1 ring-inset ring-white/25 hover:bg-emerald-400"
                   >
                     <Check className="h-3.5 w-3.5" />
                   </button>
                 )}
               {/* Friendship state is read-only info: a text pill, not a button-shaped tile */}
               {!isSelf && target.friendshipStatus === "outgoing" && (
-                <span className="mr-0.5 inline-flex h-6 cursor-default select-none items-center gap-1 rounded-full bg-black/45 px-2 text-[10px] font-semibold text-amber-200 backdrop-blur-md">
+                <span className="mr-0.5 inline-flex h-6 cursor-default select-none items-center gap-1 rounded-full bg-[var(--siq-sunken)] px-2 text-[10px] font-semibold text-amber-200">
                   <Clock aria-hidden="true" className="h-3 w-3" />
                   Request sent
                 </span>
               )}
               {!isSelf && target.friendshipStatus === "friend" && (
-                <span className="mr-0.5 inline-flex h-6 cursor-default select-none items-center gap-1 rounded-full bg-black/45 px-2 text-[10px] font-semibold text-emerald-300 backdrop-blur-md">
+                <span className="mr-0.5 inline-flex h-6 cursor-default select-none items-center gap-1 rounded-full bg-[var(--siq-sunken)] px-2 text-[10px] font-semibold text-emerald-300">
                   <UserCheck aria-hidden="true" className="h-3 w-3" />
                   Friends
                 </span>

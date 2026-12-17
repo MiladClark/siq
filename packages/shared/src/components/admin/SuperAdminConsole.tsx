@@ -589,7 +589,7 @@ function SuperAdminConsoleInner({
         </div>
 
         {/* Top Utility Bar */}
-        <header className="sticky top-0 z-20 flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.06] bg-[var(--siq-content)]/95 px-4 py-3 backdrop-blur-md sm:px-6">
+        <header className="sticky top-0 z-20 flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.06] bg-[var(--siq-content)] px-4 py-3 sm:px-6">
           <div className="relative min-w-[220px] flex-1 max-w-md">
             <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-zinc-500" />
             <input
@@ -1492,7 +1492,7 @@ function SuperAdminConsoleInner({
             animate={{ opacity: 1 }}
             exit={{ opacity: 0, transition: { duration: 0.14 } }}
             onClick={() => setInspector(null)}
-            className="fixed inset-0 z-40 bg-black/50 backdrop-blur-[2px]"
+            className="fixed inset-0 z-40 bg-black/60"
           />
         )}
         {inspectedServer && (

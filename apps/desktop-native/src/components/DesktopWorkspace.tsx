@@ -6,8 +6,18 @@ import { AuthView } from "@siq/shared/components/auth/AuthView";
 import { markAppReady } from "@siq/shared/components/ui/SplashScreen";
 import { WorkspaceShell } from "@siq/shared/components/workspace/WorkspaceShell";
 import type { PrivateUser } from "@siq/shared/lib/types";
+import {
+  applyAppearancePreferences,
+  hydratePreferencesFromDisk,
+  loadAppPreferences,
+  registerPreferencesDiskBridge,
+} from "@siq/shared/lib/preferences";
 import type { AuthBootstrapState, WorkspaceInitialData } from "@siq/shared/lib/workspace-types";
 import { apiFetch, DESKTOP_SESSION_RECHECK, desktopServerOrigin } from "../lib/client-api";
+import {
+  loadDesktopPreferencesJson,
+  saveDesktopPreferencesJson,
+} from "../lib/desktop";
 import { restoreDesktopSession, saveDesktopSession } from "../lib/desktop-session";
 import { signInViaBrowser } from "../lib/browser-sign-in";
 import { DesktopWindowChrome, type DesktopChrome } from "./DesktopWindowChrome";
@@ -30,6 +40,16 @@ function DesktopWorkspaceContent({ chrome }: { chrome?: DesktopChrome }) {
   const reload = useCallback(() => {
     setState({ view: "loading" });
     setRevision((value) => value + 1);
+  }, []);
+
+  useEffect(() => {
+    registerPreferencesDiskBridge({
+      load: loadDesktopPreferencesJson,
+      save: saveDesktopPreferencesJson,
+    });
+    applyAppearancePreferences(loadAppPreferences());
+    void hydratePreferencesFromDisk();
+    return () => registerPreferencesDiskBridge(null);
   }, []);
 
   useEffect(() => {
@@ -99,12 +119,6 @@ function DesktopWorkspaceContent({ chrome }: { chrome?: DesktopChrome }) {
 
   return (
     <div className="siq-desktop-entry">
-      {chrome && (
-        <div className="siq-desktop-entry-rail">
-          <div aria-hidden="true" className="min-h-0 flex-1" data-tauri-drag-region="deep" />
-          {chrome.controls}
-        </div>
-      )}
       <div className="siq-desktop-entry-body">
         {data ? (
           <AuthView

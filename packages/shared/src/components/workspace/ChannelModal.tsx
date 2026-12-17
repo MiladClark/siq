@@ -414,7 +414,7 @@ export function ChannelModal({
                 </AnimatePresence>
               </div>
 
-              <div className="sticky bottom-0 z-10 -mx-5 -mb-5 flex justify-end gap-2 border-t border-white/[0.06] bg-black/30 px-5 py-4 backdrop-blur-md">
+              <div className="sticky bottom-0 z-10 -mx-5 -mb-5 flex justify-end gap-2 border-t border-white/[0.06] bg-[var(--siq-raised)] px-5 py-4">
                 <button
                   type="button"
                   onClick={onClose}

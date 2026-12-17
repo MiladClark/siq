@@ -257,7 +257,7 @@ export function AuthView({
           <motion.ul initial="hidden" animate="show" custom={3} variants={rise} className="mt-6 hidden flex-wrap gap-2 sm:flex">
             {BRAND_FEATURES.map(({ icon: Icon, label }) => (
               <li key={label}
-                className="inline-flex items-center gap-2 rounded-full border border-white/[0.09] bg-white/[0.04] px-3 py-1.5 text-xs font-medium text-zinc-300 shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] backdrop-blur-sm">
+                className="inline-flex items-center gap-2 rounded-full border border-white/[0.09] bg-[var(--siq-raised)] px-3 py-1.5 text-xs font-medium text-zinc-300">
                 <Icon aria-hidden="true" className="size-3.5 text-emerald-300" />
                 {label}
               </li>

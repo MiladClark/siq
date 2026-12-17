@@ -802,7 +802,7 @@ const MessageRow = memo(function MessageRow({
                           actions.download(att);
                         }}
                         title="Download image"
-                        className="absolute right-2 top-2 flex h-8 w-8 items-center justify-center rounded-lg border border-white/[0.15] bg-black/70 text-zinc-200 opacity-0 backdrop-blur-sm transition-all hover:bg-black hover:text-emerald-300 group-hover/img:opacity-100"
+                        className="absolute right-2 top-2 flex h-8 w-8 items-center justify-center rounded-lg border border-white/[0.15] bg-[var(--siq-sunken)] text-zinc-200 opacity-0 transition-all hover:bg-[var(--siq-raised)] hover:text-emerald-300 group-hover/img:opacity-100"
                       />
                     </div>
                   );
@@ -2607,7 +2607,7 @@ export function TextChannelView({
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             transition={{ duration: 0.16 }}
-            className="fixed inset-0 z-[85] flex items-center justify-center bg-black/88 p-4 backdrop-blur-md"
+            className="fixed inset-0 z-[85] flex items-center justify-center bg-black/88 p-4"
             onClick={() => setLightboxImage(null)}
             onWheel={(e) => {
               e.preventDefault();
@@ -2626,7 +2626,7 @@ export function TextChannelView({
               onClick={(e) => e.stopPropagation()}
             >
               {/* Top Action Bar */}
-              <div className="mb-3 flex items-center justify-between gap-4 rounded-2xl border border-white/[0.1] bg-white/[0.03]/90 px-3.5 py-2 backdrop-blur-md">
+              <div className="mb-3 flex items-center justify-between gap-4 rounded-2xl border border-white/[0.1] bg-[var(--siq-raised)] px-3.5 py-2">
                 <span className="truncate text-xs font-medium text-zinc-200">
                   {lightboxImage.name}
                 </span>

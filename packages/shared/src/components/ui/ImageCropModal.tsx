@@ -328,7 +328,7 @@ export function ImageCropModal({
               </motion.div>
 
               {/* Zoom Bar */}
-              <div className="flex w-full max-w-sm items-center gap-2.5 rounded-2xl border border-white/[0.07] bg-black/30 p-1.5 shadow-[inset_0_1px_0_rgb(255_255_255/0.04)] backdrop-blur-md">
+              <div className="flex w-full max-w-sm items-center gap-2.5 rounded-2xl border border-white/[0.07] bg-[var(--siq-sunken)] p-1.5">
                 <button
                   type="button"
                   onClick={() => updateZoom(zoom - 0.2)}

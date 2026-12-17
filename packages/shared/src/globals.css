@@ -95,16 +95,16 @@ html[data-font="rubik"] {
   --siq-shell-gap: 6px;
   --siq-shell-radius: 10px;
 
-  /* floating glass */
-  --siq-float-bg: rgb(26 26 31 / 0.62);
-  --siq-float-bg-solid: rgb(24 24 28 / 0.97);
-  --siq-float-blur: 26px;
-  --siq-float-sat: 165%;
-  --siq-float-hi: inset 0 1px 0 rgb(255 255 255 / 0.07);
+  /* floating surfaces — 100% solid opaque, zero backdrop-blur GPU overhead */
+  --siq-float-bg: var(--siq-raised);
+  --siq-float-bg-solid: var(--siq-raised);
+  --siq-float-blur: 0px;
+  --siq-float-sat: 100%;
+  --siq-float-hi: inset 0 1px 0 rgb(255 255 255 / 0.06);
   --siq-float-shadow:
     0 0 0 1px rgb(0 0 0 / 0.42),
-    0 20px 50px -14px rgb(0 0 0 / 0.75),
-    0 6px 18px -8px rgb(0 0 0 / 0.55);
+    0 20px 50px -14px rgb(0 0 0 / 0.72),
+    0 6px 18px -8px rgb(0 0 0 / 0.50);
 
   --siq-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
   --siq-ease-spring: cubic-bezier(0.34, 1.4, 0.64, 1);
@@ -118,72 +118,93 @@ html[data-font="rubik"] {
   --siq-hairline-strong: rgb(255 255 255 / 0.1);
 }
 
-/* ---------------------------------------------------------------- Accent themes
- * Every theme remaps the emerald scale (the components' accent utilities) and
- * sets the readable text colour that sits on a solid accent fill. */
+/* ---------------------------------------------------------------- 7 Curated Full-Surface Themes (Dark Mode)
+ * Every theme shifts BOTH the accent scale AND all 5 app surface backgrounds
+ * (--siq-frame, --siq-sidebar, --siq-content, --siq-raised, --siq-sunken). */
 :root,
 html[data-theme="cobalt"] {
-  --siq-accent-rgb: 77 141 255;
+  --siq-accent-rgb: 76 154 255;
   --siq-accent-fg: #ffffff;
-  --color-emerald-200: #c7dbff;
-  --color-emerald-300: #9cc0ff;
-  --color-emerald-400: #6fa3ff;
-  --color-emerald-500: #4d8dff;
-  --color-emerald-600: #3473e8;
+  --color-emerald-200: #c7e0ff;
+  --color-emerald-300: #99c8ff;
+  --color-emerald-400: #79b6ff;
+  --color-emerald-500: #4c9aff;
+  --color-emerald-600: #2563eb;
+  --siq-frame: #090d16;
+  --siq-sidebar: #0e1422;
+  --siq-content: #131b2c;
+  --siq-raised: #1a2438;
+  --siq-sunken: #0b101b;
 }
 html[data-theme="emerald"] {
-  --siq-accent-rgb: 32 190 136;
-  --siq-accent-fg: #04140d;
-  --color-emerald-200: #b5f0d8;
-  --color-emerald-300: #7fe2bd;
-  --color-emerald-400: #45cf9c;
-  --color-emerald-500: #20be88;
-  --color-emerald-600: #13a073;
+  --siq-accent-rgb: 16 185 129;
+  --siq-accent-fg: #04150e;
+  --color-emerald-200: #a7f3d0;
+  --color-emerald-300: #6ee7b7;
+  --color-emerald-400: #34d399;
+  --color-emerald-500: #10b981;
+  --color-emerald-600: #059669;
+  --siq-frame: #08100d;
+  --siq-sidebar: #0c1714;
+  --siq-content: #111e1a;
+  --siq-raised: #172823;
+  --siq-sunken: #0a1310;
 }
-html[data-theme="cyan"] {
-  --siq-accent-rgb: 34 184 214;
-  --siq-accent-fg: #03141a;
-  --color-emerald-200: #b6ecf6;
-  --color-emerald-300: #7fdcef;
-  --color-emerald-400: #46c8e3;
-  --color-emerald-500: #22b8d6;
-  --color-emerald-600: #1597b2;
+html[data-theme="teal"] {
+  --siq-accent-rgb: 20 184 166;
+  --siq-accent-fg: #031514;
+  --color-emerald-200: #99f6e4;
+  --color-emerald-300: #5eead4;
+  --color-emerald-400: #2dd4bf;
+  --color-emerald-500: #14b8a6;
+  --color-emerald-600: #0d9488;
+  --siq-frame: #071011;
+  --siq-sidebar: #0b1719;
+  --siq-content: #0f1f21;
+  --siq-raised: #15292c;
+  --siq-sunken: #091315;
 }
-html[data-theme="indigo"] {
-  --siq-accent-rgb: 112 124 246;
+html[data-theme="rose"] {
+  --siq-accent-rgb: 244 63 94;
   --siq-accent-fg: #ffffff;
-  --color-emerald-200: #d2d7ff;
-  --color-emerald-300: #adb5fd;
-  --color-emerald-400: #8d97fa;
-  --color-emerald-500: #707cf6;
-  --color-emerald-600: #5862e6;
-}
-html[data-theme="violet"] {
-  --siq-accent-rgb: 150 122 240;
-  --siq-accent-fg: #ffffff;
-  --color-emerald-200: #ddd3fd;
-  --color-emerald-300: #c2b2fa;
-  --color-emerald-400: #aa94f5;
-  --color-emerald-500: #967af0;
-  --color-emerald-600: #7c5fdc;
-}
-html[data-theme="coral"] {
-  --siq-accent-rgb: 245 117 74;
-  --siq-accent-fg: #1a0a04;
-  --color-emerald-200: #fcd3c4;
-  --color-emerald-300: #f9b096;
-  --color-emerald-400: #f78f6b;
-  --color-emerald-500: #f5754a;
-  --color-emerald-600: #e05b30;
+  --color-emerald-200: #fecdd3;
+  --color-emerald-300: #fda4af;
+  --color-emerald-400: #fb7185;
+  --color-emerald-500: #f43f5e;
+  --color-emerald-600: #e11d48;
+  --siq-frame: #130a0e;
+  --siq-sidebar: #1b0f15;
+  --siq-content: #23141c;
+  --siq-raised: #2d1b24;
+  --siq-sunken: #160c11;
 }
 html[data-theme="amber"] {
-  --siq-accent-rgb: 240 168 40;
+  --siq-accent-rgb: 245 158 11;
   --siq-accent-fg: #1a1102;
-  --color-emerald-200: #fbe3b0;
-  --color-emerald-300: #f8cf78;
-  --color-emerald-400: #f4bb4a;
-  --color-emerald-500: #f0a828;
-  --color-emerald-600: #d38e12;
+  --color-emerald-200: #fde68a;
+  --color-emerald-300: #fcd34d;
+  --color-emerald-400: #fbbf24;
+  --color-emerald-500: #f59e0b;
+  --color-emerald-600: #d97706;
+  --siq-frame: #120e08;
+  --siq-sidebar: #19140c;
+  --siq-content: #211b10;
+  --siq-raised: #2b2316;
+  --siq-sunken: #141009;
+}
+html[data-theme="coral"] {
+  --siq-accent-rgb: 249 115 22;
+  --siq-accent-fg: #1a0b04;
+  --color-emerald-200: #fed7aa;
+  --color-emerald-300: #fdba74;
+  --color-emerald-400: #fb923c;
+  --color-emerald-500: #f97316;
+  --color-emerald-600: #ea580c;
+  --siq-frame: #130c09;
+  --siq-sidebar: #1c120e;
+  --siq-content: #241812;
+  --siq-raised: #2f2018;
+  --siq-sunken: #160e0b;
 }
 html[data-theme="silver"] {
   --siq-accent-rgb: 212 212 218;
@@ -192,7 +213,163 @@ html[data-theme="silver"] {
   --color-emerald-300: #f1f1f4;
   --color-emerald-400: #e2e2e7;
   --color-emerald-500: #d4d4da;
-  --color-emerald-600: #a8a8b0;
+  --color-emerald-600: #9ca3af;
+  --siq-frame: #09090b;
+  --siq-sidebar: #101013;
+  --siq-content: #16161a;
+  --siq-raised: #1e1e24;
+  --siq-sunken: #0c0c0f;
+}
+
+/* ---------------------------------------------------------------- Light Mode + All 7 Curated Surface Themes */
+html[data-mode="light"] {
+  color-scheme: light;
+  --siq-frame: #e7ebf2;
+  --siq-sidebar: #f1f4f9;
+  --siq-content: #fafbfd;
+  --siq-raised: #ffffff;
+  --siq-sunken: #e2e7f0;
+
+  --siq-fill-1: rgb(15 23 42 / 0.045);
+  --siq-fill-2: rgb(15 23 42 / 0.08);
+  --siq-fill-3: rgb(15 23 42 / 0.12);
+  --siq-fill-4: rgb(15 23 42 / 0.18);
+
+  --siq-text-1: #0f172a;
+  --siq-text-2: #475569;
+  --siq-text-3: #64748b;
+  --siq-text-4: #94a3b8;
+
+  --siq-float-bg: var(--siq-raised);
+  --siq-float-bg-solid: var(--siq-raised);
+  --siq-float-hi: inset 0 1px 0 rgb(255 255 255 / 0.9);
+  --siq-float-shadow:
+    0 0 0 1px rgb(15 23 42 / 0.10),
+    0 18px 40px -16px rgb(15 23 42 / 0.18),
+    0 4px 12px -6px rgb(15 23 42 / 0.10);
+  --siq-hairline: rgb(15 23 42 / 0.08);
+  --siq-hairline-strong: rgb(15 23 42 / 0.14);
+}
+html[data-mode="light"][data-theme="cobalt"] {
+  --siq-frame: #dfe8f8;
+  --siq-sidebar: #edf2fb;
+  --siq-content: #f8faff;
+  --siq-raised: #ffffff;
+  --siq-sunken: #d9e4f5;
+  --siq-accent-fg: #ffffff;
+  --color-emerald-500: #2563eb;
+  --color-emerald-600: #1d4ed8;
+}
+html[data-mode="light"][data-theme="emerald"] {
+  --siq-frame: #dcf0e8;
+  --siq-sidebar: #edf7f3;
+  --siq-content: #f7fcfa;
+  --siq-raised: #ffffff;
+  --siq-sunken: #d4ece2;
+  --siq-accent-fg: #ffffff;
+  --color-emerald-500: #059669;
+  --color-emerald-600: #047857;
+}
+html[data-mode="light"][data-theme="teal"] {
+  --siq-frame: #d8f0ee;
+  --siq-sidebar: #eaf7f6;
+  --siq-content: #f6fcfb;
+  --siq-raised: #ffffff;
+  --siq-sunken: #cfeae8;
+  --siq-accent-fg: #ffffff;
+  --color-emerald-500: #0d9488;
+  --color-emerald-600: #0f766e;
+}
+html[data-mode="light"][data-theme="rose"] {
+  --siq-frame: #f7dfe5;
+  --siq-sidebar: #fbeef1;
+  --siq-content: #fff8fa;
+  --siq-raised: #ffffff;
+  --siq-sunken: #f3d5dd;
+  --siq-accent-fg: #ffffff;
+  --color-emerald-500: #e11d48;
+  --color-emerald-600: #be123c;
+}
+html[data-mode="light"][data-theme="amber"] {
+  --siq-frame: #f5ebd6;
+  --siq-sidebar: #faf5e9;
+  --siq-content: #fffdf7;
+  --siq-raised: #ffffff;
+  --siq-sunken: #efe3c8;
+  --siq-accent-fg: #ffffff;
+  --color-emerald-500: #d97706;
+  --color-emerald-600: #b45309;
+}
+html[data-mode="light"][data-theme="coral"] {
+  --siq-frame: #f7e6dc;
+  --siq-sidebar: #fbf2ec;
+  --siq-content: #fffaf7;
+  --siq-raised: #ffffff;
+  --siq-sunken: #f3dfd3;
+  --siq-accent-fg: #ffffff;
+  --color-emerald-500: #ea580c;
+  --color-emerald-600: #c2410c;
+}
+html[data-mode="light"][data-theme="silver"] {
+  --siq-frame: #e4e5e9;
+  --siq-sidebar: #f0f1f4;
+  --siq-content: #fafafa;
+  --siq-raised: #ffffff;
+  --siq-sunken: #dcdee4;
+  --siq-accent-fg: #ffffff;
+  --color-emerald-300: #71717a;
+  --color-emerald-400: #52525b;
+  --color-emerald-500: #27272a;
+  --color-emerald-600: #18181b;
+}
+
+/* Light mode utility remapping so existing dark-authored Tailwind classes stay razor-sharp */
+html[data-mode="light"] body {
+  color: var(--siq-text-1);
+}
+html[data-mode="light"] .siq-workspace {
+  color: var(--siq-text-1);
+}
+html[data-mode="light"] .siq-workspace-content {
+  box-shadow: -1px 0 0 rgb(15 23 42 / 0.08);
+}
+html[data-mode="light"] .siq-mark {
+  color: #0f172a;
+}
+html[data-mode="light"] .text-white,
+html[data-mode="light"] .text-zinc-50,
+html[data-mode="light"] .text-zinc-100,
+html[data-mode="light"] .text-zinc-200 {
+  color: var(--siq-text-1);
+}
+html[data-mode="light"] .text-zinc-300,
+html[data-mode="light"] .text-zinc-400 {
+  color: var(--siq-text-2);
+}
+html[data-mode="light"] .text-zinc-500 {
+  color: var(--siq-text-3);
+}
+html[data-mode="light"] .text-emerald-300 {
+  color: var(--color-emerald-600);
+}
+html[data-mode="light"] .bg-zinc-900,
+html[data-mode="light"] .bg-zinc-950,
+html[data-mode="light"] [class*="bg-[#0"],
+html[data-mode="light"] [class*="bg-[#1"] {
+  background-color: var(--siq-raised);
+}
+html[data-mode="light"] [class*="bg-white/["] {
+  background-color: var(--siq-fill-1);
+}
+html[data-mode="light"] [class*="hover:bg-white/["]:hover {
+  background-color: var(--siq-fill-2);
+}
+html[data-mode="light"] .siq-btn-primary,
+html[data-mode="light"] .siq-cta {
+  color: var(--siq-accent-fg);
+}
+html[data-mode="light"] .siq-composer:focus-within {
+  background: var(--siq-raised);
 }
 
 /* A bare `border` utility never paints: Tailwind v4 would draw it in currentColor.
@@ -313,69 +490,45 @@ body {
 }
 
 /* ============================================================================
- * Glass — floating layers only
+ * Solid Elevated Surfaces (100% opaque, zero backdrop-filter / blur GPU load)
  * ========================================================================== */
 .siq-glass,
 .siq-glass-liquid,
 .siq-float {
-  background: var(--siq-float-bg);
+  background: var(--siq-raised);
   box-shadow: var(--siq-float-hi), var(--siq-float-shadow);
-  -webkit-backdrop-filter: blur(var(--siq-float-blur)) saturate(var(--siq-float-sat));
-}
-@supports (backdrop-filter: blur(1px)) {
-  .siq-glass,
-  .siq-glass-liquid,
-  .siq-float {
-    backdrop-filter: blur(var(--siq-float-blur)) saturate(var(--siq-float-sat));
-  }
-}
-@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-  .siq-glass,
-  .siq-glass-liquid,
-  .siq-float {
-    background: var(--siq-float-bg-solid);
-  }
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
 }
 
-/* nested glass (a card inside a popover) is tinted only: its blur would only
-   sample the parent's paint, and stacked blur layers cost frames for nothing */
 :is(.siq-glass, .siq-glass-liquid, .siq-float) :is(.siq-glass, .siq-glass-liquid, .siq-float) {
-  background: var(--siq-fill-2);
+  background: var(--siq-sunken);
   box-shadow: var(--siq-float-hi);
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
 }
 
-/* thin glass for chips laid over video */
+/* solid badge surface for chips laid over video (zero blur, 100% opaque) */
 .siq-glass-thin {
-  background: rgb(12 12 14 / 0.5);
+  background: var(--siq-sunken);
   box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.06);
-  -webkit-backdrop-filter: blur(16px) saturate(150%);
-}
-@supports (backdrop-filter: blur(1px)) {
-  .siq-glass-thin {
-    backdrop-filter: blur(16px) saturate(150%);
-  }
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
 }
 
-/* Modal scrim. It blurs through its ::before layer, so the dialog it holds is
-   never inside a backdrop root and keeps its own glass. */
+/* Modal scrim — clean darkened overlay with zero GPU blur pass */
 .siq-backdrop {
   isolation: isolate;
-  background: rgb(4 4 6 / 0.5);
+  background: rgb(4 4 6 / 0.58);
 }
 .siq-backdrop::before {
-  position: absolute;
-  z-index: -1;
-  inset: 0;
-  pointer-events: none;
-  content: "";
-  -webkit-backdrop-filter: blur(6px) saturate(115%);
+  content: none;
 }
-@supports (backdrop-filter: blur(1px)) {
-  .siq-backdrop::before {
-    backdrop-filter: blur(6px) saturate(115%);
-  }
+
+/* Enforce zero backdrop-blur globally for minimal GPU RAM */
+[class*="backdrop-blur"] {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
 }
 
 /* Legacy decorative edge light: retired (no coloured outlines) */
@@ -1974,4 +2127,15 @@ html[data-theme="cobalt"] .siq-auth-panel .siq-cta { background: #3169d9; }
   }
 }
 
-/* Animations always play: the app ignores the OS "reduce motion" setting on purpose. */
+/* User-controlled performance mode: completely disable CSS animations & transitions */
+html[data-motion="reduced"],
+html[data-motion="reduced"] *,
+html[data-motion="reduced"] *::before,
+html[data-motion="reduced"] *::after {
+  animation: none !important;
+  transition: none !important;
+  scroll-behavior: auto !important;
+}
+html[data-motion="reduced"] .siq-press:active {
+  transform: none !important;
+}

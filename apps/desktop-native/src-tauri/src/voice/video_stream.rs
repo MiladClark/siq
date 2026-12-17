@@ -21,13 +21,15 @@ struct ClientSlot {
 
 /// Loopback-only (`127.0.0.1:0`) binary WebSocket server that streams raw packed I420 frames
 /// from Rust's native LiveKit / WGC / Camera pipelines directly into WebView2's WebCodecs
-/// `VideoFrame` decoder with zero Base64 overhead and latest-frame drop semantics.
+/// `VideoFrame` decoder with zero Base64 overhead, buffer pooling, and latest-frame drop semantics.
 #[derive(Clone)]
 pub struct LocalVideoFrameServer {
     port: u16,
     token: String,
     clients: Arc<Mutex<Vec<Arc<ClientSlot>>>>,
     has_clients: Arc<AtomicUsize>,
+    /// Small pool of reusable packet buffers to eliminate multi-MB heap churn every 16-33ms.
+    recycle_pool: Arc<Mutex<Vec<Vec<u8>>>>,
 }
 
 impl LocalVideoFrameServer {
@@ -48,6 +50,7 @@ impl LocalVideoFrameServer {
 
         let clients: Arc<Mutex<Vec<Arc<ClientSlot>>>> = Arc::new(Mutex::new(Vec::new()));
         let has_clients = Arc::new(AtomicUsize::new(0));
+        let recycle_pool: Arc<Mutex<Vec<Vec<u8>>>> = Arc::new(Mutex::new(Vec::with_capacity(4)));
         let next_client_id = Arc::new(AtomicU64::new(1));
 
         let server = Self {
@@ -55,6 +58,7 @@ impl LocalVideoFrameServer {
             token: token.clone(),
             clients: clients.clone(),
             has_clients: has_clients.clone(),
+            recycle_pool: recycle_pool.clone(),
         };
 
         runtime.spawn(async move {
@@ -69,6 +73,7 @@ impl LocalVideoFrameServer {
                 let expected = token.clone();
                 let clients_arc = clients.clone();
                 let count_arc = has_clients.clone();
+                let pool_arc = recycle_pool.clone();
                 let client_id = next_client_id.fetch_add(1, Ordering::Relaxed);
                 tokio::spawn(async move {
                     let callback = |req: &Request, resp: Response| -> Result<Response, ErrorResponse> {
@@ -137,7 +142,11 @@ impl LocalVideoFrameServer {
                     read_task.abort();
                     let mut guard = clients_arc.lock();
                     guard.retain(|c| c.id != client_id);
-                    count_arc.store(guard.len(), Ordering::Relaxed);
+                    let remaining = guard.len();
+                    count_arc.store(remaining, Ordering::Relaxed);
+                    if remaining == 0 {
+                        pool_arc.lock().clear();
+                    }
                 });
             }
         });
@@ -189,7 +198,19 @@ impl LocalVideoFrameServer {
 
         let header_len = 2 + key_bytes.len() + 16;
         let payload_len = w * h + 2 * uv_w * uv_h;
-        let mut packet = Vec::with_capacity(header_len + payload_len);
+        let total_len = header_len + payload_len;
+        let mut packet = {
+            let mut pool = self.recycle_pool.lock();
+            pool.pop()
+                .map(|mut v| {
+                    v.clear();
+                    if v.capacity() < total_len {
+                        v.reserve(total_len - v.capacity());
+                    }
+                    v
+                })
+                .unwrap_or_else(|| Vec::with_capacity(total_len))
+        };
         packet.extend_from_slice(&(key_bytes.len() as u16).to_le_bytes());
         packet.extend_from_slice(key_bytes);
         packet.extend_from_slice(&(w as u32).to_le_bytes());
@@ -244,13 +265,25 @@ impl LocalVideoFrameServer {
             return;
         }
         if snapshot.len() == 1 {
-            snapshot[0].pending.lock().insert(track_key.to_string(), packet);
+            let replaced = snapshot[0].pending.lock().insert(track_key.to_string(), packet);
+            if let Some(old) = replaced {
+                let mut pool = self.recycle_pool.lock();
+                if pool.len() < 4 {
+                    pool.push(old);
+                }
+            }
             snapshot[0].notify.notify_one();
         } else {
             for slot in snapshot {
-                slot.pending
+                let replaced = slot.pending
                     .lock()
                     .insert(track_key.to_string(), packet.clone());
+                if let Some(old) = replaced {
+                    let mut pool = self.recycle_pool.lock();
+                    if pool.len() < 4 {
+                        pool.push(old);
+                    }
+                }
                 slot.notify.notify_one();
             }
         }
@@ -261,6 +294,7 @@ impl LocalVideoFrameServer {
         for slot in snapshot {
             slot.pending.lock().remove(track_key);
         }
+        self.recycle_pool.lock().clear();
     }
 
     pub fn clear_all(&self) {
@@ -268,5 +302,6 @@ impl LocalVideoFrameServer {
         for slot in snapshot {
             slot.pending.lock().clear();
         }
+        self.recycle_pool.lock().clear();
     }
 }

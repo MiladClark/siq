@@ -2,6 +2,7 @@
 
 import { AppWindow, Copy, LogOut, Minus, Square, X } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { SiqMark } from "@siq/shared/components/ui/SiqMark";
 import {
   getLaunchOnStartup,
   hideDesktopWindow,
@@ -145,21 +146,27 @@ export function DesktopWindowChrome({ children }: { children: (chrome?: DesktopC
 
   if (!ready) return children();
 
+  const topControls = (
+    <div role="group" aria-label="Window controls" className="siq-desktop-window-controls">
+      <button type="button" title="Minimize" aria-label="Minimize window" onClick={() => void minimizeDesktopWindow()}>
+        <Minus aria-hidden="true" size={14} />
+      </button>
+      <button
+        type="button"
+        title={maximized ? "Restore" : "Maximize"}
+        aria-label={maximized ? "Restore window" : "Maximize window"}
+        onClick={() => void toggleMaximizeDesktopWindow().then(setMaximized)}
+      >
+        {maximized ? <Copy aria-hidden="true" size={12} /> : <Square aria-hidden="true" size={12} />}
+      </button>
+      <button type="button" className="siq-desktop-close" title="Close" aria-label="Close siqord" onClick={requestClose}>
+        <X aria-hidden="true" size={15} />
+      </button>
+    </div>
+  );
+
   const chrome: DesktopChrome = {
-    controls: (
-      <div role="group" aria-label="Window controls" className="siq-desktop-window-controls">
-        <button type="button" title="Minimize" aria-label="Minimize window" onClick={() => void minimizeDesktopWindow()}>
-          <Minus aria-hidden="true" size={16} />
-        </button>
-        <button type="button" title={maximized ? "Restore" : "Maximize"} aria-label={maximized ? "Restore window" : "Maximize window"}
-          onClick={() => void toggleMaximizeDesktopWindow().then(setMaximized)}>
-          {maximized ? <Copy aria-hidden="true" size={14} /> : <Square aria-hidden="true" size={14} />}
-        </button>
-        <button type="button" className="siq-desktop-close" title="Close" aria-label="Close siqord" onClick={requestClose}>
-          <X aria-hidden="true" size={17} />
-        </button>
-      </div>
-    ),
+    controls: null,
     settings: (
       <div className="space-y-4">
         <AppUpdatesCard />
@@ -218,8 +225,19 @@ export function DesktopWindowChrome({ children }: { children: (chrome?: DesktopC
   };
 
   return (
-    <>
-      {children(chrome)}
+    <div className="siq-desktop-shell">
+      <div className="siq-desktop-titlebar">
+        <div
+          className="siq-desktop-titlebar-drag"
+          data-tauri-drag-region="deep"
+          onDoubleClick={() => void toggleMaximizeDesktopWindow().then(setMaximized)}
+        >
+          <SiqMark className="siq-desktop-titlebar-mark" />
+          <span className="siq-desktop-titlebar-name">siqord</span>
+        </div>
+        {topControls}
+      </div>
+      <div className="siq-desktop-body">{children(chrome)}</div>
       <UpdateRoot />
       <dialog ref={dialogRef} className="siq-close-dialog" aria-labelledby="siq-close-title" aria-describedby="siq-close-details">
         <div className="flex items-start justify-between gap-4">
@@ -248,6 +266,6 @@ export function DesktopWindowChrome({ children }: { children: (chrome?: DesktopC
           </button>
         </div>
       </dialog>
-    </>
+    </div>
   );
 }

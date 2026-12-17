@@ -27,8 +27,18 @@ export type AnimatedIconComponent = ForwardRefExoticComponent<
  */
 export function useAnimatedIconHover() {
   const iconRef = useRef<AnimatedIconHandle | null>(null);
-  const start = useCallback(() => iconRef.current?.startAnimation(), []);
-  const stop = useCallback(() => iconRef.current?.stopAnimation(), []);
+  const start = useCallback(() => {
+    if (typeof document !== "undefined" && document.documentElement.dataset.motion === "reduced") {
+      return;
+    }
+    iconRef.current?.startAnimation();
+  }, []);
+  const stop = useCallback(() => {
+    if (typeof document !== "undefined" && document.documentElement.dataset.motion === "reduced") {
+      return;
+    }
+    iconRef.current?.stopAnimation();
+  }, []);
   const hoverProps = useMemo(
     () => ({
       onMouseEnter: start,

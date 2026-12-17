@@ -916,6 +916,7 @@ pub struct NativeVoiceDsp {
     m_infer_us: u64,
 }
 
+#[allow(dead_code)]
 pub fn prewarm_native_ai_models() {
     #[cfg(windows)]
     {

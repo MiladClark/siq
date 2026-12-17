@@ -231,6 +231,7 @@ mod imp {
     unsafe impl Send for NativeDeepFilter3 {}
 
     impl NativeDeepFilter3 {
+        #[allow(dead_code)]
         pub fn prewarm() {
             let _ = get_df3_lib();
         }

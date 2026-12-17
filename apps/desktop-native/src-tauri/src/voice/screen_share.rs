@@ -796,29 +796,9 @@ mod imp {
                             let now = Instant::now();
                             let ts = next_monotonic_us(started_at, &mut last_ts_us);
 
-                            if enc_preview_enabled.load(Ordering::Relaxed) {
-                                let send_preview = force_preview
-                                    || last_preview_at
-                                        .map(|p| now.duration_since(p) >= Duration::from_millis(30))
-                                        .unwrap_or(true);
-                                if send_preview {
-                                    let (fy, fu, fv) = final_buf.strides();
-                                    let (py, pu, pv) = final_buf.data();
-                                    enc_preview.push_i420(
-                                        LOCAL_SCREEN_TRACK_KEY,
-                                        out_w,
-                                        out_h,
-                                        ts,
-                                        py,
-                                        fy,
-                                        pu,
-                                        fu,
-                                        pv,
-                                        fv,
-                                    );
-                                    last_preview_at = Some(now);
-                                }
-                            }
+                            // Local self-preview is disabled to eliminate sharer RAM/GPU overhead;
+                            // viewers still receive the full-quality encoded stream via `sink.send`.
+                            let _ = (force_preview, &enc_preview_enabled, &enc_preview, &mut last_preview_at);
 
                             let video_frame = VideoFrame {
                                 rotation: VideoRotation::VideoRotation0,
@@ -832,31 +812,8 @@ mod imp {
                             continue;
                         }
 
-                        // No new WGC frame arrived; handle immediate focus-resume preview or 1 Hz static keepalive
+                        // No new WGC frame arrived; send 1 Hz static keepalive to viewers only (no local preview)
                         let now = Instant::now();
-                        if force_preview && enc_preview_enabled.load(Ordering::Relaxed) {
-                            if let Some(ref frame) = last_frame {
-                                let ts = next_monotonic_us(started_at, &mut last_ts_us);
-                                let w = frame.buffer.width();
-                                let h = frame.buffer.height();
-                                let (fy, fu, fv) = frame.buffer.strides();
-                                let (py, pu, pv) = frame.buffer.data();
-                                enc_preview.push_i420(
-                                    LOCAL_SCREEN_TRACK_KEY,
-                                    w,
-                                    h,
-                                    ts,
-                                    py,
-                                    fy,
-                                    pu,
-                                    fu,
-                                    pv,
-                                    fv,
-                                );
-                                last_preview_at = Some(now);
-                            }
-                        }
-
                         if last_sent_at
                             .map(|t| now.duration_since(t) >= Duration::from_millis(900))
                             .unwrap_or(false)
@@ -864,25 +821,6 @@ mod imp {
                             if let Some(ref mut frame) = last_frame {
                                 let ts = next_monotonic_us(started_at, &mut last_ts_us);
                                 frame.timestamp_us = ts;
-                                if enc_preview_enabled.load(Ordering::Relaxed) {
-                                    let w = frame.buffer.width();
-                                    let h = frame.buffer.height();
-                                    let (fy, fu, fv) = frame.buffer.strides();
-                                    let (py, pu, pv) = frame.buffer.data();
-                                    enc_preview.push_i420(
-                                        LOCAL_SCREEN_TRACK_KEY,
-                                        w,
-                                        h,
-                                        ts,
-                                        py,
-                                        fy,
-                                        pu,
-                                        fu,
-                                        pv,
-                                        fv,
-                                    );
-                                    last_preview_at = Some(now);
-                                }
                                 sink.send(frame);
                                 last_sent_at = Some(now);
                             }
@@ -1095,6 +1033,12 @@ mod imp {
             }
             if let Some(h) = self.encoder_thread.take() {
                 let _ = h.join();
+            }
+            // Release potentially multi-MB BGRA staging buffers immediately when capture stops.
+            {
+                let mut guard = self.mailbox.0.lock();
+                guard.pending = None;
+                guard.recycle = None;
             }
             self.preview_server.remove_track(LOCAL_SCREEN_TRACK_KEY);
         }

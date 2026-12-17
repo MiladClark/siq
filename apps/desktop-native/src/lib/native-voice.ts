@@ -147,9 +147,11 @@ class NativeVideoTrack {
   private pendingBuffer: Uint8Array | null = null;
   private busy = false;
   private closed = false;
+  private readonly onAttachmentChange?: () => void;
 
-  constructor(trackKey: string) {
+  constructor(trackKey: string, onAttachmentChange?: () => void) {
     this.sid = trackKey;
+    this.onAttachmentChange = onAttachmentChange;
 
     const GeneratorCtor = (
       typeof window !== "undefined"
@@ -274,11 +276,19 @@ class NativeVideoTrack {
     }
   }
 
+  get hasAttachments(): boolean {
+    return !this.closed && this.attached.size > 0;
+  }
+
   attach(element?: HTMLMediaElement): HTMLMediaElement {
     const el = element ?? document.createElement("video");
     el.srcObject = this.stream;
+    const wasEmpty = this.attached.size === 0;
     this.attached.add(el);
     void el.play().catch(() => {});
+    if (wasEmpty) {
+      this.onAttachmentChange?.();
+    }
     if (this.lastFrame && !this.busy) {
       const f = this.lastFrame;
       this.lastFrame = null;
@@ -296,6 +306,9 @@ class NativeVideoTrack {
       if (this.attached.size === 0) {
         this.pendingFrame = null;
         this.pendingBuffer = null;
+        this.lastFrame = null;
+        this.lastBuffer = null;
+        this.onAttachmentChange?.();
       }
       return [element];
     }
@@ -308,6 +321,9 @@ class NativeVideoTrack {
     this.attached.clear();
     this.pendingFrame = null;
     this.pendingBuffer = null;
+    this.lastFrame = null;
+    this.lastBuffer = null;
+    this.onAttachmentChange?.();
     return list;
   }
 
@@ -339,8 +355,57 @@ class NativeVideoReceiver {
   private connecting: Promise<void> | null = null;
   private shouldStayOpen = false;
   private reconnectTimer: number | null = null;
+  private visibilityBound = false;
+
+  private ensureVisibilityListener(): void {
+    if (this.visibilityBound || typeof document === "undefined") return;
+    this.visibilityBound = true;
+    document.addEventListener("visibilitychange", () => {
+      this.syncConnection();
+    });
+  }
+
+  private hasActiveAttachments(): boolean {
+    if (typeof document !== "undefined" && document.visibilityState !== "visible") {
+      return false;
+    }
+    for (const t of this.tracks.values()) {
+      if (t.hasAttachments) return true;
+    }
+    return false;
+  }
+
+  syncConnection(): void {
+    this.ensureVisibilityListener();
+    if (this.hasActiveAttachments()) {
+      void this.ensureConnected();
+    } else {
+      this.closeSocketOnly();
+    }
+  }
+
+  private closeSocketOnly(): void {
+    this.shouldStayOpen = false;
+    if (this.reconnectTimer !== null) {
+      window.clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
+    if (this.ws) {
+      try {
+        this.ws.close();
+      } catch {
+        // ignore
+      }
+      this.ws = null;
+    }
+  }
 
   async ensureConnected(): Promise<void> {
+    this.ensureVisibilityListener();
+    if (!this.hasActiveAttachments()) {
+      this.closeSocketOnly();
+      return;
+    }
     this.shouldStayOpen = true;
     if (this.ws && this.ws.readyState === WebSocket.OPEN) return;
     if (this.connecting) return this.connecting;
@@ -379,10 +444,10 @@ class NativeVideoReceiver {
           socket.onclose = () => {
             if (this.ws === socket) this.ws = null;
             finish();
-            if (this.shouldStayOpen && this.tracks.size > 0 && this.reconnectTimer === null) {
+            if (this.shouldStayOpen && this.hasActiveAttachments() && this.reconnectTimer === null) {
               this.reconnectTimer = window.setTimeout(() => {
                 this.reconnectTimer = null;
-                if (this.shouldStayOpen && this.tracks.size > 0) {
+                if (this.shouldStayOpen && this.hasActiveAttachments()) {
                   void this.ensureConnected();
                 }
               }, 800);
@@ -407,10 +472,9 @@ class NativeVideoReceiver {
     if (buf.byteLength <= headerEnd) return;
 
     const key = textDecoder.decode(new Uint8Array(buf, 2, keyLen));
-    let track = this.tracks.get(key);
-    if (!track) {
-      track = new NativeVideoTrack(key);
-      this.tracks.set(key, track);
+    const track = this.tracks.get(key);
+    if (!track || !track.hasAttachments) {
+      return;
     }
 
     const metaOff = 2 + keyLen;
@@ -427,11 +491,22 @@ class NativeVideoReceiver {
     if (!trackKey) return null;
     let track = this.tracks.get(trackKey);
     if (!track) {
-      track = new NativeVideoTrack(trackKey);
+      track = new NativeVideoTrack(trackKey, () => this.syncConnection());
       this.tracks.set(trackKey, track);
     }
-    void this.ensureConnected();
+    this.syncConnection();
     return track;
+  }
+
+  closeUnwatchedScreenTracks(watchIdentity: string | null): void {
+    const keepKey = watchIdentity ? `remote:${watchIdentity}:screen` : null;
+    this.tracks.forEach((track, key) => {
+      if (key.endsWith(":screen") && key !== keepKey) {
+        track.close();
+        this.tracks.delete(key);
+      }
+    });
+    this.syncConnection();
   }
 
   pruneTracks(activeKeys: Set<string>): void {
@@ -441,6 +516,7 @@ class NativeVideoReceiver {
         this.tracks.delete(key);
       }
     });
+    this.syncConnection();
   }
 
   releaseAll(): void {
@@ -492,7 +568,6 @@ export function createNativeVoiceBridge(): NativeVoiceBridge {
 
     async joinRoom(params: NativeJoinParams): Promise<{ connectMs: number }> {
       const { invoke } = await import("@tauri-apps/api/core");
-      void videoReceiver.ensureConnected();
       return invoke<{ connectMs: number }>("native_voice_join", { req: params });
     },
 
@@ -542,12 +617,15 @@ export function createNativeVoiceBridge(): NativeVoiceBridge {
       previewIdentity: string | null
     ): Promise<void> {
       const { invoke } = await import("@tauri-apps/api/core");
-      await invoke("native_voice_set_watch_targets", { watchIdentity, previewIdentity });
+      videoReceiver.closeUnwatchedScreenTracks(watchIdentity);
+      await invoke("native_voice_set_watch_targets", { watchIdentity, previewIdentity: null });
+      if (!watchIdentity && !previewIdentity) {
+        void invoke("desktop_trim_memory").catch(() => {});
+      }
     },
 
     async startScreenShare(config, target: NativeScreenShareTarget): Promise<boolean> {
       const { invoke } = await import("@tauri-apps/api/core");
-      void videoReceiver.ensureConnected();
       return invoke<boolean>("native_voice_start_screen_share", {
         req: {
           sourceKind: target.sourceKind,
@@ -572,7 +650,6 @@ export function createNativeVoiceBridge(): NativeVoiceBridge {
 
     async setCameraEnabled(enabled: boolean, deviceId?: string): Promise<boolean> {
       const { invoke } = await import("@tauri-apps/api/core");
-      if (enabled) void videoReceiver.ensureConnected();
       return invoke<boolean>("native_voice_set_camera", {
         enabled,
         deviceId: deviceId ?? "",

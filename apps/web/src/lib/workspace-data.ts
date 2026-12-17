@@ -164,6 +164,8 @@ export async function loadUserServers(userId: string): Promise<ServerDetail[]> {
       accentColor: srv.accentColor,
       ownerId: srv.ownerId,
       isDefault: srv.isDefault,
+      pokeCooldownSec: srv.pokeCooldownSec ?? 5,
+      pokeBurstLimit: srv.pokeBurstLimit ?? 5,
       createdAt: srv.createdAt.toISOString(),
       categories: categoryRows
         .filter((cat) => cat.serverId === srv.id)

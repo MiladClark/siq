@@ -89,7 +89,7 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
         {pending && (
           <motion.div
             key="siq-confirm"
-            className="fixed inset-0 z-[130] flex items-center justify-center bg-black/55 p-4 backdrop-blur-[3px]"
+            className="fixed inset-0 z-[130] flex items-center justify-center bg-black/65 p-4"
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0, transition: { duration: 0.12 } }}

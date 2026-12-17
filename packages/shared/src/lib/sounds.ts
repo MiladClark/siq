@@ -13,7 +13,8 @@ export type SoundEffectName =
   | "stream-stop"
   | "notification"
   | "message-sent"
-  | "copy";
+  | "copy"
+  | "poke";
 
 /*
  * Every UI sound is one of the recorded siq sound set in /sounds. Related
@@ -34,6 +35,7 @@ const SOUND_PATHS: Record<SoundEffectName, string> = {
   notification: "/sounds/notification.wav",
   "message-sent": "/sounds/message-sent.wav",
   copy: "/sounds/message-sent.wav",
+  poke: "/sounds/poke.wav",
 };
 
 const RINGTONE_PATH = "/sounds/call-ringtone.wav";

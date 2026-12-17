@@ -192,6 +192,15 @@ export const updateServerSchema = z.object({
     .optional(),
   iconUrl: mediaUrlSchema.nullable().optional(),
   bannerUrl: mediaUrlSchema.nullable().optional(),
+  pokeCooldownSec: z.number().int().min(0).max(300).optional(),
+  pokeBurstLimit: z.number().int().min(1).max(60).optional(),
+});
+
+export const sendPokeSchema = z.object({
+  targetUserId: z.string().uuid("Invalid target user ID."),
+  serverId: z.string().uuid("Invalid server ID.").optional(),
+  channelId: z.string().uuid().nullable().optional(),
+  channelName: z.string().trim().max(64).nullable().optional(),
 });
 
 export const createCategorySchema = z.object({

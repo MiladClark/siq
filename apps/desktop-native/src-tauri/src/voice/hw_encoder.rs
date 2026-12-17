@@ -256,6 +256,7 @@ impl HwH264Encoder {
     pub fn name(&self) -> &str {
         &self.adapter_name
     }
+    #[allow(dead_code)]
     pub fn fps(&self) -> u32 {
         self.fps
     }

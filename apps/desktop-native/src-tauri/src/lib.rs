@@ -10,6 +10,7 @@ use tauri::{
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
 
 mod downloads;
+mod memory;
 #[cfg(windows)]
 mod notify;
 mod session;
@@ -340,6 +341,53 @@ fn desktop_reveal_window(app: AppHandle) {
 }
 
 #[tauri::command]
+fn desktop_trim_memory() {
+  memory::trim_app_working_sets(true);
+}
+
+#[tauri::command]
+fn desktop_load_preferences(app: AppHandle) -> Result<Option<String>, String> {
+  let dir = app
+    .path()
+    .app_config_dir()
+    .map_err(|e| format!("Failed to resolve app config dir: {e}"))?;
+  let path = dir.join("preferences.json");
+  match std::fs::read_to_string(&path) {
+    Ok(content) => Ok(Some(content)),
+    Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(None),
+    Err(err) => Err(format!("Failed to read preferences.json: {err}")),
+  }
+}
+
+#[tauri::command]
+fn desktop_save_preferences(app: AppHandle, json: Option<String>) -> Result<(), String> {
+  let dir = app
+    .path()
+    .app_config_dir()
+    .map_err(|e| format!("Failed to resolve app config dir: {e}"))?;
+  let path = dir.join("preferences.json");
+  if let Some(content) = json {
+    if content.len() > 256 * 1024 {
+      return Err("Preferences payload exceeds 256 KB limit.".into());
+    }
+    std::fs::create_dir_all(&dir)
+      .map_err(|e| format!("Failed to create app config dir: {e}"))?;
+    let tmp = dir.join("preferences.json.tmp");
+    std::fs::write(&tmp, content.as_bytes())
+      .map_err(|e| format!("Failed to write temp preferences: {e}"))?;
+    if let Err(err) = std::fs::rename(&tmp, &path) {
+      // On Windows, fallback to direct overwrite if destination cannot be atomically replaced
+      std::fs::write(&path, content.as_bytes())
+        .map_err(|e| format!("Failed to save preferences.json ({err}; {e})"))?;
+      let _ = std::fs::remove_file(&tmp);
+    }
+  } else if path.exists() {
+    let _ = std::fs::remove_file(&path);
+  }
+  Ok(())
+}
+
+#[tauri::command]
 async fn desktop_quit(app: AppHandle) {
   #[cfg(windows)]
   if let Some(engine) = app.try_state::<voice::engine::NativeVoiceEngine>() {
@@ -417,8 +465,10 @@ pub fn run() {
       // siq shows its own LIVE state and Stop control; WebView2's bar would only duplicate it
       #[cfg(windows)]
       if let Some(window) = app.get_webview_window("main") {
+        memory::configure_webview_low_memory(&window);
         share_bar::hide_on_capture(&window, "tauri.localhost".into());
       }
+      memory::schedule_startup_trim();
 
       // Register default global voice shortcuts safely (frontend syncs custom bindings on load)
       if let Some(registry) = app.try_state::<HotkeyRegistry>() {
@@ -491,6 +541,13 @@ pub fn run() {
             {
               engine.set_window_focused(*focused);
             }
+            if !*focused {
+              let minimized_or_hidden = window.is_minimized().unwrap_or(false)
+                || !window.is_visible().unwrap_or(true);
+              if minimized_or_hidden {
+                memory::trim_app_working_sets(false);
+              }
+            }
             let _ = window.emit("siq://window-focus", *focused);
           }
           _ => {}
@@ -554,6 +611,9 @@ pub fn run() {
       #[cfg(windows)]
       voice::native_voice_stop_mic_test,
       desktop_reveal_window,
+      desktop_trim_memory,
+      desktop_load_preferences,
+      desktop_save_preferences,
       desktop_prepare_sign_in,
       desktop_quit
     ])

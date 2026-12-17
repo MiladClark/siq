@@ -76,8 +76,15 @@ export function ConnectionStatusButton({ stats, open, onToggle }: ConnectionStat
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const [anchor, setAnchor] = useState<{ left: number; top: number; width: number } | null>(null);
 
-  const signal = getSignalStyle(stats.lastPingMs);
-  const { activeNoiseEngine, activeSiqEngine, siqNeuralState } = useVoice();
+  const { activeNoiseEngine, activeSiqEngine, siqNeuralState, connectionHealth } = useVoice();
+  const signal =
+    connectionHealth === "offline" || connectionHealth === "disconnected"
+      ? { box: "bg-rose-500/15 text-rose-400", text: "text-rose-400", stroke: "#fb7185" }
+      : connectionHealth === "connecting" ||
+          connectionHealth === "reconnecting" ||
+          connectionHealth === "unstable"
+        ? { box: "bg-amber-500/15 text-amber-400", text: "text-amber-400", stroke: "#fbbf24" }
+        : getSignalStyle(stats.lastPingMs);
   const engine = describeNoiseEngine(activeNoiseEngine, activeSiqEngine, siqNeuralState);
 
   useLayoutEffect(() => {

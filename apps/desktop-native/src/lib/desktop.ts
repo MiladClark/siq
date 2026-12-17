@@ -14,6 +14,8 @@ export async function minimizeDesktopWindow(): Promise<void> {
   try {
     const { getCurrentWindow } = await import("@tauri-apps/api/window");
     await getCurrentWindow().minimize();
+    const { invoke } = await import("@tauri-apps/api/core");
+    void invoke("desktop_trim_memory").catch(() => {});
   } catch {
     // ignore
   }
@@ -44,11 +46,38 @@ export async function isDesktopWindowMaximized(): Promise<boolean> {
 export async function hideDesktopWindow(): Promise<void> {
   const { getCurrentWindow } = await import("@tauri-apps/api/window");
   await getCurrentWindow().hide();
+  try {
+    const { invoke } = await import("@tauri-apps/api/core");
+    void invoke("desktop_trim_memory").catch(() => {});
+  } catch {
+    // ignore
+  }
 }
 
 export async function quitDesktopApp(): Promise<void> {
   const { invoke } = await import("@tauri-apps/api/core");
   await invoke("desktop_quit");
+}
+
+export async function loadDesktopPreferencesJson(): Promise<string | null> {
+  if (!isTauriDesktop()) return null;
+  try {
+    const { invoke } = await import("@tauri-apps/api/core");
+    const raw = await invoke<string | null>("desktop_load_preferences");
+    return typeof raw === "string" ? raw : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function saveDesktopPreferencesJson(json: string | null): Promise<void> {
+  if (!isTauriDesktop()) return;
+  try {
+    const { invoke } = await import("@tauri-apps/api/core");
+    await invoke("desktop_save_preferences", { json });
+  } catch {
+    // ignore
+  }
 }
 
 export async function getLaunchOnStartup(): Promise<boolean> {

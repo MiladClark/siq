@@ -206,6 +206,9 @@ mod imp {
         screen_share_updating: bool,
         camera: Option<ActiveCamera>,
         latest_speakers: Arc<SyncMutex<HashSet<String>>>,
+        server_speakers: Arc<SyncMutex<HashSet<String>>>,
+        signaled_speakers: Arc<SyncMutex<HashMap<String, Instant>>>,
+        reconnecting_since: Option<Instant>,
         remote_tasks: HashMap<String, JoinHandle<()>>,
         bg_tasks: Vec<JoinHandle<()>>,
     }
@@ -449,21 +452,15 @@ mod imp {
                     let is_screen = is_screen_video || is_screen_audio;
 
                     if is_screen {
-                        // Strict on-demand subscription: 0 bytes downloaded unless actively watching or hovering preview.
+                        // Strict on-demand subscription: 0 bytes downloaded unless explicitly watching.
                         let is_watching = watch_identity == Some(id.as_str());
-                        let is_previewing =
-                            !is_watching && is_screen_video && preview_identity == Some(id.as_str());
-                        let should_sub = is_watching || is_previewing;
-                        if should_sub {
+                        let _ = preview_identity;
+                        if is_watching {
                             if !pub_.is_desired() {
                                 pub_.set_subscribed(true);
                             }
                             if is_screen_video && pub_.simulcasted() {
-                                pub_.set_video_quality(if is_watching {
-                                    VideoQuality::High
-                                } else {
-                                    VideoQuality::Low
-                                });
+                                pub_.set_video_quality(VideoQuality::High);
                             }
                         } else if pub_.is_subscribed() || pub_.is_desired() {
                             pub_.set_subscribed(false);
@@ -473,6 +470,167 @@ mod imp {
                     }
                 }
             }
+        }
+
+        async fn publish_mic_with_retry(
+            room: &Room,
+            mic_source: &NativeAudioSource,
+            audio_config: &NativeEngineAudioConfig,
+        ) -> Result<LocalTrackPublication, String> {
+            let mut last_err = String::from("Failed to publish microphone track");
+            for attempt in 0..3u8 {
+                let mic_track = LocalAudioTrack::create_audio_track(
+                    "siq-mic",
+                    RtcAudioSource::Native(mic_source.clone()),
+                );
+                match room
+                    .local_participant()
+                    .publish_track(
+                        LocalTrack::Audio(mic_track),
+                        audio_publish_options(audio_config),
+                    )
+                    .await
+                {
+                    Ok(pub_) => return Ok(pub_),
+                    Err(err) => {
+                        last_err = format!("Microphone publish failed: {err}");
+                        if attempt < 2 {
+                            tokio::time::sleep(Duration::from_millis(350 * (attempt as u64 + 1)))
+                                .await;
+                        }
+                    }
+                }
+            }
+            Err(last_err)
+        }
+
+        fn spawn_remote_track_task(
+            active: &mut ActiveCall,
+            id: String,
+            source: TrackSource,
+            track: RemoteTrack,
+            pb_arc: &Arc<SyncMutex<Option<NativeAudioPlayback>>>,
+            vs_clone: &LocalVideoFrameServer,
+        ) {
+            match track {
+                RemoteTrack::Audio(audio_track) => {
+                    let key = remote_audio_key(&id, source);
+                    let is_screen_audio = source == TrackSource::ScreenshareAudio;
+                    if let Some(old) = active.remote_tasks.remove(&key) {
+                        old.abort();
+                    }
+                    let pb_reader = pb_arc.clone();
+                    let key_c = key.clone();
+                    let id_c = id;
+                    let handle = tokio::spawn(async move {
+                        let mut stream = NativeAudioStream::new(
+                            audio_track.rtc_track(),
+                            SAMPLE_RATE as i32,
+                            2,
+                        );
+                        while let Some(frame) = stream.next().await {
+                            if let Some(ref pb) = *pb_reader.lock() {
+                                pb.push_remote_frame(
+                                    &key_c,
+                                    &id_c,
+                                    is_screen_audio,
+                                    &frame.data,
+                                    frame.num_channels,
+                                );
+                            }
+                        }
+                    });
+                    active.remote_tasks.insert(key, handle);
+                }
+                RemoteTrack::Video(video_track) => {
+                    let key = remote_video_key(&id, source);
+                    if let Some(old) = active.remote_tasks.remove(&key) {
+                        old.abort();
+                    }
+                    let vs_reader = vs_clone.clone();
+                    let key_c = key.clone();
+                    let handle = tokio::spawn(async move {
+                        let mut stream = NativeVideoStream::new(video_track.rtc_track());
+                        while let Some(frame) = stream.next().await {
+                            if !vs_reader.has_clients() {
+                                continue;
+                            }
+                            let i420 = frame.buffer.to_i420();
+                            let w = i420.width();
+                            let h = i420.height();
+                            let (sy, su, sv) = i420.strides();
+                            let (dy, du, dv) = i420.data();
+                            vs_reader.push_i420(
+                                &key_c,
+                                w,
+                                h,
+                                frame.timestamp_us,
+                                dy,
+                                sy,
+                                du,
+                                su,
+                                dv,
+                                sv,
+                            );
+                        }
+                    });
+                    active.remote_tasks.insert(key, handle);
+                }
+            }
+        }
+
+        fn ensure_remote_track_tasks(
+            active: &mut ActiveCall,
+            pb_arc: &Arc<SyncMutex<Option<NativeAudioPlayback>>>,
+            vs_clone: &LocalVideoFrameServer,
+        ) {
+            let mut to_spawn: Vec<(String, TrackSource, RemoteTrack)> = Vec::new();
+            for rp in active.room.remote_participants().values() {
+                let id = rp.identity().0;
+                for pub_ in rp.track_publications().values() {
+                    if let Some(track) = pub_.track() {
+                        let source = pub_.source();
+                        let key = match &track {
+                            RemoteTrack::Audio(_) => remote_audio_key(&id, source),
+                            RemoteTrack::Video(_) => remote_video_key(&id, source),
+                        };
+                        let needs_spawn = match active.remote_tasks.get(&key) {
+                            Some(h) => h.is_finished(),
+                            None => true,
+                        };
+                        if needs_spawn {
+                            to_spawn.push((id.clone(), source, track));
+                        }
+                    }
+                }
+            }
+            for (id, source, track) in to_spawn {
+                Self::spawn_remote_track_task(active, id, source, track, pb_arc, vs_clone);
+            }
+        }
+
+        fn teardown_active_call(
+            active: &mut ActiveCall,
+            pb_arc: &Arc<SyncMutex<Option<NativeAudioPlayback>>>,
+            vs_clone: &LocalVideoFrameServer,
+        ) {
+            if let Some(mut sc) = active.screen_share.take() {
+                sc.stop_capture_only();
+            }
+            if let Some(mut cam) = active.camera.take() {
+                cam.stop_capture_only();
+            }
+            active.mic_capture.stop();
+            for (_, h) in active.remote_tasks.drain() {
+                h.abort();
+            }
+            for h in active.bg_tasks.drain(..) {
+                h.abort();
+            }
+            if let Some(ref pb) = *pb_arc.lock() {
+                pb.clear_tracks();
+            }
+            vs_clone.clear_all();
         }
 
         pub async fn join(
@@ -511,7 +669,7 @@ mod imp {
 
             let audio_config = req.to_audio_config();
 
-            // Create and publish native microphone audio source (DSP + APM run directly in Rust)
+            // Create and publish native microphone audio source with retry
             let mic_source = NativeAudioSource::new(
                 AudioSourceOptions {
                     echo_cancellation: false,
@@ -522,18 +680,14 @@ mod imp {
                 1,
                 0,
             );
-            let mic_track = LocalAudioTrack::create_audio_track(
-                "siq-mic",
-                RtcAudioSource::Native(mic_source.clone()),
-            );
-            let mic_pub = room
-                .local_participant()
-                .publish_track(
-                    LocalTrack::Audio(mic_track),
-                    audio_publish_options(&audio_config),
-                )
-                .await
-                .ok();
+            let mic_pub = match Self::publish_mic_with_retry(&room, &mic_source, &audio_config).await
+            {
+                Ok(p) => Some(p),
+                Err(err) => {
+                    let _ = app.emit(EV_NOTICE, err);
+                    None
+                }
+            };
             if req.start_muted {
                 if let Some(ref p) = mic_pub {
                     p.mute();
@@ -564,11 +718,47 @@ mod imp {
 
             Self::apply_subscriptions(&room, None, None);
 
+            let latest_speakers = Arc::new(SyncMutex::new(HashSet::new()));
+            let server_speakers = Arc::new(SyncMutex::new(HashSet::new()));
+            let signaled_speakers = Arc::new(SyncMutex::new(HashMap::new()));
+
+            // CRITICAL FIX: Store ActiveCall BEFORE spawning background tasks so early
+            // RoomEvent::TrackSubscribed events on populated channels never race with None.
+            let mut active_call = ActiveCall {
+                gen,
+                room: room.clone(),
+                mic_source,
+                mic_pub,
+                mic_capture,
+                audio_config,
+                audio_input_id: req.audio_input_id,
+                video_input_id: req.video_input_id,
+                muted: req.start_muted,
+                deafened: req.deafened,
+                watch_identity: None,
+                preview_identity: None,
+                screen_share: None,
+                screen_share_updating: false,
+                camera,
+                latest_speakers: latest_speakers.clone(),
+                server_speakers: server_speakers.clone(),
+                signaled_speakers: signaled_speakers.clone(),
+                reconnecting_since: None,
+                remote_tasks: HashMap::new(),
+                bg_tasks: Vec::new(),
+            };
+
+            Self::ensure_remote_track_tasks(&mut active_call, &self.playback, &video_server);
+            let initial_snap = Self::build_snapshot(&active_call);
+            *self.call.lock().await = Some(active_call);
+            let _ = app.emit(EV_STATE, initial_snap);
+
             // Background task 1: LiveKit room event loop
             let call_arc = self.call.clone();
             let pb_arc = self.playback.clone();
             let vs_clone = video_server.clone();
             let app_ev = app.clone();
+            let spk_notify_ev = self.speaker_notify.clone();
             let event_task = tokio::spawn(async move {
                 while let Some(ev) = events.recv().await {
                     let mut guard = call_arc.lock().await;
@@ -581,15 +771,63 @@ mod imp {
 
                     match ev {
                         RoomEvent::ConnectionStateChanged(st) => {
-                            if st == ConnectionState::Connected {
-                                Self::apply_subscriptions(
-                                    &active.room,
-                                    active.watch_identity.as_deref(),
-                                    active.preview_identity.as_deref(),
-                                );
+                            match st {
+                                ConnectionState::Connected => {
+                                    active.reconnecting_since = None;
+                                    Self::apply_subscriptions(
+                                        &active.room,
+                                        active.watch_identity.as_deref(),
+                                        active.preview_identity.as_deref(),
+                                    );
+                                    Self::ensure_remote_track_tasks(active, &pb_arc, &vs_clone);
+                                }
+                                ConnectionState::Reconnecting => {
+                                    active.reconnecting_since.get_or_insert_with(Instant::now);
+                                }
+                                ConnectionState::Disconnected => {
+                                    active.reconnecting_since = None;
+                                }
                             }
                             let snap = Self::build_snapshot(active);
                             let _ = app_ev.emit(EV_STATE, snap);
+                        }
+                        RoomEvent::Reconnecting => {
+                            active.reconnecting_since.get_or_insert_with(Instant::now);
+                            let snap = Self::build_snapshot(active);
+                            let _ = app_ev.emit(EV_STATE, snap);
+                        }
+                        RoomEvent::Reconnected => {
+                            active.reconnecting_since = None;
+                            Self::apply_subscriptions(
+                                &active.room,
+                                active.watch_identity.as_deref(),
+                                active.preview_identity.as_deref(),
+                            );
+                            Self::ensure_remote_track_tasks(active, &pb_arc, &vs_clone);
+                            if active.mic_pub.is_none() {
+                                if let Ok(p) = Self::publish_mic_with_retry(
+                                    &active.room,
+                                    &active.mic_source,
+                                    &active.audio_config,
+                                )
+                                .await
+                                {
+                                    if active.muted {
+                                        p.mute();
+                                    }
+                                    active.mic_pub = Some(p);
+                                }
+                            }
+                            let snap = Self::build_snapshot(active);
+                            let _ = app_ev.emit(EV_STATE, snap);
+                        }
+                        RoomEvent::ActiveSpeakersChanged { speakers } => {
+                            let set: HashSet<String> = speakers
+                                .into_iter()
+                                .map(|p| p.identity().0)
+                                .collect();
+                            *active.server_speakers.lock() = set;
+                            spk_notify_ev.notify_one();
                         }
                         RoomEvent::ParticipantConnected(_) => {
                             Self::apply_subscriptions(
@@ -597,12 +835,15 @@ mod imp {
                                 active.watch_identity.as_deref(),
                                 active.preview_identity.as_deref(),
                             );
+                            Self::ensure_remote_track_tasks(active, &pb_arc, &vs_clone);
                             let _ = app_ev.emit(EV_PEER, "peer-join");
                             let snap = Self::build_snapshot(active);
                             let _ = app_ev.emit(EV_STATE, snap);
                         }
                         RoomEvent::ParticipantDisconnected(rp) => {
                             let id = rp.identity().0;
+                            active.server_speakers.lock().remove(&id);
+                            active.signaled_speakers.lock().remove(&id);
                             let keys: Vec<String> = active
                                 .remote_tasks
                                 .keys()
@@ -618,6 +859,7 @@ mod imp {
                                 }
                                 vs_clone.remove_track(&k);
                             }
+                            spk_notify_ev.notify_one();
                             let _ = app_ev.emit(EV_PEER, "peer-leave");
                             let snap = Self::build_snapshot(active);
                             let _ = app_ev.emit(EV_STATE, snap);
@@ -657,74 +899,14 @@ mod imp {
                         } => {
                             let id = participant.identity().0;
                             let source = publication.source();
-                            match track {
-                                RemoteTrack::Audio(audio_track) => {
-                                    let key = remote_audio_key(&id, source);
-                                    let is_screen_audio = source == TrackSource::ScreenshareAudio;
-                                    if let Some(old) = active.remote_tasks.remove(&key) {
-                                        old.abort();
-                                    }
-                                    let pb_reader = pb_arc.clone();
-                                    let key_c = key.clone();
-                                    let id_c = id.clone();
-                                    let handle = tokio::spawn(async move {
-                                        let mut stream = NativeAudioStream::new(
-                                            audio_track.rtc_track(),
-                                            SAMPLE_RATE as i32,
-                                            2,
-                                        );
-                                        while let Some(frame) = stream.next().await {
-                                            if let Some(ref pb) = *pb_reader.lock() {
-                                                pb.push_remote_frame(
-                                                    &key_c,
-                                                    &id_c,
-                                                    is_screen_audio,
-                                                    &frame.data,
-                                                    frame.num_channels,
-                                                );
-                                            }
-                                        }
-                                    });
-                                    active.remote_tasks.insert(key, handle);
-                                }
-                                RemoteTrack::Video(video_track) => {
-                                    let key = remote_video_key(&id, source);
-                                    if let Some(old) = active.remote_tasks.remove(&key) {
-                                        old.abort();
-                                    }
-                                    let vs_reader = vs_clone.clone();
-                                    let key_c = key.clone();
-                                    let handle = tokio::spawn(async move {
-                                        let mut stream =
-                                            NativeVideoStream::new(video_track.rtc_track());
-                                        while let Some(frame) = stream.next().await {
-                                            // Nobody is watching (window hidden / no <video>): skip
-                                            // the YUV conversion and ~3 MB packing entirely.
-                                            if !vs_reader.has_clients() {
-                                                continue;
-                                            }
-                                            let i420 = frame.buffer.to_i420();
-                                            let w = i420.width();
-                                            let h = i420.height();
-                                            let (sy, su, sv) = i420.strides();
-                                            let (dy, du, dv) = i420.data();
-                                            vs_reader.push_i420(
-                                                &key_c,
-                                                w,
-                                                h,
-                                                frame.timestamp_us,
-                                                dy,
-                                                sy,
-                                                du,
-                                                su,
-                                                dv,
-                                                sv,
-                                            );
-                                        }
-                                    });
-                                    active.remote_tasks.insert(key, handle);
-                                }
-                            }
+                            Self::spawn_remote_track_task(
+                                active,
+                                id,
+                                source,
+                                track,
+                                &pb_arc,
+                                &vs_clone,
+                            );
                             let snap = Self::build_snapshot(active);
                             let _ = app_ev.emit(EV_STATE, snap);
                         }
@@ -751,30 +933,39 @@ mod imp {
                             let snap = Self::build_snapshot(active);
                             let _ = app_ev.emit(EV_STATE, snap);
                         }
-                        RoomEvent::DataReceived { payload, .. } => {
+                        RoomEvent::DataReceived {
+                            payload,
+                            participant,
+                            ..
+                        } => {
                             if let Ok(text) = String::from_utf8(payload.as_ref().clone()) {
+                                if let Ok(v) = serde_json::from_str::<serde_json::Value>(&text) {
+                                    if v.get("type").and_then(|t| t.as_str())
+                                        == Some("siq-speaking")
+                                    {
+                                        if let Some(rp) = participant {
+                                            let pid = rp.identity().0;
+                                            let is_spk = v
+                                                .get("speaking")
+                                                .and_then(|b| b.as_bool())
+                                                .unwrap_or(false);
+                                            let mut sig = active.signaled_speakers.lock();
+                                            if is_spk {
+                                                sig.insert(pid, Instant::now());
+                                            } else {
+                                                sig.remove(&pid);
+                                            }
+                                            drop(sig);
+                                            spk_notify_ev.notify_one();
+                                        }
+                                        continue;
+                                    }
+                                }
                                 let _ = app_ev.emit(EV_DATA, text);
                             }
                         }
                         RoomEvent::Disconnected { .. } => {
-                            // Tear down session cleanly
-                            if let Some(mut sc) = active.screen_share.take() {
-                                sc.stop_capture_only();
-                            }
-                            if let Some(mut cam) = active.camera.take() {
-                                cam.stop_capture_only();
-                            }
-                            active.mic_capture.stop();
-                            for (_, h) in active.remote_tasks.drain() {
-                                h.abort();
-                            }
-                            for h in active.bg_tasks.drain(..) {
-                                h.abort();
-                            }
-                            if let Some(ref pb) = *pb_arc.lock() {
-                                pb.clear_tracks();
-                            }
-                            vs_clone.clear_all();
+                            Self::teardown_active_call(active, &pb_arc, &vs_clone);
                             *guard = None;
                             let _ = app_ev.emit(EV_PEER, "disconnected");
                             break;
@@ -784,40 +975,87 @@ mod imp {
                 }
             });
 
-            let latest_speakers = Arc::new(SyncMutex::new(HashSet::new()));
             let spk_store = latest_speakers.clone();
 
-            // Background task 2: event-driven instant RMS speaker detector (<1 ms wake on
-            // voice onset/mute, 20 ms hold release check while active, zero polling waste when quiet)
+            // Background task 2: Discord-grade event-driven speaker detector + Opcode-5 signaling
             let call_spk = self.call.clone();
             let pb_spk = self.playback.clone();
             let app_spk = app.clone();
             let spk_notify = self.speaker_notify.clone();
             let speaker_task = tokio::spawn(async move {
                 let mut prev: HashSet<String> = HashSet::new();
+                let mut prev_local_speaking = false;
+                let mut last_local_hb = Instant::now();
                 loop {
-                    let wait_ms = if prev.is_empty() { 200 } else { 20 };
+                    let wait_ms = if prev.is_empty() { 200 } else { 25 };
                     tokio::select! {
                         _ = spk_notify.notified() => {}
                         _ = tokio::time::sleep(Duration::from_millis(wait_ms)) => {}
                     }
-                    let guard = call_spk.lock().await;
-                    let Some(active) = guard.as_ref() else {
-                        break;
-                    };
-                    if active.gen != gen {
-                        break;
-                    }
-                    let mut next = HashSet::new();
-                    if !active.muted && active.mic_capture.is_speaking() {
-                        next.insert(active.room.local_participant().identity().0);
-                    }
-                    if let Some(ref pb) = *pb_spk.lock() {
-                        for id in pb.speaking_remote_identities() {
-                            next.insert(id);
+                    let (next, local_speaking, room_for_sig, local_id) = {
+                        let guard = call_spk.lock().await;
+                        let Some(active) = guard.as_ref() else {
+                            break;
+                        };
+                        if active.gen != gen {
+                            break;
                         }
+                        let local_id = active.room.local_participant().identity().0;
+                        let local_spk = !active.muted && active.mic_capture.is_speaking();
+                        let mut next = HashSet::new();
+                        if local_spk {
+                            next.insert(local_id.clone());
+                        }
+                        if let Some(ref pb) = *pb_spk.lock() {
+                            for id in pb.speaking_remote_identities() {
+                                next.insert(id);
+                            }
+                        }
+                        // Merge LiveKit server ActiveSpeakersChanged (for remote participants)
+                        for id in active.server_speakers.lock().iter() {
+                            if id != &local_id {
+                                next.insert(id.clone());
+                            }
+                        }
+                        // Merge Discord-style siq-speaking DataPacket hints (expire after 1.5s)
+                        {
+                            let mut sig = active.signaled_speakers.lock();
+                            let now = Instant::now();
+                            sig.retain(|_, ts| now.duration_since(*ts) <= Duration::from_millis(1500));
+                            for id in sig.keys() {
+                                if id != &local_id {
+                                    next.insert(id.clone());
+                                }
+                            }
+                        }
+                        (next, local_spk, active.room.clone(), local_id)
+                    };
+
+                    // Broadcast Discord-style siq-speaking signal on change (and 800ms heartbeat while talking)
+                    let should_signal = local_speaking != prev_local_speaking
+                        || (local_speaking
+                            && last_local_hb.elapsed() >= Duration::from_millis(800));
+                    if should_signal && room_for_sig.connection_state() == ConnectionState::Connected
+                    {
+                        prev_local_speaking = local_speaking;
+                        last_local_hb = Instant::now();
+                        let payload = if local_speaking {
+                            br#"{"type":"siq-speaking","speaking":true}"#.to_vec()
+                        } else {
+                            br#"{"type":"siq-speaking","speaking":false}"#.to_vec()
+                        };
+                        let _ = room_for_sig
+                            .local_participant()
+                            .publish_data(DataPacket {
+                                payload,
+                                reliable: false,
+                                ..Default::default()
+                            })
+                            .await;
+                    } else if local_speaking != prev_local_speaking {
+                        prev_local_speaking = local_speaking;
                     }
-                    drop(guard);
+                    let _ = local_id;
 
                     if next != prev {
                         prev = next.clone();
@@ -828,8 +1066,10 @@ mod imp {
                 }
             });
 
-            // Background task 3: fast initial (600ms) then 2s WebRTC network telemetry
+            // Background task 3: fast initial (600ms) then 2s WebRTC telemetry + 18s reconnect watchdog
             let call_stats = self.call.clone();
+            let pb_wd = self.playback.clone();
+            let vs_wd = video_server.clone();
             let app_stats = app.clone();
             let stats_task = tokio::spawn(async move {
                 tokio::time::sleep(Duration::from_millis(600)).await;
@@ -837,18 +1077,47 @@ mod imp {
                 loop {
                     interval.tick().await;
                     let room_opt = {
-                        let guard = call_stats.lock().await;
-                        guard
-                            .as_ref()
-                            .filter(|a| a.gen == gen)
-                            .map(|a| a.room.clone())
+                        let mut guard = call_stats.lock().await;
+                        let Some(active) = guard.as_mut() else {
+                            break;
+                        };
+                        if active.gen != gen {
+                            break;
+                        }
+                        let st = active.room.connection_state();
+                        if st == ConnectionState::Reconnecting {
+                            let since = *active
+                                .reconnecting_since
+                                .get_or_insert_with(Instant::now);
+                            if since.elapsed() >= Duration::from_secs(18) {
+                                // Server restart or dead internet: drop cleanly to Disconnected (zero ghost user)
+                                let room_close = active.room.clone();
+                                Self::teardown_active_call(active, &pb_wd, &vs_wd);
+                                *guard = None;
+                                drop(guard);
+                                let _ = room_close.close().await;
+                                let _ = app_stats.emit(
+                                    EV_NOTICE,
+                                    "Voice connection lost. Rejoin when ready.".to_string(),
+                                );
+                                let _ = app_stats.emit(EV_PEER, "disconnected");
+                                break;
+                            }
+                            None
+                        } else if st == ConnectionState::Disconnected {
+                            Self::teardown_active_call(active, &pb_wd, &vs_wd);
+                            *guard = None;
+                            drop(guard);
+                            let _ = app_stats.emit(EV_PEER, "disconnected");
+                            break;
+                        } else {
+                            active.reconnecting_since = None;
+                            Some(active.room.clone())
+                        }
                     };
                     let Some(room_ref) = room_opt else {
-                        break;
-                    };
-                    if room_ref.connection_state() != ConnectionState::Connected {
                         continue;
-                    }
+                    };
                     if let Ok(sess_stats) = room_ref.get_stats().await {
                         let mut combined = Vec::with_capacity(
                             sess_stats.publisher_stats.len() + sess_stats.subscriber_stats.len(),
@@ -861,30 +1130,15 @@ mod imp {
                 }
             });
 
-            let active_call = ActiveCall {
-                gen,
-                room,
-                mic_source,
-                mic_pub,
-                mic_capture,
-                audio_config,
-                audio_input_id: req.audio_input_id,
-                video_input_id: req.video_input_id,
-                muted: req.start_muted,
-                deafened: req.deafened,
-                watch_identity: None,
-                preview_identity: None,
-                screen_share: None,
-                screen_share_updating: false,
-                camera,
-                latest_speakers,
-                remote_tasks: HashMap::new(),
-                bg_tasks: vec![event_task, speaker_task, stats_task],
-            };
-
-            let initial_snap = Self::build_snapshot(&active_call);
-            *self.call.lock().await = Some(active_call);
-            let _ = app.emit(EV_STATE, initial_snap);
+            if let Some(active) = self.call.lock().await.as_mut() {
+                if active.gen == gen {
+                    active.bg_tasks = vec![event_task, speaker_task, stats_task];
+                } else {
+                    event_task.abort();
+                    speaker_task.abort();
+                    stats_task.abort();
+                }
+            }
 
             Ok(NativeJoinResponse { connect_ms })
         }

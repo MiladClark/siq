@@ -89,24 +89,73 @@ const APPEARANCE_BOOTSTRAP_SCRIPT = `
     if (!raw) return;
     var p = JSON.parse(raw);
     var r = document.documentElement;
+    var mode = p && p.colorMode === "light" ? "light" : "dark";
+    r.dataset.mode = mode;
+    r.dataset.motion = p && p.reduceMotion === true ? "reduced" : "full";
+    r.classList.toggle("dark", mode === "dark");
+    r.classList.toggle("light", mode === "light");
     if (p && typeof p.fontPreset === "string") {
       r.dataset.font = p.fontPreset;
     }
     if (p && typeof p.theme === "string") {
-      r.dataset.theme = p.theme;
+      var legacyMap = { cyan: "teal", forest: "emerald", crimson: "rose", mocha: "amber", indigo: "cobalt", violet: "cobalt", slate: "cobalt" };
+      r.dataset.theme = legacyMap[p.theme] || p.theme;
     }
-    if (p && typeof p.customAccentHex === "string" && /^#[0-9a-fA-F]{6}$/.test(p.customAccentHex)) {
-      var h = p.customAccentHex.slice(1);
-      var R = parseInt(h.slice(0,2),16), G = parseInt(h.slice(2,4),16), B = parseInt(h.slice(4,6),16);
-      var mix = function(tr,tg,tb,w){
-        var c = function(a,b){ return Math.round(a*(1-w)+b*w).toString(16).padStart(2,"0"); };
-        return "#" + c(R,tr) + c(G,tg) + c(B,tb);
-      };
-      r.style.setProperty("--color-emerald-300", mix(255,255,255,0.42));
-      r.style.setProperty("--color-emerald-400", mix(255,255,255,0.22));
+    var parse = function(hx){
+      if (typeof hx !== "string" || !/^#[0-9a-fA-F]{6}$/.test(hx)) return null;
+      var h = hx.slice(1);
+      return [parseInt(h.slice(0,2),16), parseInt(h.slice(2,4),16), parseInt(h.slice(4,6),16)];
+    };
+    var mix = function(a,b,w){
+      var c = function(x,y){ return Math.round(x*(1-w)+y*w).toString(16).padStart(2,"0"); };
+      return "#" + c(a[0],b[0]) + c(a[1],b[1]) + c(a[2],b[2]);
+    };
+    var lum = function(rgb){
+      var f = function(v){ var c=v/255; return c<=0.03928 ? c/12.92 : Math.pow((c+0.055)/1.055,2.4); };
+      return 0.2126*f(rgb[0]) + 0.7152*f(rgb[1]) + 0.0722*f(rgb[2]);
+    };
+    var aRgb = parse(p && p.customAccentHex);
+    var bRgb = parse(p && p.customBgHex);
+    var st = Math.max(0, Math.min(100, typeof p.surfaceTintStrength === "number" ? p.surfaceTintStrength : 55)) / 100;
+    if (aRgb) {
+      r.style.setProperty("--color-emerald-200", mix(aRgb,[255,255,255],0.62));
+      r.style.setProperty("--color-emerald-300", mix(aRgb,[255,255,255],0.42));
+      r.style.setProperty("--color-emerald-400", mix(aRgb,[255,255,255],0.22));
       r.style.setProperty("--color-emerald-500", p.customAccentHex);
-      r.style.setProperty("--color-emerald-600", mix(0,0,0,0.18));
-      r.style.setProperty("--siq-accent-rgb", R + " " + G + " " + B);
+      r.style.setProperty("--color-emerald-600", mix(aRgb,[0,0,0],0.18));
+      r.style.setProperty("--siq-accent-rgb", aRgb[0] + " " + aRgb[1] + " " + aRgb[2]);
+      r.style.setProperty("--siq-accent-fg", lum(aRgb) > 0.42 ? "#09090b" : "#ffffff");
+    }
+    if (bRgb) {
+      if (mode === "light") {
+        var lb = lum(bRgb) < 0.45 ? [Math.round(246*(1-0.16*st)+bRgb[0]*0.16*st), Math.round(248*(1-0.16*st)+bRgb[1]*0.16*st), Math.round(251*(1-0.16*st)+bRgb[2]*0.16*st)] : bRgb;
+        r.style.setProperty("--siq-frame", mix(lb,[15,23,42],0.06));
+        r.style.setProperty("--siq-sidebar", mix(lb,[15,23,42],0.025));
+        r.style.setProperty("--siq-content", mix(lb,[255,255,255],0.55));
+        r.style.setProperty("--siq-raised", mix(lb,[255,255,255],0.85));
+        r.style.setProperty("--siq-sunken", mix(lb,[15,23,42],0.09));
+      } else {
+        var db = lum(bRgb) > 0.12 ? [Math.round(13*(1-0.24*st)+bRgb[0]*0.24*st), Math.round(14*(1-0.24*st)+bRgb[1]*0.24*st), Math.round(18*(1-0.24*st)+bRgb[2]*0.24*st)] : bRgb;
+        r.style.setProperty("--siq-frame", mix(db,[0,0,0],0.28));
+        r.style.setProperty("--siq-sidebar", mix(db,[255,255,255],0.02));
+        r.style.setProperty("--siq-content", mix(db,[255,255,255],0.055));
+        r.style.setProperty("--siq-raised", mix(db,[255,255,255],0.105));
+        r.style.setProperty("--siq-sunken", mix(db,[0,0,0],0.18));
+      }
+    } else if (aRgb) {
+      if (mode === "light") {
+        r.style.setProperty("--siq-frame", mix([236,239,244],aRgb,0.18*st));
+        r.style.setProperty("--siq-sidebar", mix([244,246,250],aRgb,0.12*st));
+        r.style.setProperty("--siq-content", mix([252,253,255],aRgb,0.05*st));
+        r.style.setProperty("--siq-raised", mix([255,255,255],aRgb,0.02*st));
+        r.style.setProperty("--siq-sunken", mix([230,234,241],aRgb,0.15*st));
+      } else {
+        r.style.setProperty("--siq-frame", mix([9,10,13],aRgb,0.11*st));
+        r.style.setProperty("--siq-sidebar", mix([15,16,21],aRgb,0.13*st));
+        r.style.setProperty("--siq-content", mix([19,21,26],aRgb,0.13*st));
+        r.style.setProperty("--siq-raised", mix([26,28,35],aRgb,0.16*st));
+        r.style.setProperty("--siq-sunken", mix([11,12,16],aRgb,0.11*st));
+      }
     }
   } catch (e) {}
 })();
@@ -147,6 +196,7 @@ export default function RootLayout({
     <html
       lang="en"
       data-font="geist"
+      data-mode="dark"
       data-theme={DEFAULT_APP_THEME}
       suppressHydrationWarning
       className={`${ALL_FONT_VARS} dark`}

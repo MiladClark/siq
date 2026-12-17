@@ -71,6 +71,8 @@ export const servers = pgTable("servers", {
   accentColor: varchar("accent_color", { length: 16 }).notNull().default("#10B981"),
   ownerId: uuid("owner_id").references(() => users.id, { onDelete: "set null" }),
   isDefault: boolean("is_default").notNull().default(false),
+  pokeCooldownSec: integer("poke_cooldown_sec").notNull().default(5),
+  pokeBurstLimit: integer("poke_burst_limit").notNull().default(5),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
 });
 
@@ -158,6 +160,27 @@ export const inviteCodes = pgTable("invite_codes", {
   revoked: boolean("revoked").notNull().default(false),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
 });
+
+export const userPokes = pgTable(
+  "user_pokes",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    serverId: uuid("server_id").references(() => servers.id, { onDelete: "cascade" }),
+    fromUserId: uuid("from_user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    toUserId: uuid("to_user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    channelId: uuid("channel_id"),
+    channelName: varchar("channel_name", { length: 64 }),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index("user_pokes_to_created_idx").on(table.toUserId, table.createdAt),
+    index("user_pokes_from_to_created_idx").on(table.fromUserId, table.toUserId, table.createdAt),
+  ]
+);
 
 export const channels = pgTable(
   "channels",
