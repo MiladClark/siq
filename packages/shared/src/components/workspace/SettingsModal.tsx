@@ -1,6 +1,7 @@
 "use client";
 
 import { apiFetch, ensureSystemNotificationPermission, mediaUrl } from "@/lib/client-api";
+import { CapsuleSlider } from "@siq/shared/components/ui/CapsuleSlider";
 import { pwaVoiceSession } from "@siq/shared/lib/pwa-voice";
 import {
   ArrowLeftRight,
@@ -30,7 +31,6 @@ import {
   Sliders,
   Sparkles,
   Trash2,
-  Type,
   UserCircle,
   Video,
   Volume2,
@@ -41,6 +41,7 @@ import {
 import { AnimatePresence, motion } from "motion/react";
 import { FormEvent, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { Avatar } from "@siq/shared/components/ui/Avatar";
+import { ProfileStyleTab } from "@siq/shared/components/workspace/ProfileStyleTab";
 import { ColorPicker } from "@siq/shared/components/ui/ColorPicker";
 import { useConfirm } from "@siq/shared/components/ui/ConfirmDialog";
 import { type CropMode, ImageCropModal } from "@siq/shared/components/ui/ImageCropModal";
@@ -62,7 +63,6 @@ import {
 import type { NoiseCancellationMode } from "@siq/shared/lib/noise-processor";
 import { NOISE_ENGINE_NAME, NOISE_ENGINES } from "@siq/shared/lib/noise-engines";
 import {
-  APP_FONT_PRESETS,
   APP_THEME_PRESETS,
   CUSTOM_ACCENT_SWATCHES,
   CUSTOM_DARK_BG_SWATCHES,
@@ -87,6 +87,7 @@ import { AVATAR_PALETTE, type PrivateUser } from "@siq/shared/lib/types";
 
 export type SettingsTab =
   | "account"
+  | "profile"
   | "voice"
   | "keybinds"
   | "notifications"
@@ -306,61 +307,17 @@ function StudioSlider({
   onChange: (next: number) => void;
 }) {
   const clamped = Math.max(min, Math.min(max, Math.round(value)));
-  const pct = max > min ? ((clamped - min) / (max - min)) * 100 : 0;
-
-  function updateFromClientX(el: HTMLDivElement, clientX: number) {
-    const rect = el.getBoundingClientRect();
-    const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
-    onChange(Math.round(min + ratio * (max - min)));
-  }
-
   return (
-    <div
-      role="slider"
-      tabIndex={0}
+    <CapsuleSlider
+      value={clamped}
+      min={min}
+      max={max}
+      step={1}
       aria-label={label}
-      aria-valuemin={min}
-      aria-valuemax={max}
-      aria-valuenow={clamped}
-      onKeyDown={(e) => {
-        const step = e.shiftKey ? 10 : 2;
-        if (e.key === "ArrowLeft" || e.key === "ArrowDown") {
-          e.preventDefault();
-          onChange(Math.max(min, clamped - step));
-        } else if (e.key === "ArrowRight" || e.key === "ArrowUp") {
-          e.preventDefault();
-          onChange(Math.min(max, clamped + step));
-        }
-      }}
-      onPointerDown={(e) => {
-        if (e.button !== 0) return;
-        e.currentTarget.focus({ preventScroll: true });
-        e.currentTarget.setPointerCapture(e.pointerId);
-        updateFromClientX(e.currentTarget, e.clientX);
-      }}
-      onPointerMove={(e) => {
-        if (e.currentTarget.hasPointerCapture(e.pointerId)) {
-          updateFromClientX(e.currentTarget, e.clientX);
-        }
-      }}
-      className="relative flex h-6 w-full cursor-pointer touch-none items-center rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-400"
-    >
-      <div className="relative h-2 w-full overflow-hidden rounded-full bg-[var(--siq-fill-3)]">
-        <div
-          className="h-full rounded-full bg-emerald-500 transition-[width] duration-75"
-          style={{ width: `${pct}%` }}
-        />
-      </div>
-      <span
-        aria-hidden="true"
-        style={{ left: `${pct}%` }}
-        className="siq-keep-border pointer-events-none absolute top-1/2 size-4 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-emerald-500 bg-white shadow-[0_1px_5px_rgba(0,0,0,0.55)]"
-      />
-      <span className="sr-only">
-        {clamped}
-        {suffix}
-      </span>
-    </div>
+      aria-valuetext={`${clamped}${suffix}`}
+      onChange={onChange}
+      className="w-full"
+    />
   );
 }
 
@@ -748,6 +705,7 @@ export function SettingsModal({
       title: "User Settings",
       items: [
         { id: "account", label: "My Account", icon: <UserCircle className="h-4 w-4" /> },
+        { id: "profile", label: "Profile Style", icon: <Sparkles className="h-4 w-4" /> },
         { id: "privacy", label: "Data & Privacy", icon: <Shield className="h-4 w-4" /> },
       ],
     },
@@ -907,8 +865,24 @@ export function SettingsModal({
                     animate={{ opacity: 1, y: 0 }}
                     exit={{ opacity: 0, y: -6 }}
                     transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
-                    className="mx-auto max-w-xl space-y-7"
+                    className={`mx-auto space-y-7 ${shownTab === "profile" ? "max-w-3xl" : "max-w-xl"}`}
                   >
+                    {/* PROFILE STYLE TAB */}
+                    {shownTab === "profile" && (
+                      <ProfileStyleTab
+                        user={user}
+                        onUserUpdated={onUserUpdated}
+                        onNotify={(msg) =>
+                          notify({
+                            kind: msg.kind,
+                            title: msg.title,
+                            message: msg.message,
+                            source: "Profile Style",
+                          })
+                        }
+                      />
+                    )}
+
                     {/* ACCOUNT TAB */}
                     {shownTab === "account" && (
                       <>
@@ -1375,17 +1349,17 @@ export function SettingsModal({
                                   )}
                                 </div>
                               </div>
-                              <input
+                              <CapsuleSlider
                                 id="s-input-gain"
-                                type="range"
                                 min={0}
                                 max={250}
                                 step={5}
                                 value={voice.voiceAudio.inputGainPct}
-                                onChange={(e) =>
-                                  void voice.updateVoiceAudio({ inputGainPct: Number(e.target.value) })
+                                aria-label="Input gain"
+                                onChange={(inputGainPct) =>
+                                  void voice.updateVoiceAudio({ inputGainPct })
                                 }
-                                className="h-1.5 w-full cursor-pointer accent-emerald-400 transition-[filter] hover:brightness-110"
+                                className="w-full"
                               />
                               <div className="flex justify-between text-[10px] tabular-nums text-zinc-500">
                                 <span>0%</span>
@@ -1415,17 +1389,17 @@ export function SettingsModal({
                                   )}
                                 </div>
                               </div>
-                              <input
+                              <CapsuleSlider
                                 id="s-output-vol"
-                                type="range"
                                 min={0}
                                 max={200}
                                 step={5}
                                 value={voice.voiceAudio.outputVolumePct}
-                                onChange={(e) =>
-                                  void voice.updateVoiceAudio({ outputVolumePct: Number(e.target.value) })
+                                aria-label="Output volume"
+                                onChange={(outputVolumePct) =>
+                                  void voice.updateVoiceAudio({ outputVolumePct })
                                 }
-                                className="h-1.5 w-full cursor-pointer accent-emerald-400 transition-[filter] hover:brightness-110"
+                                className="w-full"
                               />
                               <div className="flex justify-between text-[10px] tabular-nums text-zinc-500">
                                 <span>Mute</span>
@@ -1577,18 +1551,17 @@ export function SettingsModal({
                                     );
                                   })}
                                 </div>
-                                <input
+                                <CapsuleSlider
                                   id="s-far-field-standalone"
                                   aria-label="Distant Voice Rejection"
-                                  type="range"
                                   min={0}
                                   max={100}
                                   step={5}
                                   value={voice.voiceAudio.siqDsp.farFieldRejection ?? 65}
-                                  onChange={(e) =>
-                                    voice.updateSiqDsp({ farFieldRejection: Number(e.target.value) })
+                                  onChange={(farFieldRejection) =>
+                                    voice.updateSiqDsp({ farFieldRejection })
                                   }
-                                  className="h-1.5 w-full cursor-pointer accent-emerald-400 transition-[filter] hover:brightness-110"
+                                  className="w-full"
                                 />
                               </div>
                             )}
@@ -1707,19 +1680,17 @@ export function SettingsModal({
                                       : ""}
                                   </span>
                                 </div>
-                                <input
+                                <CapsuleSlider
                                   id="s-siq-sup"
-                                  type="range"
                                   min={0}
                                   max={100}
                                   step={2}
                                   value={voice.voiceAudio.siqDsp.suppressionStrength}
-                                  onChange={(e) =>
-                                    voice.updateSiqDsp({
-                                      suppressionStrength: Number(e.target.value),
-                                    })
+                                  aria-label="Suppression strength"
+                                  onChange={(suppressionStrength) =>
+                                    voice.updateSiqDsp({ suppressionStrength })
                                   }
-                                  className="h-1.5 w-full cursor-pointer accent-emerald-400 transition-[filter] hover:brightness-110"
+                                  className="w-full"
                                 />
                               </div>
 
@@ -1794,19 +1765,17 @@ export function SettingsModal({
                                         {voice.voiceAudio.siqDsp.gateThresholdDb} dB
                                       </span>
                                     </div>
-                                    <input
+                                    <CapsuleSlider
                                       id="s-gate-db"
-                                      type="range"
                                       min={-65}
                                       max={-15}
                                       step={1}
                                       value={voice.voiceAudio.siqDsp.gateThresholdDb}
-                                      onChange={(e) =>
-                                        voice.updateSiqDsp({
-                                          gateThresholdDb: Number(e.target.value),
-                                        })
+                                      aria-label="Noise gate threshold"
+                                      onChange={(gateThresholdDb) =>
+                                        voice.updateSiqDsp({ gateThresholdDb })
                                       }
-                                      className="h-1.5 w-full cursor-pointer accent-amber-400"
+                                      className="w-full"
                                     />
                                     <div className="flex justify-between text-[10px] tabular-nums text-zinc-500">
                                       <span>-65 dB (Sensitive)</span>
@@ -1850,18 +1819,17 @@ export function SettingsModal({
                                     );
                                   })}
                                 </div>
-                                <input
+                                <CapsuleSlider
                                   id="s-far-field-siq"
                                   aria-label="Distant Voice Rejection"
-                                  type="range"
                                   min={0}
                                   max={100}
                                   step={5}
                                   value={voice.voiceAudio.siqDsp.farFieldRejection ?? 65}
-                                  onChange={(e) =>
-                                    voice.updateSiqDsp({ farFieldRejection: Number(e.target.value) })
+                                  onChange={(farFieldRejection) =>
+                                    voice.updateSiqDsp({ farFieldRejection })
                                   }
-                                  className="h-1.5 w-full cursor-pointer accent-emerald-400 transition-[filter] hover:brightness-110"
+                                  className="w-full"
                                 />
                               </div>
 
@@ -2075,19 +2043,17 @@ export function SettingsModal({
                                     {voice.voiceAudio.pttReleaseDelayMs} ms
                                   </span>
                                 </div>
-                                <input
+                                <CapsuleSlider
                                   id="s-ptt-delay"
-                                  type="range"
                                   min={0}
                                   max={600}
                                   step={20}
                                   value={voice.voiceAudio.pttReleaseDelayMs}
-                                  onChange={(e) =>
-                                    void voice.updateVoiceAudio({
-                                      pttReleaseDelayMs: Number(e.target.value),
-                                    })
+                                  aria-label="Push-to-talk release delay"
+                                  onChange={(pttReleaseDelayMs) =>
+                                    void voice.updateVoiceAudio({ pttReleaseDelayMs })
                                   }
-                                  className="h-1.5 w-full cursor-pointer accent-emerald-400 transition-[filter] hover:brightness-110"
+                                  className="w-full"
                                 />
                                 <p className="text-[10px] text-zinc-500">
                                   Keeps mic open briefly after release so word endings never cut off.
@@ -2552,18 +2518,17 @@ export function SettingsModal({
                             >
                               <div className="flex items-center gap-3">
                                 <span className="text-xs font-semibold text-zinc-400">Volume</span>
-                                <input
-                                  type="range"
+                                <CapsuleSlider
                                   min={0.05}
                                   max={1}
                                   step={0.05}
                                   value={soundVolume}
-                                  onChange={(e) => {
-                                    const v = Number(e.target.value);
+                                  aria-label="Sound effects volume"
+                                  onChange={(v) => {
                                     setSoundVolume(v);
                                     setSoundPrefs({ volume: v });
                                   }}
-                                  className="h-1.5 flex-1 cursor-pointer accent-emerald-400"
+                                  className="flex-1"
                                 />
                                 <span className="w-11 rounded-full bg-emerald-500/10 py-0.5 text-center font-mono text-[11px] font-semibold tabular-nums text-emerald-300 ring-1 ring-inset ring-emerald-500/20">
                                   {Math.round(soundVolume * 100)}%
@@ -3223,86 +3188,6 @@ export function SettingsModal({
                                 ))}
                               </div>
                             </div>
-                          </div>
-                        </div>
-
-                        {/* 4 Local Self-Hosted Typography Presets */}
-                        <div className={`${CARD} space-y-4 p-4 sm:p-5`}>
-                          <div className="flex items-center justify-between gap-2">
-                            <div className="flex items-start gap-3">
-                              <span className={`${SECTION_ICON} mt-0.5`}>
-                                <Type className="h-3.5 w-3.5" />
-                              </span>
-                              <div>
-                                <p className="text-[13px] font-bold tracking-tight text-zinc-50">
-                                  Typography
-                                </p>
-                                <p className="mt-0.5 text-[11px] text-zinc-500">
-                                  4 bilingual English + فارسی font pairings bundled locally inside the app.
-                                </p>
-                              </div>
-                            </div>
-                            <span className="shrink-0 rounded-full border border-white/[0.1] bg-white/[0.04] px-2 py-0.5 font-mono text-[10px] font-medium text-zinc-400">
-                              LOCAL WOFF2
-                            </span>
-                          </div>
-
-                          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-                            {APP_FONT_PRESETS.map((preset, index) => {
-                              const active = appPrefs.fontPreset === preset.id;
-                              return (
-                                <motion.div key={preset.id} {...staggerIn(index)} className="h-full">
-                                <motion.button
-                                  type="button"
-                                  whileTap={{ scale: 0.985 }}
-                                  aria-pressed={active}
-                                  onClick={() => onUpdatePrefs({ fontPreset: preset.id })}
-                                  style={{ fontFamily: preset.cssFamily }}
-                                  className={`relative flex h-full w-full flex-col justify-between rounded-2xl border p-3.5 text-left transition-[border-color,background-color,box-shadow] duration-200 ${
-                                    active
-                                      ? OPTION_ON
-                                      : OPTION_OFF
-                                  }`}
-                                >
-                                  <div className="flex items-start justify-between gap-2">
-                                    <div>
-                                      <p className="text-xs font-bold text-zinc-100">
-                                        {preset.name}
-                                      </p>
-                                      <p className="mt-0.5 text-[10px] text-zinc-500">
-                                        {preset.subtitle}
-                                      </p>
-                                    </div>
-                                    <AnimatePresence initial={false}>
-                                      {active && (
-                                        <motion.span
-                                          initial={{ opacity: 0, scale: 0.3 }}
-                                          animate={{ opacity: 1, scale: 1 }}
-                                          exit={{ opacity: 0, scale: 0.3 }}
-                                          transition={{ type: "spring", stiffness: 600, damping: 26 }}
-                                          className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-emerald-500 text-zinc-950 shadow-[0_0_12px_-2px_rgb(var(--siq-accent-rgb)/0.9)]"
-                                        >
-                                          <Check className="h-2.5 w-2.5 stroke-[3]" />
-                                        </motion.span>
-                                      )}
-                                    </AnimatePresence>
-                                  </div>
-
-                                  <div className="mt-3 space-y-1 rounded-xl border border-white/[0.06] bg-black/30 px-3 py-2.5 shadow-[inset_0_1px_2px_rgb(0_0_0/0.3)]">
-                                    <p className="truncate text-xs font-medium text-zinc-200">
-                                      {preset.sampleEn}
-                                    </p>
-                                    <p
-                                      dir="rtl"
-                                      className="truncate text-xs font-medium text-zinc-400"
-                                    >
-                                      {preset.sampleFa}
-                                    </p>
-                                  </div>
-                                </motion.button>
-                                </motion.div>
-                              );
-                            })}
                           </div>
                         </div>
 

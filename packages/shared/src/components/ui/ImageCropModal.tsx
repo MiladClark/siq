@@ -1,6 +1,7 @@
 "use client";
 
 import { Check, Crop, RotateCcw, X, ZoomIn, ZoomOut } from "lucide-react";
+import { CapsuleSlider } from "@siq/shared/components/ui/CapsuleSlider";
 import { AnimatePresence, motion } from "motion/react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
@@ -337,15 +338,14 @@ export function ImageCropModal({
                 >
                   <ZoomOut className="h-4 w-4" />
                 </button>
-                <input
-                  type="range"
+                <CapsuleSlider
                   min={1}
                   max={3.5}
                   step={0.02}
                   aria-label="Zoom level"
                   value={zoom}
-                  onChange={(e) => updateZoom(Number(e.target.value))}
-                  className="h-1.5 flex-1 cursor-pointer accent-emerald-400"
+                  onChange={updateZoom}
+                  className="flex-1"
                 />
                 <button
                   type="button"

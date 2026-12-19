@@ -111,6 +111,9 @@ services:
           udp_port: 7882
           use_external_ip: false
           node_ip: ${LIVEKIT_NODE_IP:-}
+        room:
+          empty_timeout: 60
+          departure_timeout: 10
         logging:
           level: info
 

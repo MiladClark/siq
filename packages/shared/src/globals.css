@@ -22,7 +22,7 @@
 
 @theme inline {
   --font-sans: var(--siq-font-sans), ui-sans-serif, system-ui, sans-serif;
-  --font-mono: var(--font-geist-mono), var(--font-milad), ui-monospace, SFMono-Regular, monospace;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, var(--font-milad), monospace;
 
   --color-canvas: var(--siq-frame);
   --color-rail: var(--siq-frame);
@@ -43,18 +43,8 @@
 }
 
 /* ---------------------------------------------------------------- Fonts */
-:root,
-html[data-font="geist"] {
-  --siq-font-sans: var(--font-milad), var(--font-geist-sans);
-}
-html[data-font="plex"] {
-  --siq-font-sans: var(--font-milad), var(--font-ibm-plex);
-}
-html[data-font="manrope"] {
+:root {
   --siq-font-sans: var(--font-milad), var(--font-manrope);
-}
-html[data-font="rubik"] {
-  --siq-font-sans: var(--font-milad), var(--font-rubik);
 }
 
 /* ---------------------------------------------------------------- Tokens */
@@ -1302,13 +1292,14 @@ body {
   box-shadow: inset 1px 0 0 rgb(0 0 0 / 0.3);
 }
 
-/* Profile & Voice Dock (signature Discord-style layered gradient card) */
+/* Profile & Voice Dock (signature Discord-style full-width layered gradient card) */
 .siq-dock-shell {
-  margin: 0 8px 8px;
+  margin: 0 var(--siq-shell-gap) var(--siq-shell-gap);
   border-radius: var(--siq-r-md);
   background: var(--siq-dock-bg, var(--siq-dock, var(--siq-fill-1)));
   box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.08), 0 6px 18px -10px rgb(0 0 0 / 0.5);
   overflow: hidden;
+  flex-shrink: 0;
 }
 html[data-mode="light"] .siq-dock-shell {
   box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.65), 0 4px 14px -8px rgb(15 23 42 / 0.14);
@@ -1323,10 +1314,11 @@ html[data-mode="light"] .siq-voice-dock {
 }
 .siq-profile-dock {
   background: transparent !important;
+  padding: 0;
 }
 .siq-profile-card {
   position: relative;
-  border-radius: var(--siq-r-md);
+  border-radius: 0;
   background: transparent;
 }
 
@@ -1856,57 +1848,96 @@ html[data-mode="light"] .siq-voice-dock {
 }
 
 /* ============================================================================
- * Range sliders
+ * Range sliders — unified thumb-less slim capsule matching the page scrollbar
  * ========================================================================== */
-.siq-workspace input[type="range"]:not(.siq-color-hue),
+.siq-capsule-slider {
+  position: relative;
+  display: flex;
+  height: 20px;
+  align-items: center;
+  border-radius: 999px;
+  touch-action: none;
+  user-select: none;
+  outline: none;
+}
+.siq-capsule-track {
+  position: relative;
+  width: 100%;
+  height: 4px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--siq-fill-3);
+  transition: height 140ms var(--siq-ease-out), background-color 140ms ease, box-shadow 140ms ease;
+}
+.siq-capsule-slider:hover .siq-capsule-track,
+.siq-capsule-slider[data-dragging="true"] .siq-capsule-track,
+.siq-capsule-slider:focus-visible .siq-capsule-track {
+  height: 6px;
+  background: var(--siq-fill-4);
+}
+.siq-capsule-slider:focus-visible .siq-capsule-track {
+  box-shadow: 0 0 0 2px rgb(var(--siq-accent-rgb) / 0.45);
+}
+.siq-capsule-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: rgb(var(--siq-accent-rgb) / 0.72);
+  transition: width 90ms ease-out, background-color 140ms ease;
+}
+.siq-capsule-slider:hover .siq-capsule-fill,
+.siq-capsule-slider[data-dragging="true"] .siq-capsule-fill,
+.siq-capsule-slider:focus-visible .siq-capsule-fill {
+  background: var(--color-emerald-500);
+}
+
+/* Fallback CSS for any raw <input type="range"> anywhere (no thumb handle) */
+input[type="range"]:not(.siq-color-hue):not(.opacity-0),
 .siq-range {
   appearance: none;
   -webkit-appearance: none;
-  height: 18px;
+  height: 20px;
   background: transparent;
   cursor: pointer;
 }
-.siq-workspace input[type="range"]:not(.siq-color-hue)::-webkit-slider-runnable-track,
+input[type="range"]:not(.siq-color-hue):not(.opacity-0)::-webkit-slider-runnable-track,
 .siq-range::-webkit-slider-runnable-track {
   height: 4px;
   border-radius: 999px;
+  background: var(--siq-fill-3);
+  transition: height 140ms var(--siq-ease-out), background-color 140ms ease;
+}
+input[type="range"]:not(.siq-color-hue):not(.opacity-0):hover::-webkit-slider-runnable-track,
+.siq-range:hover::-webkit-slider-runnable-track {
+  height: 6px;
   background: var(--siq-fill-4);
 }
-.siq-workspace input[type="range"]:not(.siq-color-hue)::-moz-range-track,
+input[type="range"]:not(.siq-color-hue):not(.opacity-0)::-moz-range-track,
 .siq-range::-moz-range-track {
   height: 4px;
   border-radius: 999px;
-  background: var(--siq-fill-4);
+  background: var(--siq-fill-3);
 }
-.siq-workspace input[type="range"]:not(.siq-color-hue)::-moz-range-progress,
+input[type="range"]:not(.siq-color-hue):not(.opacity-0)::-moz-range-progress,
 .siq-range::-moz-range-progress {
   height: 4px;
   border-radius: 999px;
-  background: var(--color-emerald-500);
+  background: rgb(var(--siq-accent-rgb) / 0.85);
 }
-.siq-workspace input[type="range"]:not(.siq-color-hue)::-webkit-slider-thumb,
+input[type="range"]:not(.siq-color-hue):not(.opacity-0)::-webkit-slider-thumb,
 .siq-range::-webkit-slider-thumb {
   -webkit-appearance: none;
-  width: 14px;
-  height: 14px;
-  margin-top: -5px;
+  width: 0;
+  height: 0;
   border: 0;
-  border-radius: 50%;
-  background: #fff;
-  box-shadow: 0 1px 4px rgb(0 0 0 / 0.5);
-  transition: box-shadow 160ms ease;
+  background: transparent;
+  box-shadow: none;
 }
-.siq-workspace input[type="range"]:not(.siq-color-hue)::-moz-range-thumb,
+input[type="range"]:not(.siq-color-hue):not(.opacity-0)::-moz-range-thumb,
 .siq-range::-moz-range-thumb {
-  width: 14px;
-  height: 14px;
+  width: 0;
+  height: 0;
   border: 0;
-  border-radius: 50%;
-  background: #fff;
-}
-.siq-workspace input[type="range"]:not(.siq-color-hue):hover::-webkit-slider-thumb,
-.siq-range:hover::-webkit-slider-thumb {
-  box-shadow: 0 0 0 5px rgb(var(--siq-accent-rgb) / 0.2), 0 1px 4px rgb(0 0 0 / 0.5);
+  background: transparent;
 }
 
 /* hue slider (colour picker) */
@@ -2356,4 +2387,239 @@ html[data-motion="reduced"] *::after {
 }
 html[data-motion="reduced"] .siq-press:active {
   transform: none !important;
+}
+
+/* ============================================================================
+ * Profile Cosmetics (Nameplates, Avatar Decorations, Profile Effects, Name Styles)
+ * All motion is gated by data-animated="true" AND halted by html[data-motion="reduced"].
+ * ========================================================================== */
+.siq-nameplate-scrim {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, rgb(12 13 18 / 0.50) 0%, rgb(12 13 18 / 0.22) 45%, rgb(12 13 18 / 0) 100%);
+}
+.siq-nameplate-layer {
+  background-size: 220% 220%;
+}
+.siq-nameplate-layer[data-animated="true"] {
+  animation: siq-np-pan 5.5s ease-in-out infinite alternate;
+}
+@keyframes siq-np-pan {
+  0% { background-position: 0% 50%; }
+  100% { background-position: 100% 50%; }
+}
+.siq-np-aurora-wave {
+  background-image: linear-gradient(115deg, #06283d 0%, #0d9488 40%, #38bdf8 72%, #1e1b4b 100%);
+}
+.siq-np-cosmic-drift {
+  background-image: linear-gradient(115deg, #090d24 0%, #3730a3 36%, #9333ea 74%, #0f172a 100%);
+}
+.siq-np-ember-pulse {
+  background-image: linear-gradient(115deg, #1f0a06 0%, #9a3412 42%, #f59e0b 80%, #270e07 100%);
+}
+.siq-np-crimson-mist {
+  background-image: linear-gradient(115deg, #180614 0%, #9f1239 46%, #fb7185 82%, #1e0b2e 100%);
+}
+.siq-np-cyber-grid {
+  background-image:
+    repeating-linear-gradient(90deg, rgb(16 185 129 / 0.14) 0 1px, transparent 1px 16px),
+    repeating-linear-gradient(0deg, rgb(16 185 129 / 0.12) 0 1px, transparent 1px 12px),
+    linear-gradient(115deg, #051610 0%, #065f46 52%, #10b981 100%);
+}
+.siq-np-sakura-sheen {
+  background-image: linear-gradient(115deg, #1e0b1f 0%, #831843 44%, #f472b6 82%, #2e1065 100%);
+}
+.siq-np-solar-flare {
+  background-image: linear-gradient(115deg, #181002 0%, #b45309 42%, #fbbf24 80%, #7c2d12 100%);
+}
+.siq-np-void-ripple {
+  background-image: linear-gradient(115deg, #09090b 0%, #27272a 48%, #52525b 82%, #09090b 100%);
+}
+.siq-np-mint-frost {
+  background-image: linear-gradient(115deg, #042f2e 0%, #0f766e 45%, #5eead4 88%, #0c4a6e 100%);
+}
+.siq-np-retro-synth {
+  background-image:
+    repeating-linear-gradient(90deg, rgb(6 182 212 / 0.14) 0 1px, transparent 1px 18px),
+    linear-gradient(115deg, #0c1445 0%, #db2777 50%, #06b6d4 96%);
+}
+
+/* Avatar Decorations (ring overlays masked to hollow circle) */
+.siq-deco-layer {
+  padding: 3px;
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 3.5px), #000 calc(100% - 2.5px));
+  mask: radial-gradient(farthest-side, transparent calc(100% - 3.5px), #000 calc(100% - 2.5px));
+}
+.siq-deco-layer[data-animated="true"] {
+  animation: siq-deco-spin 3.8s linear infinite;
+}
+@keyframes siq-deco-spin {
+  to { transform: rotate(360deg); }
+}
+.siq-deco-prism-ring {
+  background: conic-gradient(from 0deg, #38bdf8, #818cf8, #ec4899, #38bdf8);
+}
+.siq-deco-emerald-pulse {
+  background: conic-gradient(from 0deg, #10b981, #2dd4bf, transparent 58%, #10b981);
+}
+.siq-deco-ember-halo {
+  background: conic-gradient(from 0deg, #fbbf24, #ef4444, #f59e0b, #fbbf24);
+}
+.siq-deco-cyber-hex {
+  background: conic-gradient(from 0deg, #06b6d4 0 22%, transparent 22% 33%, #22d3ee 33% 55%, transparent 55% 66%, #06b6d4 66% 88%, transparent 88%);
+}
+.siq-deco-rose-glint {
+  background: conic-gradient(from 45deg, #f43f5e, #fb7185, transparent 62%, #f43f5e);
+}
+.siq-deco-starlight {
+  background: conic-gradient(from 0deg, #f8fafc, #94a3b8, transparent 50%, #e2e8f0, #f8fafc);
+}
+.siq-deco-glitch-double {
+  background: conic-gradient(from 90deg, #06b6d4, #f43f5e, transparent 45%, #06b6d4, #f43f5e, transparent);
+}
+.siq-deco-golden-crown {
+  background: conic-gradient(from 0deg, #fef08a, #ca8a04, #fde047, #854d0e, #fef08a);
+}
+.siq-deco-frost-halo {
+  background: conic-gradient(from 0deg, #e0f2fe, #38bdf8, #0284c7, #e0f2fe);
+}
+.siq-deco-plasma-wave {
+  background: conic-gradient(from 180deg, #ec4899, #a855f7, #38bdf8, transparent 72%, #ec4899);
+}
+
+/* Profile Effect overlays (only mounted when card is open / previewed) */
+.siq-fx-layer::before {
+  content: "";
+  position: absolute;
+  inset: -25%;
+}
+.siq-fx-starfall::before {
+  background-image:
+    radial-gradient(circle at 18% 20%, #fff 1.5px, transparent 2.5px),
+    radial-gradient(circle at 64% 12%, #bae6fd 1.5px, transparent 2.5px),
+    radial-gradient(circle at 82% 48%, #e2e8f0 1.2px, transparent 2.2px),
+    radial-gradient(circle at 34% 66%, #fff 1.4px, transparent 2.4px),
+    radial-gradient(circle at 72% 80%, #bae6fd 1px, transparent 2px);
+  background-size: 160px 160px;
+  opacity: 0.72;
+}
+.siq-fx-starfall[data-animated="true"]::before {
+  animation: siq-fx-drift 9s linear infinite;
+}
+.siq-fx-aurora-veil::before {
+  background:
+    radial-gradient(60% 45% at 25% 15%, rgb(45 212 191 / 0.28), transparent 70%),
+    radial-gradient(55% 40% at 80% 28%, rgb(56 189 248 / 0.24), transparent 70%);
+}
+.siq-fx-aurora-veil[data-animated="true"]::before {
+  animation: siq-fx-float 7s ease-in-out infinite alternate;
+}
+.siq-fx-ember-sparks::before {
+  background-image:
+    radial-gradient(circle at 22% 85%, rgb(251 146 60 / 0.9) 1.5px, transparent 3px),
+    radial-gradient(circle at 52% 72%, rgb(253 186 116 / 0.8) 1.5px, transparent 3px),
+    radial-gradient(circle at 78% 88%, rgb(249 115 22 / 0.85) 2px, transparent 3.5px),
+    radial-gradient(70% 35% at 50% 95%, rgb(234 88 12 / 0.28), transparent 70%);
+}
+.siq-fx-ember-sparks[data-animated="true"]::before {
+  animation: siq-fx-rise 5s ease-in-out infinite alternate;
+}
+.siq-fx-neon-scan::before {
+  background: linear-gradient(115deg, transparent 35%, rgb(56 189 248 / 0.16) 46%, rgb(236 72 153 / 0.18) 54%, transparent 65%);
+}
+.siq-fx-neon-scan[data-animated="true"]::before {
+  animation: siq-fx-sweep 4.6s ease-in-out infinite;
+}
+.siq-fx-rain-streaks::before {
+  background-image: repeating-linear-gradient(
+    108deg,
+    transparent 0 22px,
+    rgb(148 163 184 / 0.18) 23px,
+    transparent 24px
+  );
+  background-size: 120px 120px;
+  opacity: 0.6;
+}
+.siq-fx-rain-streaks[data-animated="true"]::before {
+  animation: siq-fx-drift 2.4s linear infinite;
+}
+.siq-fx-matrix-drift::before {
+  background-image: repeating-linear-gradient(
+    90deg,
+    transparent 0 26px,
+    rgb(16 185 129 / 0.16) 27px,
+    transparent 28px
+  );
+  background-size: 112px 112px;
+  opacity: 0.65;
+}
+.siq-fx-matrix-drift[data-animated="true"]::before {
+  animation: siq-fx-drift 4s linear infinite;
+}
+.siq-fx-soft-snow::before {
+  background-image:
+    radial-gradient(circle at 16% 24%, rgb(255 255 255 / 0.85) 2px, transparent 3px),
+    radial-gradient(circle at 54% 18%, rgb(226 232 240 / 0.75) 1.8px, transparent 2.8px),
+    radial-gradient(circle at 80% 56%, rgb(255 255 255 / 0.8) 2.2px, transparent 3.2px),
+    radial-gradient(circle at 36% 74%, rgb(241 245 249 / 0.7) 1.8px, transparent 2.8px);
+  background-size: 140px 140px;
+}
+.siq-fx-soft-snow[data-animated="true"]::before {
+  animation: siq-fx-drift 7.5s linear infinite;
+}
+.siq-fx-nebula-pulse::before {
+  background:
+    radial-gradient(60% 50% at 22% 20%, rgb(236 72 153 / 0.24), transparent 68%),
+    radial-gradient(60% 50% at 80% 78%, rgb(56 189 248 / 0.22), transparent 68%);
+}
+.siq-fx-nebula-pulse[data-animated="true"]::before {
+  animation: siq-fx-float 6.5s ease-in-out infinite alternate;
+}
+@keyframes siq-fx-drift {
+  from { transform: translate3d(-16px, -24px, 0); }
+  to { transform: translate3d(16px, 24px, 0); }
+}
+@keyframes siq-fx-float {
+  from { transform: translate3d(-8px, -6px, 0) scale(1); }
+  to { transform: translate3d(10px, 12px, 0) scale(1.06); }
+}
+@keyframes siq-fx-rise {
+  from { transform: translate3d(0, 10px, 0); opacity: 0.65; }
+  to { transform: translate3d(0, -14px, 0); opacity: 1; }
+}
+@keyframes siq-fx-sweep {
+  0% { transform: translateX(-45%); }
+  50% { transform: translateX(45%); }
+  100% { transform: translateX(-45%); }
+}
+
+/* Display Name Styles (pure CSS, zero RAM) */
+.siq-dname-solid {
+  color: var(--dn-a, #f4f4f5);
+}
+.siq-dname-gradient {
+  background-image: linear-gradient(90deg, var(--dn-a, #38bdf8), var(--dn-b, #ec4899));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+.siq-dname-neon {
+  color: var(--dn-a, #38bdf8);
+  text-shadow: 0 0 8px var(--dn-a, #38bdf8);
+}
+.siq-dname-toon {
+  color: var(--dn-a, #fbbf24);
+  -webkit-text-stroke: 0.8px #09090b;
+  paint-order: stroke fill;
+  text-shadow: 1.5px 1.5px 0 #09090b;
+}
+.siq-dname-prism {
+  background-image: linear-gradient(90deg, var(--dn-a, #38bdf8), var(--dn-b, #ec4899), #fbbf24, var(--dn-a, #38bdf8));
+  background-size: 240% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+.siq-dname-prism[data-animated="true"] {
+  animation: siq-np-pan 4.5s linear infinite;
 }

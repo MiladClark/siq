@@ -30,6 +30,7 @@ import {
   Mic,
   MicOff,
   Monitor,
+  Music,
   PanelRight,
   Pencil,
   Phone,
@@ -77,6 +78,7 @@ import {
   UsersIcon,
 } from "@siq/shared/components/ui/animated-icons";
 import { Avatar, resolveDisplayStatus } from "@siq/shared/components/ui/Avatar";
+import { NameplateLayer, StyledDisplayName } from "@siq/shared/components/ui/ProfileCosmetics";
 import { BarVisualizer } from "@siq/shared/components/ui/BarVisualizer";
 import {
   type ContextMenuEntry,
@@ -98,6 +100,8 @@ import {
 import { ConnectionStatusButton } from "@siq/shared/components/voice/ConnectionStatusPopover";
 import { FloatingScreenShareMini } from "@siq/shared/components/voice/FloatingScreenShareMini";
 import { ScreenShareModal } from "@siq/shared/components/voice/ScreenShareModal";
+import { SoundboardAddModal } from "@siq/shared/components/voice/SoundboardAddModal";
+import { SoundboardHoverBar, SoundboardPanel } from "@siq/shared/components/voice/SoundboardPanel";
 import { useVoice, VoiceProvider } from "@siq/shared/components/voice/VoiceProvider";
 import { VoiceStage } from "@siq/shared/components/voice/VoiceStage";
 import { CategoryModal } from "@siq/shared/components/workspace/CategoryModal";
@@ -139,6 +143,7 @@ import {
   stopIncomingRingtone,
   stopOutgoingRingtone,
 } from "@siq/shared/lib/sounds";
+import { evictSoundboardClip } from "@siq/shared/lib/soundboard-audio";
 import type {
   CategoryItem,
   ChannelItem,
@@ -150,6 +155,7 @@ import type {
   PrivateUser,
   PublicUser,
   ServerDetail,
+  SoundboardSoundItem,
   VoiceOccupancyMap,
   VoiceParticipantSummary,
   VoiceRoomCreatedAtMap,
@@ -378,6 +384,17 @@ function WorkspaceInner({
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsTab, setSettingsTab] = useState<SettingsTab>("account");
   const [screenShareModalOpen, setScreenShareModalOpen] = useState(false);
+  const [soundboardOpen, setSoundboardOpen] = useState(false);
+  const [soundboardHoverOpen, setSoundboardHoverOpen] = useState(false);
+  const [soundboardAddOpen, setSoundboardAddOpen] = useState(false);
+  const [hoveredMemberId, setHoveredMemberId] = useState<string | null>(null);
+  const [soundboardEditing, setSoundboardEditing] = useState<SoundboardSoundItem | null>(null);
+  const [soundboardSounds, setSoundboardSounds] = useState<SoundboardSoundItem[]>([]);
+  const soundboardBtnRef = useRef<HTMLButtonElement | null>(null);
+  const soundboardHoverTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const soundboardLeaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const soundboardSoundsRef = useRef<SoundboardSoundItem[]>([]);
+  soundboardSoundsRef.current = soundboardSounds;
   const [draggingVoiceUser, setDraggingVoiceUser] = useState<{
     identity: string;
     name: string;
@@ -924,11 +941,22 @@ function WorkspaceInner({
   }, []);
 
   const incomingActionRef = useRef<(call: IncomingCallItem, answer: boolean) => void>(() => {});
+  const occupancyFailCountRef = useRef(0);
   const syncVoiceOccupancyOnly = useCallback(async () => {
     if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
     try {
-      const res = await apiFetch("/api/voice/occupancy", { cache: "no-store" });
-      if (!res.ok) return;
+      const signal =
+        typeof AbortSignal !== "undefined" && "timeout" in AbortSignal
+          ? AbortSignal.timeout(6000)
+          : undefined;
+      const res = await apiFetch("/api/voice/occupancy", { cache: "no-store", signal });
+      if (!res.ok) {
+        if (res.status >= 500 || res.status === 0) {
+          occupancyFailCountRef.current += 1;
+        }
+        return;
+      }
+      occupancyFailCountRef.current = 0;
       const data = await res.json();
       applyVoiceOccupancy(data.voiceOccupancy);
       if (data.voiceRoomCreatedAt) setVoiceRoomCreatedAt(data.voiceRoomCreatedAt);
@@ -946,9 +974,28 @@ function WorkspaceInner({
         }
       }
     } catch {
-      // ignore transient poll error
+      occupancyFailCountRef.current += 1;
+      // 3 consecutive failures (~9s unreachable server / dead internet without OS offline event)
+      if (occupancyFailCountRef.current >= 3) {
+        window.dispatchEvent(
+          new CustomEvent("siq:voice-force-disconnect", {
+            detail: { reason: "Voice disconnected — server unreachable." },
+          })
+        );
+        // Remove self immediately from stale local occupancy snapshot
+        setVoiceOccupancy((prev) => {
+          let changed = false;
+          const next: VoiceOccupancyMap = {};
+          for (const [slug, list] of Object.entries(prev)) {
+            const filtered = list.filter((o) => o.identity !== user.id);
+            if (filtered.length !== list.length) changed = true;
+            next[slug] = filtered;
+          }
+          return changed ? next : prev;
+        });
+      }
     }
-  }, [applyVoiceOccupancy]);
+  }, [applyVoiceOccupancy, user.id]);
 
   const pushSystemNotification = useCallback((payload: SystemNotifyPayload) => {
     const cleanMsg = payload.message.trim();
@@ -1253,9 +1300,31 @@ function WorkspaceInner({
     }
     window.addEventListener("siq:voice-move-optimistic", onOptimisticMove);
 
+    function onSelfLeft(event: Event) {
+      const leftSlug = (event as CustomEvent<{ slug?: string | null }>).detail?.slug ?? null;
+      pendingVoiceMoveRef.current.set(user.id, {
+        userId: user.id,
+        targetSlug: null,
+        leftSlug,
+        until: Date.now() + 3000,
+      });
+      setVoiceOccupancy((prev) => {
+        let changed = false;
+        const next: VoiceOccupancyMap = {};
+        for (const [slug, list] of Object.entries(prev)) {
+          const filtered = list.filter((o) => o.identity !== user.id);
+          if (filtered.length !== list.length) changed = true;
+          next[slug] = filtered;
+        }
+        return changed ? next : prev;
+      });
+    }
+    window.addEventListener("siq:voice-self-left", onSelfLeft);
+
     return () => {
       window.removeEventListener("siq:voice-move", onMoved);
       window.removeEventListener("siq:voice-move-optimistic", onOptimisticMove);
+      window.removeEventListener("siq:voice-self-left", onSelfLeft);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [servers, members]);
@@ -1265,6 +1334,210 @@ function WorkspaceInner({
     if (!voiceControls?.syncHotkeys) return;
     void voiceControls.syncHotkeys(appPrefs.hotkeys);
   }, [appPrefs.hotkeys]);
+
+  // Strictly scope Soundboard to the voice channel's own server (no cross-server library)
+  const soundboardServerId = voice.activeChannel
+    ? (voice.activeChannel.serverId ?? null)
+    : activeServerId;
+  const soundboardServer = useMemo(
+    () => (soundboardServerId ? (servers.find((s) => s.id === soundboardServerId) ?? null) : null),
+    [servers, soundboardServerId]
+  );
+
+  // Fetch sounds ONLY for the current server
+  const refreshSoundboard = useCallback(
+    async (signal?: AbortSignal) => {
+      if (!soundboardServerId) {
+        setSoundboardSounds([]);
+        return;
+      }
+      try {
+        const res = await apiFetch(
+          `/api/servers/${encodeURIComponent(soundboardServerId)}/soundboard`,
+          { cache: "no-store", signal }
+        );
+        if (!res.ok || signal?.aborted) return;
+        const data = (await res.json()) as { sounds?: SoundboardSoundItem[] };
+        if (!signal?.aborted && Array.isArray(data.sounds)) {
+          setSoundboardSounds(data.sounds);
+        }
+      } catch {
+        // ignore abort or transient offline errors
+      }
+    },
+    [soundboardServerId]
+  );
+
+  useEffect(() => {
+    const controller = new AbortController();
+    setSoundboardSounds([]);
+    void refreshSoundboard(controller.signal);
+    return () => controller.abort();
+  }, [refreshSoundboard]);
+
+  useEffect(() => {
+    if (!soundboardOpen) return;
+    const controller = new AbortController();
+    void refreshSoundboard(controller.signal);
+    return () => controller.abort();
+  }, [soundboardOpen, refreshSoundboard]);
+
+  useEffect(() => {
+    if (!voice.activeChannel || voice.connectionState === ConnectionState.Disconnected) {
+      setSoundboardHoverOpen(false);
+      setSoundboardOpen(false);
+    }
+  }, [voice.activeChannel, voice.connectionState]);
+
+  useEffect(() => {
+    return () => {
+      if (soundboardHoverTimerRef.current) clearTimeout(soundboardHoverTimerRef.current);
+      if (soundboardLeaveTimerRef.current) clearTimeout(soundboardLeaveTimerRef.current);
+    };
+  }, []);
+
+  const handleSetSoundboardHotkey = useCallback(
+    (soundId: string, combo: string) => {
+      const latest = loadAppPreferences();
+      const sameServerIds = new Set(soundboardSoundsRef.current.map((s) => s.id));
+      const nextMap: Record<string, string> = {};
+      for (const [k, v] of Object.entries(latest.soundboardHotkeys)) {
+        if (k === soundId) continue;
+        // Only prevent combo collisions within the same server
+        if (combo && sameServerIds.has(k) && v.toLowerCase() === combo.toLowerCase()) continue;
+        nextMap[k] = v;
+      }
+      if (combo) nextMap[soundId] = combo;
+      updateAppPrefs({ soundboardHotkeys: nextMap });
+    },
+    [updateAppPrefs]
+  );
+
+  const handleDeleteSoundboard = useCallback(
+    async (sound: SoundboardSoundItem) => {
+      const res = await apiFetch(
+        `/api/servers/${encodeURIComponent(sound.serverId)}/soundboard/${encodeURIComponent(sound.id)}`,
+        { method: "DELETE" }
+      );
+      if (!res.ok) return;
+      evictSoundboardClip(sound.url);
+      setSoundboardSounds((prev) => prev.filter((s) => s.id !== sound.id));
+      if (appPrefs.soundboardHotkeys[sound.id]) {
+        handleSetSoundboardHotkey(sound.id, "");
+      }
+    },
+    [appPrefs.soundboardHotkeys, handleSetSoundboardHotkey]
+  );
+
+  const handlePlaySoundboard = useCallback(
+    (sound: SoundboardSoundItem, localOnly = false) => {
+      void voice.playSoundboardSound(sound, {
+        localOnly,
+        currentUser: { id: user.id, displayName: user.displayName },
+      });
+    },
+    [voice, user.id, user.displayName]
+  );
+
+  const openSoundboardDockContextMenu = useCallback(
+    (e: React.MouseEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const entries: ContextMenuEntry[] = [
+        { type: "header", id: "dock-sb-hdr", label: "Soundboard (Only You)" },
+        {
+          type: "item",
+          id: "dock-sb-mute",
+          label: appPrefs.soundboardMuted ? "Unmute Soundboard" : "Mute Soundboard",
+          icon: appPrefs.soundboardMuted ? <Volume2 /> : <VolumeX />,
+          onSelect: () => updateAppPrefs({ soundboardMuted: !appPrefs.soundboardMuted }),
+        },
+        {
+          type: "slider",
+          id: "dock-sb-vol",
+          label: "Volume",
+          value: appPrefs.soundboardMuted ? 0 : appPrefs.soundboardVolume / 100,
+          min: 0,
+          max: 1,
+          step: 0.05,
+          onChange: (val) => {
+            const pct = Math.round(val * 100);
+            updateAppPrefs({ soundboardVolume: pct, soundboardMuted: pct === 0 });
+          },
+        },
+        { type: "divider", id: "dock-sb-div" },
+        {
+          type: "item",
+          id: "dock-sb-open",
+          label: "Open Soundboard",
+          icon: <Music />,
+          onSelect: () => {
+            setSoundboardHoverOpen(false);
+            setSoundboardOpen(true);
+          },
+        },
+        {
+          type: "item",
+          id: "dock-sb-add",
+          label: "Add Sound",
+          disabled: !soundboardServer,
+          icon: <Plus />,
+          onSelect: () => {
+            if (!soundboardServer) return;
+            setSoundboardEditing(null);
+            setSoundboardAddOpen(true);
+          },
+        },
+      ];
+      openMenu(e, entries);
+    },
+    [
+      appPrefs.soundboardMuted,
+      appPrefs.soundboardVolume,
+      updateAppPrefs,
+      openMenu,
+      soundboardServer,
+    ]
+  );
+
+  // Sync ONLY current server's Soundboard global hotkeys to desktop Rust
+  const scopedSoundboardHotkeys = useMemo(() => {
+    if (!soundboardServerId || soundboardSounds.length === 0) return {};
+    const allowedIds = new Set(soundboardSounds.map((s) => s.id));
+    const scoped: Record<string, string> = {};
+    for (const [soundId, combo] of Object.entries(appPrefs.soundboardHotkeys)) {
+      if (combo && allowedIds.has(soundId)) scoped[soundId] = combo;
+    }
+    return scoped;
+  }, [soundboardServerId, soundboardSounds, appPrefs.soundboardHotkeys]);
+
+  useEffect(() => {
+    if (!voiceControls?.syncSoundboardHotkeys) return;
+    void voiceControls.syncSoundboardHotkeys(scopedSoundboardHotkeys);
+  }, [scopedSoundboardHotkeys]);
+
+  useEffect(() => {
+    if (!voiceControls?.subscribeSoundboardHotkey) return;
+    let dispose: (() => void) | null = null;
+    let cancelled = false;
+    void voiceControls
+      .subscribeSoundboardHotkey((soundId) => {
+        if (!voice.activeChannel || voice.connectionState === ConnectionState.Disconnected) return;
+        const sound = soundboardSoundsRef.current.find((s) => s.id === soundId);
+        if (!sound) return;
+        void voice.playSoundboardSound(sound, {
+          currentUser: { id: user.id, displayName: user.displayName },
+        });
+      })
+      .then((fn) => {
+        if (cancelled) fn();
+        else dispose = fn;
+      });
+    return () => {
+      cancelled = true;
+      dispose?.();
+    };
+  }, [voice, user.id, user.displayName]);
 
   useEffect(() => {
     const onHotkeyScreenShare = () => {
@@ -1322,11 +1595,24 @@ function WorkspaceInner({
       } else if (matchesHotkey(e, hk.disconnectVoice)) {
         e.preventDefault();
         handleLeaveVoiceChannelRef.current?.();
+      } else {
+        for (const [soundId, combo] of Object.entries(appPrefs.soundboardHotkeys)) {
+          if (combo && matchesHotkey(e, combo)) {
+            const sound = soundboardSoundsRef.current.find((s) => s.id === soundId);
+            if (sound) {
+              e.preventDefault();
+              void voice.playSoundboardSound(sound, {
+                currentUser: { id: user.id, displayName: user.displayName },
+              });
+            }
+            break;
+          }
+        }
       }
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [appPrefs.hotkeys, voice]);
+  }, [appPrefs.hotkeys, appPrefs.soundboardHotkeys, voice, user.id, user.displayName]);
 
   useEffect(() => {
     preloadSounds();
@@ -1875,6 +2161,7 @@ function WorkspaceInner({
               avatarUrl: updated.avatarUrl,
               bannerUrl: updated.bannerUrl,
               bio: updated.bio,
+              profileStyle: updated.profileStyle ?? null,
               presenceStatus: updated.presenceStatus,
               customActivity: updated.customActivity,
             }
@@ -2296,6 +2583,11 @@ function WorkspaceInner({
       avatarUrl: matchedMember ? matchedMember.avatarUrl : rawTarget.avatarUrl,
       bannerUrl: matchedMember ? matchedMember.bannerUrl : rawTarget.bannerUrl,
       bio: matchedMember ? matchedMember.bio : rawTarget.bio,
+      profileStyle: isSelf
+        ? (user.profileStyle ?? null)
+        : matchedMember
+          ? (matchedMember.profileStyle ?? null)
+          : (rawTarget.profileStyle ?? null),
       customActivity: isSelf
         ? user.customActivity
         : matchedMember
@@ -3781,10 +4073,11 @@ function WorkspaceInner({
 
       {/* Workspace edge tabs and the sidebar they connect to */}
       <div
-        className={`siq-workspace-navigation shrink-0 ${isStageMaximized ? "hidden" : "flex"}`}
+        className={`siq-workspace-navigation shrink-0 ${isStageMaximized ? "hidden" : "flex flex-col"}`}
         id="workspace-navigation"
         data-open={mobileMenuOpen}
       >
+        <div className="flex min-h-0 flex-1">
         <ServerRail
           servers={servers}
           activeTab={viewMode}
@@ -4336,7 +4629,10 @@ function WorkspaceInner({
             </>
           )}
 
-          {/* Persistent Active Voice / DM Call Connection Dock */}
+        </aside>
+        </div>
+
+          {/* Persistent Full-Width Voice / DM Call Connection & Profile Dock (spans Server Rail + Sidebar like Discord) */}
           {!voice.activeChannel && <MobileInstall />}
           <div className="siq-dock-shell">
           <AnimatePresence>
@@ -4346,7 +4642,7 @@ function WorkspaceInner({
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: 8 }}
                 transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-                className="siq-voice-dock relative p-2"
+                className="siq-voice-dock relative px-2.5 pb-2 pt-2"
               >
                 <div className="flex items-center gap-2 py-0.5 pl-0.5">
                   <ConnectionStatusButton
@@ -4415,29 +4711,7 @@ function WorkspaceInner({
                   </button>
                 </div>
 
-                <div className="mt-1.5 grid grid-cols-4 gap-1">
-                  <button
-                    type="button"
-                    onClick={() => void voice.toggleMute()}
-                    title={voice.isMuted ? "Unmute" : "Mute"}
-                    aria-label={voice.isMuted ? "Unmute microphone" : "Mute microphone"}
-                    aria-pressed={voice.isMuted}
-                    data-danger="true"
-                    className="siq-voice-dock-button"
-                  >
-                    {voice.isMuted ? <MicOff className="size-4" /> : <Mic className="size-4" />}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void voice.toggleDeafen()}
-                    title={voice.isDeafened ? "Undeafen" : "Deafen"}
-                    aria-label={voice.isDeafened ? "Undeafen" : "Deafen"}
-                    aria-pressed={voice.isDeafened}
-                    data-danger="true"
-                    className="siq-voice-dock-button"
-                  >
-                    {voice.isDeafened ? <HeadphoneOff className="size-4" /> : <Headphones className="size-4" />}
-                  </button>
+                <div className="mt-2 grid grid-cols-3 gap-1.5">
                   <button
                     type="button"
                     onClick={() => void voice.toggleCamera()}
@@ -4458,7 +4732,46 @@ function WorkspaceInner({
                   >
                     <ScreenShare className="size-4" />
                     {voice.isScreenSharing && (
-                      <span aria-hidden="true" className="absolute right-1.5 top-1.5 size-1.5 rounded-full bg-red-500" />
+                      <span aria-hidden="true" className="absolute right-2 top-1.5 size-1.5 rounded-full bg-red-500" />
+                    )}
+                  </button>
+                  <button
+                    ref={soundboardBtnRef}
+                    type="button"
+                    onClick={() => {
+                      if (soundboardHoverTimerRef.current) clearTimeout(soundboardHoverTimerRef.current);
+                      setSoundboardHoverOpen(false);
+                      setSoundboardOpen((v) => !v);
+                    }}
+                    onMouseEnter={() => {
+                      if (soundboardLeaveTimerRef.current) clearTimeout(soundboardLeaveTimerRef.current);
+                      if (soundboardOpen) return;
+                      soundboardHoverTimerRef.current = setTimeout(() => {
+                        setSoundboardHoverOpen(true);
+                      }, 160);
+                    }}
+                    onMouseLeave={() => {
+                      if (soundboardHoverTimerRef.current) clearTimeout(soundboardHoverTimerRef.current);
+                      soundboardLeaveTimerRef.current = setTimeout(() => {
+                        setSoundboardHoverOpen(false);
+                      }, 220);
+                    }}
+                    onContextMenu={openSoundboardDockContextMenu}
+                    title={
+                      appPrefs.soundboardMuted
+                        ? "Soundboard (muted for you) · Right-click for volume"
+                        : "Soundboard · Hover for quick sounds, right-click for mute/volume"
+                    }
+                    aria-label="Open Soundboard"
+                    aria-pressed={soundboardOpen}
+                    className="siq-voice-dock-button relative"
+                  >
+                    <Music className="size-4" />
+                    {appPrefs.soundboardMuted && (
+                      <span
+                        aria-hidden="true"
+                        className="absolute right-2 top-1.5 size-1.5 rounded-full bg-rose-500"
+                      />
                     )}
                   </button>
                 </div>
@@ -4466,31 +4779,41 @@ function WorkspaceInner({
             )}
           </AnimatePresence>
 
-          {/* Persistent Bottom Profile Dock */}
-          <div className="siq-profile-dock p-1">
-            <div className="siq-profile-card flex items-center justify-between gap-1 p-1">
+          {/* Persistent Full-Width Bottom Profile Dock (edge-to-edge nameplate, zero outer padding gap) */}
+          <div className="siq-profile-dock">
+            <div className="siq-profile-card relative flex min-h-[58px] items-center justify-between gap-1 overflow-hidden px-2.5 py-2">
+              {user.profileStyle?.nameplate && (
+                <NameplateLayer nameplate={user.profileStyle.nameplate} animate />
+              )}
               <button
                 type="button"
                 data-popover-trigger="status-picker"
                 onClick={() => setStatusPickerOpen((v) => !v)}
                 title="Set status & custom activity"
-                className="siq-press flex min-w-0 flex-1 items-center gap-2.5 rounded-[var(--siq-r-sm)] px-1.5 py-1 text-left hover:bg-white/[0.05]"
+                className="siq-press relative z-[1] flex min-w-0 flex-1 items-center gap-2.5 rounded-[var(--siq-r-sm)] px-1.5 py-1 text-left hover:bg-white/[0.06]"
               >
-                <Avatar
-                  name={user.displayName}
-                  color={user.avatarColor}
-                  avatarUrl={user.avatarUrl}
-                  size="md"
-                  status={
-                    user.presenceStatus === "invisible" ? "offline" : user.presenceStatus
-                  }
-                  ringClassName="ring-[#141519]"
-                />
+                <span className="shrink-0">
+                  <Avatar
+                    name={user.displayName}
+                    color={user.avatarColor}
+                    avatarUrl={user.avatarUrl}
+                    size="md"
+                    status={
+                      user.presenceStatus === "invisible" ? "offline" : user.presenceStatus
+                    }
+                    ringClassName="ring-[#141519]"
+                    decoration={user.profileStyle?.avatarDecoration}
+                    animateDecoration
+                  />
+                </span>
                 <div className="min-w-0">
                   <p dir="auto" className="truncate text-[13px] font-semibold text-zinc-100">
-                    {user.displayName}
+                    <StyledDisplayName
+                      name={user.displayName}
+                      styleConfig={user.profileStyle?.displayNameStyle}
+                    />
                   </p>
-                  <p dir="auto" className="truncate text-[11px] font-medium text-zinc-500">
+                  <p dir="auto" className="truncate text-[11px] font-medium text-zinc-400">
                     {user.customActivity ||
                       (user.presenceStatus === "idle"
                         ? "Idle"
@@ -4503,19 +4826,52 @@ function WorkspaceInner({
                 </div>
               </button>
 
-              <button
-                type="button"
-                onClick={() => openSettings("account")}
-                title="Settings"
-                aria-label="Settings"
-                className="siq-icon-btn"
-              >
-                <Settings aria-hidden="true" className="size-4" />
-              </button>
+              <div className="relative z-[1] flex shrink-0 items-center gap-0.5">
+                <button
+                  type="button"
+                  onClick={() => void voice.toggleMute()}
+                  title={voice.isMuted ? "Unmute" : "Mute"}
+                  aria-label={voice.isMuted ? "Unmute microphone" : "Mute microphone"}
+                  aria-pressed={voice.isMuted}
+                  className={`siq-icon-btn siq-icon-btn-sm ${
+                    voice.isMuted
+                      ? "!bg-rose-500/20 !text-rose-400 hover:!bg-rose-500/30"
+                      : "hover:!bg-white/[0.1]"
+                  }`}
+                >
+                  {voice.isMuted ? <MicOff className="size-4" /> : <Mic className="size-4" />}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void voice.toggleDeafen()}
+                  title={voice.isDeafened ? "Undeafen" : "Deafen"}
+                  aria-label={voice.isDeafened ? "Undeafen" : "Deafen"}
+                  aria-pressed={voice.isDeafened}
+                  className={`siq-icon-btn siq-icon-btn-sm ${
+                    voice.isDeafened
+                      ? "!bg-rose-500/20 !text-rose-400 hover:!bg-rose-500/30"
+                      : "hover:!bg-white/[0.1]"
+                  }`}
+                >
+                  {voice.isDeafened ? (
+                    <HeadphoneOff className="size-4" />
+                  ) : (
+                    <Headphones className="size-4" />
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => openSettings("account")}
+                  title="Settings"
+                  aria-label="Settings"
+                  className="siq-icon-btn siq-icon-btn-sm hover:!bg-white/[0.1]"
+                >
+                  <Settings aria-hidden="true" className="size-4" />
+                </button>
+              </div>
             </div>
           </div>
           </div>
-        </aside>
       </div>
 
       {/* Main Content Area */}
@@ -5032,22 +5388,40 @@ function WorkspaceInner({
                                 role: member.role,
                               })
                             }
-                            className="siq-press group/member flex w-full items-center gap-2.5 rounded-[var(--siq-r-sm)] px-2 py-1.5 text-left text-xs hover:bg-white/[0.045]"
+                            onMouseEnter={() => setHoveredMemberId(member.id)}
+                            onMouseLeave={() =>
+                              setHoveredMemberId((cur) => (cur === member.id ? null : cur))
+                            }
+                            className="siq-press group/member relative flex min-h-[48px] w-full items-center gap-2.5 overflow-hidden rounded-[var(--siq-r-sm)] px-2.5 py-2 text-left text-xs hover:bg-white/[0.045]"
                           >
-                            <Avatar
-                              name={member.displayName}
-                              color={member.avatarColor}
-                              avatarUrl={member.avatarUrl}
-                              size="sm"
-                              status={resolveDisplayStatus(true, member.presenceStatus)}
-                            />
-                            <div className="min-w-0 flex-1">
+                            {member.profileStyle?.nameplate && (
+                              <NameplateLayer
+                                nameplate={member.profileStyle.nameplate}
+                                animate={hoveredMemberId === member.id}
+                              />
+                            )}
+                            <span className="relative z-[1] shrink-0">
+                              <Avatar
+                                name={member.displayName}
+                                color={member.avatarColor}
+                                avatarUrl={member.avatarUrl}
+                                size="md"
+                                status={resolveDisplayStatus(true, member.presenceStatus)}
+                                decoration={member.profileStyle?.avatarDecoration}
+                                animateDecoration={hoveredMemberId === member.id}
+                              />
+                            </span>
+                            <div className="relative z-[1] min-w-0 flex-1">
                               <p
                                 dir="auto"
                                 style={topRole ? { color: topRole.color } : undefined}
                                 className="truncate font-medium text-zinc-200"
                               >
-                                {member.displayName}
+                                <StyledDisplayName
+                                  name={member.displayName}
+                                  styleConfig={member.profileStyle?.displayNameStyle}
+                                  fallbackColor={topRole?.color}
+                                />
                               </p>
                               <p dir="auto" className="truncate text-[11px] text-zinc-500">
                                 {member.customActivity
@@ -5060,12 +5434,12 @@ function WorkspaceInner({
                               </p>
                             </div>
                             {voiceInfo.isScreenSharing ? (
-                              <span className="siq-chip siq-chip-live !h-[18px] !px-1.5 !text-[9px]">
+                              <span className="siq-chip siq-chip-live relative z-[1] !h-[18px] !px-1.5 !text-[9px]">
                                 <span className="h-1 w-1 animate-pulse rounded-full bg-white" />
                                 LIVE
                               </span>
                             ) : voiceInfo.channel ? (
-                              <Volume2 className="h-3.5 w-3.5 shrink-0 text-green-400" />
+                              <Volume2 className="relative z-[1] h-3.5 w-3.5 shrink-0 text-green-400" />
                             ) : null}
                           </button>
                         </motion.li>
@@ -5110,18 +5484,36 @@ function WorkspaceInner({
                                   role: member.role,
                                 })
                               }
-                              className="siq-press flex w-full items-center gap-2.5 rounded-xl px-2 py-1.5 text-left text-xs opacity-50 grayscale-[0.4] hover:bg-white/[0.04] hover:opacity-90 hover:grayscale-0"
+                              onMouseEnter={() => setHoveredMemberId(member.id)}
+                              onMouseLeave={() =>
+                                setHoveredMemberId((cur) => (cur === member.id ? null : cur))
+                              }
+                              className="siq-press relative flex min-h-[48px] w-full items-center gap-2.5 overflow-hidden rounded-[var(--siq-r-sm)] px-2.5 py-2 text-left text-xs opacity-50 grayscale-[0.4] hover:bg-white/[0.04] hover:opacity-90 hover:grayscale-0"
                             >
-                              <Avatar
-                                name={member.displayName}
-                                color={member.avatarColor}
-                                avatarUrl={member.avatarUrl}
-                                size="sm"
-                                online={false}
-                              />
-                              <div className="min-w-0 flex-1">
+                              {member.profileStyle?.nameplate && (
+                                <NameplateLayer
+                                  nameplate={member.profileStyle.nameplate}
+                                  animate={hoveredMemberId === member.id}
+                                />
+                              )}
+                              <span className="relative z-[1] shrink-0">
+                                <Avatar
+                                  name={member.displayName}
+                                  color={member.avatarColor}
+                                  avatarUrl={member.avatarUrl}
+                                  size="md"
+                                  online={false}
+                                  decoration={member.profileStyle?.avatarDecoration}
+                                  animateDecoration={hoveredMemberId === member.id}
+                                />
+                              </span>
+                              <div className="relative z-[1] min-w-0 flex-1">
                                 <p dir="auto" className="truncate font-medium text-zinc-300">
-                                  {member.displayName}
+                                  <StyledDisplayName
+                                    name={member.displayName}
+                                    styleConfig={member.profileStyle?.displayNameStyle}
+                                    fallbackColor={topRole?.color}
+                                  />
                                 </p>
                                 <p className="truncate text-[11px] text-zinc-500">
                                   {topRole ? topRole.name : `@${member.username}`}
@@ -5207,6 +5599,82 @@ function WorkspaceInner({
         editingChannel={editingChannel}
         onClose={() => setChannelModalOpen(false)}
         onSaved={handleChannelSaved}
+      />
+
+      <AnimatePresence>
+        {soundboardHoverOpen && !soundboardOpen && soundboardBtnRef.current && (
+          <SoundboardHoverBar
+            sounds={soundboardSounds}
+            recents={appPrefs.soundboardRecents}
+            muted={appPrefs.soundboardMuted}
+            anchorRect={soundboardBtnRef.current.getBoundingClientRect()}
+            onPlay={(sound) => {
+              handlePlaySoundboard(sound, false);
+              setSoundboardHoverOpen(false);
+            }}
+            onOpenFull={() => {
+              setSoundboardHoverOpen(false);
+              setSoundboardOpen(true);
+            }}
+            onMouseEnter={() => {
+              if (soundboardLeaveTimerRef.current) clearTimeout(soundboardLeaveTimerRef.current);
+            }}
+            onMouseLeave={() => {
+              soundboardLeaveTimerRef.current = setTimeout(() => {
+                setSoundboardHoverOpen(false);
+              }, 160);
+            }}
+          />
+        )}
+      </AnimatePresence>
+
+      <SoundboardPanel
+        open={soundboardOpen}
+        anchorEl={soundboardBtnRef.current}
+        server={soundboardServer}
+        currentUser={user}
+        sounds={soundboardSounds}
+        inVoice={Boolean(voice.activeChannel) && voice.connectionState !== ConnectionState.Disconnected}
+        localVolume={appPrefs.soundboardVolume}
+        localMuted={appPrefs.soundboardMuted}
+        hotkeys={appPrefs.soundboardHotkeys}
+        recents={appPrefs.soundboardRecents}
+        onClose={() => setSoundboardOpen(false)}
+        onPlay={handlePlaySoundboard}
+        onSetLocalVolume={(pct) => updateAppPrefs({ soundboardVolume: pct, soundboardMuted: pct === 0 })}
+        onToggleLocalMute={() => updateAppPrefs({ soundboardMuted: !appPrefs.soundboardMuted })}
+        onSetHotkey={handleSetSoundboardHotkey}
+        onAddClick={() => {
+          if (!soundboardServer) return;
+          setSoundboardEditing(null);
+          setSoundboardAddOpen(true);
+        }}
+        onEditClick={(sound) => {
+          setSoundboardEditing(sound);
+          setSoundboardAddOpen(true);
+        }}
+        onDeleteSound={handleDeleteSoundboard}
+      />
+
+      <SoundboardAddModal
+        open={soundboardAddOpen}
+        server={soundboardServer}
+        editingSound={soundboardEditing}
+        initialHotkey={soundboardEditing ? (appPrefs.soundboardHotkeys[soundboardEditing.id] ?? "") : ""}
+        onClose={() => {
+          setSoundboardAddOpen(false);
+          setSoundboardEditing(null);
+        }}
+        onSaved={(sound, combo, isEdit) => {
+          if (soundboardServerId && sound.serverId === soundboardServerId) {
+            setSoundboardSounds((prev) =>
+              isEdit ? prev.map((s) => (s.id === sound.id ? sound : s)) : [...prev, sound]
+            );
+          }
+          if (combo || (isEdit && appPrefs.soundboardHotkeys[sound.id])) {
+            handleSetSoundboardHotkey(sound.id, combo);
+          }
+        }}
       />
 
       <ScreenShareModal

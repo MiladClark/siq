@@ -16,6 +16,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { useVoice } from "@siq/shared/components/voice/VoiceProvider";
+import { CapsuleSlider } from "@siq/shared/components/ui/CapsuleSlider";
 import { useDialogEscape } from "@siq/shared/lib/use-dialog-escape";
 import { usePortalRoot } from "@siq/shared/lib/use-portal-root";
 import type {
@@ -730,15 +731,14 @@ export function ScreenShareModal({ open, onClose, onStarted }: ScreenShareModalP
                       </>
                     }
                   >
-                    <input
-                      type="range"
+                    <CapsuleSlider
                       min={MIN_MBPS}
                       max={MAX_MBPS}
                       step={1}
                       value={draft.bitrateMbps}
                       aria-label="Bitrate in megabits per second"
-                      onChange={(e) => setDraft((d) => ({ ...d, bitrateMbps: Number(e.target.value) }))}
-                      className="siq-range w-full"
+                      onChange={(bitrateMbps) => setDraft((d) => ({ ...d, bitrateMbps }))}
+                      className="w-full"
                     />
                     <p className="text-[11.5px] leading-relaxed text-zinc-500">
                       {resolutionLabel(draft.resolution)} at {draft.fps} fps looks clean at about {recommended} Mbps.

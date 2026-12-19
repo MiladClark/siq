@@ -150,6 +150,7 @@ export function serializeUser(row: typeof users.$inferSelect): PublicUser {
     avatarUrl: row.avatarUrl,
     bannerUrl: row.bannerUrl,
     bio: row.bio ?? null,
+    profileStyle: (row.profileStyle ?? null) as PublicUser["profileStyle"],
     presenceStatus: row.presenceStatus ?? "online",
     customActivity: row.customActivity ?? null,
     role: row.role,

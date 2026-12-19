@@ -15,8 +15,9 @@ mod imp {
 
   use tauri::WebviewWindow;
   use webview2_com::Microsoft::Web::WebView2::Win32::{
-    ICoreWebView2_19, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW,
+    ICoreWebView2_19, ICoreWebView2_3, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW,
   };
+  use webview2_com::TrySuspendCompletedHandler;
   use windows::core::Interface;
 
   const TH32CS_SNAPPROCESS: u32 = 0x0000_0002;
@@ -51,6 +52,43 @@ mod imp {
 
   static LAST_TRIM_MS: AtomicU64 = AtomicU64::new(0);
   static EPOCH: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
+  static SUSPENDED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+  /// Officially suspends WebView2 while hidden in the system tray (freezes JS timers,
+  /// purges compositor/renderer caches, and trims working sets after suspension completes).
+  pub fn suspend_webview(window: &WebviewWindow) {
+    if SUSPENDED.load(Ordering::Acquire) {
+      return;
+    }
+    let _ = window.with_webview(|webview| unsafe {
+      if let Ok(core) = webview.controller().CoreWebView2() {
+        if let Ok(core3) = core.cast::<ICoreWebView2_3>() {
+          let handler = TrySuspendCompletedHandler::create(Box::new(|hr, succeeded| {
+            if hr.is_ok() && succeeded {
+              SUSPENDED.store(true, Ordering::Release);
+              trim_app_working_sets(true);
+            }
+            Ok(())
+          }));
+          let _ = core3.TrySuspend(&handler);
+        }
+      }
+    });
+  }
+
+  /// Resumes a suspended WebView2 immediately before showing the main window again.
+  pub fn resume_webview(window: &WebviewWindow) {
+    if !SUSPENDED.swap(false, Ordering::AcqRel) {
+      return;
+    }
+    let _ = window.with_webview(|webview| unsafe {
+      if let Ok(core) = webview.controller().CoreWebView2() {
+        if let Ok(core3) = core.cast::<ICoreWebView2_3>() {
+          let _ = core3.Resume();
+        }
+      }
+    });
+  }
 
   /// Configures WebView2's official low-memory target level and disables unused Edge chrome features.
   pub fn configure_webview_low_memory(window: &WebviewWindow) {
@@ -160,10 +198,19 @@ mod imp {
 }
 
 #[cfg(windows)]
-pub use imp::{configure_webview_low_memory, schedule_startup_trim, trim_app_working_sets};
+pub use imp::{
+  configure_webview_low_memory, resume_webview, schedule_startup_trim, suspend_webview,
+  trim_app_working_sets,
+};
 
 #[cfg(not(windows))]
 pub fn configure_webview_low_memory(_window: &tauri::WebviewWindow) {}
+
+#[cfg(not(windows))]
+pub fn suspend_webview(_window: &tauri::WebviewWindow) {}
+
+#[cfg(not(windows))]
+pub fn resume_webview(_window: &tauri::WebviewWindow) {}
 
 #[cfg(not(windows))]
 pub fn trim_app_working_sets(_force: bool) {}

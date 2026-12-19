@@ -1,10 +1,65 @@
 "use client";
 
 import { Fragment, useEffect, useState } from "react";
-import type { BundledLanguage, ThemedToken } from "shiki/bundle/web";
+import type { HighlighterCore, LanguageRegistration, ThemedToken } from "shiki/core";
 import { AnimatedIconButton } from "@siq/shared/components/ui/AnimatedIcon";
 import { CheckIcon, CopyIcon } from "@siq/shared/components/ui/animated-icons";
 import { playSound } from "@siq/shared/lib/sounds";
+
+type LangLoader = () => Promise<{ default: LanguageRegistration[] }>;
+
+// Only lazy-load the most common languages using Shiki's JS regex engine
+// (avoids bundling the full Shiki web grammar suite & Oniguruma WASM).
+const COMMON_LANGS: Record<string, { id: string; load: LangLoader }> = {
+  ts: { id: "typescript", load: () => import("shiki/langs/typescript.mjs") },
+  typescript: { id: "typescript", load: () => import("shiki/langs/typescript.mjs") },
+  tsx: { id: "tsx", load: () => import("shiki/langs/tsx.mjs") },
+  js: { id: "javascript", load: () => import("shiki/langs/javascript.mjs") },
+  javascript: { id: "javascript", load: () => import("shiki/langs/javascript.mjs") },
+  jsx: { id: "jsx", load: () => import("shiki/langs/jsx.mjs") },
+  py: { id: "python", load: () => import("shiki/langs/python.mjs") },
+  python: { id: "python", load: () => import("shiki/langs/python.mjs") },
+  rs: { id: "rust", load: () => import("shiki/langs/rust.mjs") },
+  rust: { id: "rust", load: () => import("shiki/langs/rust.mjs") },
+  json: { id: "json", load: () => import("shiki/langs/json.mjs") },
+  html: { id: "html", load: () => import("shiki/langs/html.mjs") },
+  css: { id: "css", load: () => import("shiki/langs/css.mjs") },
+  sh: { id: "bash", load: () => import("shiki/langs/bash.mjs") },
+  bash: { id: "bash", load: () => import("shiki/langs/bash.mjs") },
+  shell: { id: "shellscript", load: () => import("shiki/langs/shellscript.mjs") },
+  shellscript: { id: "shellscript", load: () => import("shiki/langs/shellscript.mjs") },
+  sql: { id: "sql", load: () => import("shiki/langs/sql.mjs") },
+  yml: { id: "yaml", load: () => import("shiki/langs/yaml.mjs") },
+  yaml: { id: "yaml", load: () => import("shiki/langs/yaml.mjs") },
+  go: { id: "go", load: () => import("shiki/langs/go.mjs") },
+  c: { id: "c", load: () => import("shiki/langs/c.mjs") },
+  cpp: { id: "cpp", load: () => import("shiki/langs/cpp.mjs") },
+  cs: { id: "csharp", load: () => import("shiki/langs/csharp.mjs") },
+  csharp: { id: "csharp", load: () => import("shiki/langs/csharp.mjs") },
+  java: { id: "java", load: () => import("shiki/langs/java.mjs") },
+  md: { id: "markdown", load: () => import("shiki/langs/markdown.mjs") },
+  markdown: { id: "markdown", load: () => import("shiki/langs/markdown.mjs") },
+  toml: { id: "toml", load: () => import("shiki/langs/toml.mjs") },
+  xml: { id: "xml", load: () => import("shiki/langs/xml.mjs") },
+};
+
+let highlighterPromise: Promise<HighlighterCore> | null = null;
+const loadedLangs = new Set<string>();
+
+function getHighlighter(): Promise<HighlighterCore> {
+  highlighterPromise ??= Promise.all([
+    import("shiki/core"),
+    import("shiki/engine/javascript"),
+    import("shiki/themes/github-dark-default.mjs"),
+  ]).then(([{ createHighlighterCore }, { createJavaScriptRegexEngine }, theme]) =>
+    createHighlighterCore({
+      themes: [theme.default],
+      langs: [],
+      engine: createJavaScriptRegexEngine({ forgiving: true }),
+    })
+  );
+  return highlighterPromise;
+}
 
 export function ChatCodeBlock({ code, language, filename, lineNumbers = false }: {
   code: string;
@@ -17,13 +72,22 @@ export function ChatCodeBlock({ code, language, filename, lineNumbers = false }:
 
   useEffect(() => {
     if (!language || !code) return;
+    const entry = COMMON_LANGS[language.toLowerCase()];
+    if (!entry) return;
     let active = true;
-    const lang = language.toLowerCase() as BundledLanguage;
     async function highlightCode() {
       try {
-        const { codeToTokensBase, bundledLanguages } = await import("shiki/bundle/web");
-        if (!active || !Object.prototype.hasOwnProperty.call(bundledLanguages, lang)) return;
-        const lines = await codeToTokensBase(code, { lang, theme: "github-dark-default" });
+        const highlighter = await getHighlighter();
+        if (!loadedLangs.has(entry.id)) {
+          const mod = await entry.load();
+          await highlighter.loadLanguage(mod.default);
+          loadedLangs.add(entry.id);
+        }
+        if (!active) return;
+        const lines = highlighter.codeToTokensBase(code, {
+          lang: entry.id,
+          theme: "github-dark-default",
+        });
         if (active) setHighlight({ code, language, lines });
       } catch {
         // Plain text is rendered while the highlighter is unavailable.

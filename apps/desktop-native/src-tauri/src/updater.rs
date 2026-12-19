@@ -156,6 +156,10 @@ fn state() -> &'static Mutex<UpdaterState> {
     STATE.get_or_init(|| Mutex::new(UpdaterState::default()))
 }
 
+pub fn is_active() -> bool {
+    state().lock().map(|g| g.active).unwrap_or(false)
+}
+
 fn normalize_version(v: &str) -> String {
     v.trim().trim_start_matches(['v', 'V']).to_string()
 }

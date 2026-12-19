@@ -46,6 +46,7 @@ import {
 } from "react";
 import { AudioWaveformPlayer } from "@siq/shared/components/chat/AudioWaveformPlayer";
 import { ChatCodeBlock } from "@siq/shared/components/chat/ChatCodeBlock";
+import { LinkPreviewCard } from "@siq/shared/components/chat/LinkPreviewCard";
 import { MentionSuggestions } from "@siq/shared/components/chat/MentionSuggestions";
 import { AnimatedIconButton } from "@siq/shared/components/ui/AnimatedIcon";
 import { AttachFileIcon, CheckIcon, CopyIcon, DownloadIcon } from "@siq/shared/components/ui/animated-icons";
@@ -64,7 +65,7 @@ import {
   USER_PROFILE_TRIGGER,
 } from "@siq/shared/components/ui/UserProfilePopover";
 import { convertImageFileToWebP } from "@siq/shared/lib/image-webp";
-import { getMentionDraft, splitMessageText } from "@siq/shared/lib/mentions";
+import { extractFirstLink, getMentionDraft, splitMessageText } from "@siq/shared/lib/mentions";
 import type { MessageDensity, TextScale } from "@siq/shared/lib/preferences";
 import { playSound } from "@siq/shared/lib/sounds";
 import type {
@@ -106,8 +107,14 @@ const EMPTY_MEMBER_PROFILES = new Map<string, never>();
 
 const UPLOADS_DISABLED_MESSAGE = "File uploads aren't enabled on this server";
 
-const MAX_CACHED_CHANNELS = 30;
-const MAX_CACHED_MESSAGES = 400;
+const MAX_CACHED_CHANNELS = 10;
+const MAX_CACHED_MESSAGES = 150;
+
+const VIRTUAL_THRESHOLD = 60;
+const VIRTUAL_OVERSCAN_PX = 720;
+const VIRTUAL_EST_FULL_H = 76;
+const VIRTUAL_EST_GROUPED_H = 38;
+const VIRTUAL_EST_DIVIDER_H = 44;
 
 /**
  * LRU message cache: the most recently used conversations stay instant on switch, while
@@ -536,6 +543,10 @@ const MessageRow = memo(function MessageRow({
     () => (msg.content ? renderMessageText(msg.content, memberHandles) : null),
     [msg.content, memberHandles]
   );
+  const firstLink = useMemo(
+    () => (msg.content ? extractFirstLink(msg.content) : null),
+    [msg.content]
+  );
 
   return (
     <Fragment>
@@ -767,6 +778,8 @@ const MessageRow = memo(function MessageRow({
               </div>
             )
           )}
+
+          {!isEditing && firstLink && <LinkPreviewCard url={firstLink} />}
 
           {msg.attachments.length > 0 && (
             <div className="mt-2 flex flex-wrap gap-2.5">
@@ -1033,6 +1046,11 @@ export function TextChannelView({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [memberProfilesKey]);
   const [pendingAttachments, setPendingAttachments] = useState<MessageAttachment[]>([]);
+  const [dismissedPreviewUrl, setDismissedPreviewUrl] = useState<string | null>(null);
+  const composerFirstLink = useMemo(
+    () => extractFirstLink(composerText),
+    [composerText]
+  );
   const [uploadingCount, setUploadingCount] = useState(0);
   const [sending, setSending] = useState(false);
   const [replyingTo, setReplyingTo] = useState<MessageItem | null>(null);
@@ -1093,6 +1111,112 @@ export function TextChannelView({
   const pendingAttachmentsRef = useRef(pendingAttachments);
   pendingAttachmentsRef.current = pendingAttachments;
 
+  // Windowed message virtualization (active when messages.length > VIRTUAL_THRESHOLD)
+  const rowHeightsRef = useRef<Map<string, number>>(new Map());
+  const scrollRafRef = useRef<number | null>(null);
+  const [virtualRange, setVirtualRange] = useState<{ start: number; end: number }>({
+    start: 0,
+    end: 80,
+  });
+
+  const estimateRowHeight = useCallback(
+    (list: MessageItem[], idx: number): number => {
+      const msg = list[idx];
+      const measured = rowHeightsRef.current.get(msg.id);
+      if (measured !== undefined && measured > 0) return measured;
+      const prev = list[idx - 1];
+      const showDateDivider =
+        !prev || getCalendarDayKey(msg.createdAt) !== getCalendarDayKey(prev.createdAt);
+      const isGrouped =
+        Boolean(prev) &&
+        !showDateDivider &&
+        prev.author.id === msg.author.id &&
+        !msg.replyTo &&
+        new Date(msg.createdAt).getTime() - new Date(prev.createdAt).getTime() < 5 * 60 * 1000;
+      const base = isGrouped ? VIRTUAL_EST_GROUPED_H : VIRTUAL_EST_FULL_H;
+      return showDateDivider ? base + VIRTUAL_EST_DIVIDER_H : base;
+    },
+    []
+  );
+
+  const computeRangeForScroll = useCallback(
+    (list: MessageItem[], scrollTop: number, viewportH: number): { start: number; end: number } => {
+      if (list.length <= VIRTUAL_THRESHOLD) {
+        return { start: 0, end: list.length };
+      }
+      const targetTop = Math.max(0, scrollTop - VIRTUAL_OVERSCAN_PX);
+      const targetBottom = scrollTop + viewportH + VIRTUAL_OVERSCAN_PX;
+      let acc = 0;
+      let start = 0;
+      let foundStart = false;
+      let end = list.length;
+      for (let i = 0; i < list.length; i++) {
+        const h = estimateRowHeight(list, i);
+        if (!foundStart && acc + h >= targetTop) {
+          start = i;
+          foundStart = true;
+        }
+        acc += h;
+        if (foundStart && acc >= targetBottom) {
+          end = i + 1;
+          break;
+        }
+      }
+      if (!foundStart) start = Math.max(0, list.length - 40);
+      // Always keep at least a reasonable slice mounted around the viewport.
+      if (end - start < 24) {
+        start = Math.max(0, end - 24);
+      }
+      return { start, end: Math.min(list.length, end) };
+    },
+    [estimateRowHeight]
+  );
+
+  const updateVirtualWindow = useCallback(
+    (list: MessageItem[]) => {
+      if (list.length <= VIRTUAL_THRESHOLD) {
+        setVirtualRange((prev) =>
+          prev.start === 0 && prev.end === list.length ? prev : { start: 0, end: list.length }
+        );
+        return;
+      }
+      const el = scrollContainerRef.current;
+      if (!el) {
+        const start = Math.max(0, list.length - VIRTUAL_THRESHOLD);
+        setVirtualRange({ start, end: list.length });
+        return;
+      }
+      const next = computeRangeForScroll(list, el.scrollTop, el.clientHeight || 700);
+      setVirtualRange((prev) =>
+        prev.start === next.start && prev.end === next.end ? prev : next
+      );
+    },
+    [computeRangeForScroll]
+  );
+
+  // Reset cached row measurements when switching conversations.
+  useEffect(() => {
+    rowHeightsRef.current.clear();
+  }, [channel.id]);
+
+  // Keep virtual window synced when the message array changes or density/scale shifts.
+  useEffect(() => {
+    if (messages.length <= VIRTUAL_THRESHOLD) return;
+    updateVirtualWindow(messages);
+  }, [messages, updateVirtualWindow]);
+
+  useEffect(() => {
+    rowHeightsRef.current.clear();
+  }, [density, textSizeClass]);
+
+  useEffect(() => {
+    return () => {
+      if (scrollRafRef.current !== null) {
+        cancelAnimationFrame(scrollRafRef.current);
+      }
+    };
+  }, []);
+
   const bumpMutation = useCallback(
     (channelId: string) => {
       const key = draftKey(currentUser.id, channelId);
@@ -1118,6 +1242,7 @@ export function TextChannelView({
     const draft = composerDrafts.get(key);
     setComposerText(draft?.text ?? "");
     setPendingAttachments(draft?.attachments ?? []);
+    setDismissedPreviewUrl(null);
     setEditingMessageId(null);
     setEditDraft("");
     setEmojiPicker(null);
@@ -1154,6 +1279,12 @@ export function TextChannelView({
   }, []);
 
   const scrollToBottom = useCallback((smooth = false) => {
+    if (messages.length > VIRTUAL_THRESHOLD) {
+      setVirtualRange({
+        start: Math.max(0, messages.length - VIRTUAL_THRESHOLD),
+        end: messages.length,
+      });
+    }
     const el = scrollContainerRef.current;
     if (!el) return;
     el.scrollTo({
@@ -1161,7 +1292,7 @@ export function TextChannelView({
       behavior: smooth ? "smooth" : "auto",
     });
     setUnseenBelowCount(0);
-  }, []);
+  }, [messages.length]);
 
   const syncComposerHeight = useCallback(() => {
     const el = textareaRef.current;
@@ -1405,25 +1536,41 @@ export function TextChannelView({
   // Smooth jump-to-message from Pinned drawer or In-Channel Search
   useEffect(() => {
     if (!jumpTarget?.messageId) return;
-    const el = document.getElementById(`msg-${jumpTarget.messageId}`);
-    if (el) {
+    const targetId = jumpTarget.messageId;
+    const highlightTarget = () => {
+      const el = document.getElementById(`msg-${targetId}`);
+      if (!el) return false;
       el.scrollIntoView({ behavior: "smooth", block: "center" });
-      setHighlightedMessageId(jumpTarget.messageId);
-      const t = setTimeout(() => {
-        setHighlightedMessageId((curr) =>
-          curr === jumpTarget.messageId ? null : curr
-        );
+      setHighlightedMessageId(targetId);
+      setTimeout(() => {
+        setHighlightedMessageId((curr) => (curr === targetId ? null : curr));
       }, 2200);
-      return () => clearTimeout(t);
-    } else {
-      notify({
-        kind: "info",
-        title: "Older Message",
-        message: "Scroll up to load older messages to view that item.",
-        source: `#${channel.name}`,
+      return true;
+    };
+    if (highlightTarget()) return;
+
+    const targetIdx = messages.findIndex((m) => m.id === targetId);
+    if (targetIdx !== -1) {
+      // Mount a window centered on the target message, then scroll to it on the next frame.
+      setVirtualRange({
+        start: Math.max(0, targetIdx - 20),
+        end: Math.min(messages.length, targetIdx + 25),
       });
+      const raf = requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+          highlightTarget();
+        });
+      });
+      return () => cancelAnimationFrame(raf);
     }
-  }, [channel.name, jumpTarget, notify]);
+
+    notify({
+      kind: "info",
+      title: "Older Message",
+      message: "Scroll up to load older messages to view that item.",
+      source: `#${channel.name}`,
+    });
+  }, [channel.name, jumpTarget, messages, notify]);
 
   // Sync unpin events coming from the header Pinned Messages popover
   useEffect(() => {
@@ -1487,6 +1634,12 @@ export function TextChannelView({
 
       setMessages(merged);
       setHasMore(nextHasMore);
+      if (merged.length > VIRTUAL_THRESHOLD) {
+        setVirtualRange({
+          start: 0,
+          end: Math.min(merged.length, Math.max(older.length + 30, VIRTUAL_THRESHOLD)),
+        });
+      }
 
       requestAnimationFrame(() => {
         const container = scrollContainerRef.current;
@@ -1504,10 +1657,16 @@ export function TextChannelView({
     }
   }, [channelMessageCache, getMessagesBaseUrl, loadingOlder]);
 
-  // Handle scroll events (auto-load older near top + clear unseen badge at bottom)
+  // Handle scroll events (virtual window update + auto-load older near top + clear unseen badge)
   function handleFeedScroll() {
     const el = scrollContainerRef.current;
     if (!el) return;
+    if (messages.length > VIRTUAL_THRESHOLD && scrollRafRef.current === null) {
+      scrollRafRef.current = requestAnimationFrame(() => {
+        scrollRafRef.current = null;
+        updateVirtualWindow(messages);
+      });
+    }
     if (el.scrollTop < 80 && hasMore && !loadingOlder) {
       void loadOlderMessages();
     }
@@ -1515,6 +1674,43 @@ export function TextChannelView({
       setUnseenBelowCount(0);
     }
   }
+
+  const isVirtualized = messages.length > VIRTUAL_THRESHOLD;
+  const effectiveStart = isVirtualized
+    ? Math.max(0, Math.min(virtualRange.start, Math.max(0, messages.length - 1)))
+    : 0;
+  const effectiveEnd = isVirtualized
+    ? Math.min(messages.length, Math.max(effectiveStart + 1, virtualRange.end))
+    : messages.length;
+
+  let topSpacerHeight = 0;
+  let bottomSpacerHeight = 0;
+  if (isVirtualized) {
+    for (let i = 0; i < effectiveStart; i++) {
+      topSpacerHeight += estimateRowHeight(messages, i);
+    }
+    for (let i = effectiveEnd; i < messages.length; i++) {
+      bottomSpacerHeight += estimateRowHeight(messages, i);
+    }
+  }
+
+  // Measure rendered message nodes after layout so spacers converge to exact heights.
+  useLayoutEffect(() => {
+    if (!isVirtualized) return;
+    const heights = rowHeightsRef.current;
+    for (let i = effectiveStart; i < effectiveEnd; i++) {
+      const msg = messages[i];
+      if (!msg) continue;
+      const article = document.getElementById(`msg-${msg.id}`);
+      if (!article) continue;
+      let h = article.getBoundingClientRect().height;
+      const prevEl = article.previousElementSibling;
+      if (prevEl && prevEl.getAttribute("role") === "separator") {
+        h += prevEl.getBoundingClientRect().height + 32; // separator + my-4 vertical margins
+      }
+      if (h > 0) heights.set(msg.id, h + 2); // include space-y-0.5 gap
+    }
+  }, [isVirtualized, effectiveStart, effectiveEnd, messages]);
 
   // Close lightbox on Escape
   useEffect(() => {
@@ -2345,43 +2541,56 @@ export function TextChannelView({
               </div>
             )}
 
-            {messages.map((msg, idx) => {
-              const prev = messages[idx - 1];
-              const showDateDivider =
-                !prev || getCalendarDayKey(msg.createdAt) !== getCalendarDayKey(prev.createdAt);
-              const isGrouped =
-                Boolean(prev) &&
-                !showDateDivider &&
-                prev.author.id === msg.author.id &&
-                !msg.replyTo &&
-                new Date(msg.createdAt).getTime() - new Date(prev.createdAt).getTime() <
-                  5 * 60 * 1000;
-              const isEditing = editingMessageId === msg.id;
-              return (
-                <MessageRow
-                  key={msg.id}
-                  msg={msg}
-                  liveMember={membersById.get(msg.author.id)}
-                  membersById={msg.reactions.length > 0 ? membersById : EMPTY_MEMBER_PROFILES}
-                  memberHandles={memberHandles}
-                  showDateDivider={showDateDivider}
-                  isGrouped={isGrouped}
-                  currentUserId={currentUser.id}
-                  currentUserRole={currentUser.role}
-                  isDm={isDm}
-                  canManageMessages={canManageMessages}
-                  highlighted={highlightedMessageId === msg.id}
-                  copied={copiedMessageId === msg.id}
-                  isEditing={isEditing}
-                  editDraft={isEditing ? editDraft : ""}
-                  savingEdit={isEditing ? savingEdit : false}
-                  density={density}
-                  textSizeClass={textSizeClass}
-                  animateIn={new Date(msg.createdAt).getTime() > liveBaseline}
-                  actions={rowActions}
-                />
-              );
-            })}
+            <div
+              className="space-y-0.5"
+              style={
+                isVirtualized
+                  ? {
+                      paddingTop: `${Math.round(topSpacerHeight)}px`,
+                      paddingBottom: `${Math.round(bottomSpacerHeight)}px`,
+                    }
+                  : undefined
+              }
+            >
+              {messages.slice(effectiveStart, effectiveEnd).map((msg, sliceIdx) => {
+                const idx = effectiveStart + sliceIdx;
+                const prev = messages[idx - 1];
+                const showDateDivider =
+                  !prev || getCalendarDayKey(msg.createdAt) !== getCalendarDayKey(prev.createdAt);
+                const isGrouped =
+                  Boolean(prev) &&
+                  !showDateDivider &&
+                  prev.author.id === msg.author.id &&
+                  !msg.replyTo &&
+                  new Date(msg.createdAt).getTime() - new Date(prev.createdAt).getTime() <
+                    5 * 60 * 1000;
+                const isEditing = editingMessageId === msg.id;
+                return (
+                  <MessageRow
+                    key={msg.id}
+                    msg={msg}
+                    liveMember={membersById.get(msg.author.id)}
+                    membersById={msg.reactions.length > 0 ? membersById : EMPTY_MEMBER_PROFILES}
+                    memberHandles={memberHandles}
+                    showDateDivider={showDateDivider}
+                    isGrouped={isGrouped}
+                    currentUserId={currentUser.id}
+                    currentUserRole={currentUser.role}
+                    isDm={isDm}
+                    canManageMessages={canManageMessages}
+                    highlighted={highlightedMessageId === msg.id}
+                    copied={copiedMessageId === msg.id}
+                    isEditing={isEditing}
+                    editDraft={isEditing ? editDraft : ""}
+                    savingEdit={isEditing ? savingEdit : false}
+                    density={density}
+                    textSizeClass={textSizeClass}
+                    animateIn={new Date(msg.createdAt).getTime() > liveBaseline}
+                    actions={rowActions}
+                  />
+                );
+              })}
+            </div>
           </>
         )}
       </div>
@@ -2439,6 +2648,14 @@ export function TextChannelView({
             </motion.div>
           )}
         </AnimatePresence>
+
+        {composerFirstLink && composerFirstLink !== dismissedPreviewUrl && (
+          <LinkPreviewCard
+            url={composerFirstLink}
+            compact
+            onDismiss={() => setDismissedPreviewUrl(composerFirstLink)}
+          />
+        )}
 
         <AnimatePresence>
           {pendingAttachments.length > 0 && (

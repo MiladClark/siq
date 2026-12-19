@@ -61,10 +61,12 @@ import {
   loadAppPreferences,
   patchAppPreferences,
   PREFS_UPDATED_EVENT,
+  recordSoundboardUse,
   type AppPreferences,
   type ScreenShareConfig,
   type VoiceAudioSettings,
 } from "@siq/shared/lib/preferences";
+import { playSoundboardClip } from "@siq/shared/lib/soundboard-audio";
 import {
   DEFAULT_SIQ_DSP_CONFIG,
   SIQ_DSP_PRESETS,
@@ -78,6 +80,8 @@ import {
   pickAvatarColor,
   type ChannelItem,
   type PublicUser,
+  type SoundboardPlayEvent,
+  type SoundboardSoundItem,
   type VoiceNetworkStats,
   type VoiceParticipantSummary,
 } from "@siq/shared/lib/types";
@@ -205,6 +209,13 @@ interface VoiceContextValue {
   toggleCamera: () => Promise<void>;
   switchCameraFacingMode: (target?: CameraFacingMode) => Promise<void>;
   enableCameraWithFacing: (facing: CameraFacingMode) => Promise<boolean>;
+  /** userId -> currently displaying soundboard pill (auto-clears after ~3.2s) */
+  activeSoundboardByUser: Record<string, SoundboardPlayEvent>;
+  /** Plays a soundboard clip (broadcasts to channel over DataPacket unless localOnly or outside voice) */
+  playSoundboardSound: (
+    sound: SoundboardSoundItem,
+    opts?: { localOnly?: boolean; currentUser?: { id: string; displayName: string } }
+  ) => Promise<boolean>;
   clearError: () => void;
   clearNotice: () => void;
 }
@@ -508,9 +519,136 @@ export function VoiceProvider({
   }, []);
   const previewTargetIdentityRef = useRef<string | null>(null);
   previewTargetIdentityRef.current = previewTargetIdentity;
+  const activeChannelRef = useRef<ChannelItem | null>(null);
+  activeChannelRef.current = activeChannel;
   const leaveVoiceChannelRef = useRef<(options?: { silent?: boolean }) => Promise<void>>(
     async () => {}
   );
+  const [activeSoundboardByUser, setActiveSoundboardByUser] = useState<
+    Record<string, SoundboardPlayEvent>
+  >({});
+  const soundboardTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
+  const soundboardCooldownRef = useRef(0);
+  const localSelfRef = useRef<{ id: string; displayName: string } | null>(null);
+
+  const clearSoundboardBadges = useCallback(() => {
+    for (const timer of soundboardTimersRef.current.values()) {
+      clearTimeout(timer);
+    }
+    soundboardTimersRef.current.clear();
+    setActiveSoundboardByUser({});
+  }, []);
+
+  const triggerSoundboardBadge = useCallback((ev: SoundboardPlayEvent) => {
+    if (!ev.byUserId) return;
+    setActiveSoundboardByUser((prev) => ({ ...prev, [ev.byUserId]: ev }));
+    const prevTimer = soundboardTimersRef.current.get(ev.byUserId);
+    if (prevTimer) clearTimeout(prevTimer);
+    const timer = setTimeout(() => {
+      soundboardTimersRef.current.delete(ev.byUserId);
+      setActiveSoundboardByUser((prev) => {
+        if (prev[ev.byUserId]?.playedAt !== ev.playedAt) return prev;
+        const next = { ...prev };
+        delete next[ev.byUserId];
+        return next;
+      });
+    }, 3200);
+    soundboardTimersRef.current.set(ev.byUserId, timer);
+  }, []);
+
+  const handleIncomingSoundboardRef = useRef<(raw: Partial<SoundboardPlayEvent>) => void>(() => {});
+  handleIncomingSoundboardRef.current = (raw) => {
+    if (
+      typeof raw.soundId !== "string" ||
+      typeof raw.url !== "string" ||
+      typeof raw.byUserId !== "string" ||
+      !raw.url
+    ) {
+      return;
+    }
+    if (localSelfRef.current?.id && raw.byUserId === localSelfRef.current.id) {
+      return;
+    }
+    const ev: SoundboardPlayEvent = {
+      soundId: raw.soundId,
+      serverId: typeof raw.serverId === "string" ? raw.serverId : "",
+      name: typeof raw.name === "string" ? raw.name : "Sound",
+      emoji: typeof raw.emoji === "string" ? raw.emoji : "🔊",
+      url: raw.url,
+      volume:
+        typeof raw.volume === "number" && Number.isFinite(raw.volume)
+          ? Math.max(0, Math.min(150, raw.volume))
+          : 100,
+      byUserId: raw.byUserId,
+      byDisplayName: typeof raw.byDisplayName === "string" ? raw.byDisplayName : "",
+      playedAt: typeof raw.playedAt === "number" ? raw.playedAt : Date.now(),
+    };
+    triggerSoundboardBadge(ev);
+    const prefs = loadAppPreferences();
+    void playSoundboardClip({
+      url: ev.url,
+      clipVolumePct: ev.volume,
+      localVolumePct: prefs.soundboardVolume,
+      localMuted: prefs.soundboardMuted,
+      isDeafened: isDeafenedRef.current,
+      nativeEngine: voiceControls?.nativeEngine,
+    });
+  };
+
+  useEffect(() => {
+    const localP = participants.find((p) => p.isLocal);
+    if (localP) {
+      localSelfRef.current = { id: localP.identity, displayName: localP.name };
+    }
+  }, [participants]);
+
+  useEffect(() => {
+    return () => {
+      for (const timer of soundboardTimersRef.current.values()) {
+        clearTimeout(timer);
+      }
+      soundboardTimersRef.current.clear();
+    };
+  }, []);
+
+  // Offline / reconnect / forced-disconnect watchdogs (Discord-style 6-8s grace before dropping cleanly)
+  useEffect(() => {
+    const inVoice =
+      Boolean(activeChannel) ||
+      connectionState !== ConnectionState.Disconnected;
+    if (!inVoice) return;
+
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    if (!networkOnline) {
+      timer = setTimeout(() => {
+        setNotice("Voice disconnected — internet connection lost.");
+        void leaveVoiceChannelRef.current();
+      }, 6000);
+    } else if (
+      connectionState === ConnectionState.Reconnecting ||
+      connectionState === ConnectionState.SignalReconnecting
+    ) {
+      timer = setTimeout(() => {
+        setNotice("Voice connection lost. Rejoin when ready.");
+        void leaveVoiceChannelRef.current();
+      }, 8000);
+    }
+
+    return () => {
+      if (timer) clearTimeout(timer);
+    };
+  }, [activeChannel, connectionState, networkOnline, setNotice]);
+
+  useEffect(() => {
+    const onForceDisconnect = (event: Event) => {
+      if (!activeChannelRef.current && !nativeActiveRef.current && !roomRef.current) return;
+      const detail = (event as CustomEvent<{ reason?: string }>).detail;
+      setNotice(detail?.reason || "Voice disconnected — connection to server lost.");
+      void leaveVoiceChannelRef.current();
+    };
+    window.addEventListener("siq:voice-force-disconnect", onForceDisconnect);
+    return () => window.removeEventListener("siq:voice-force-disconnect", onForceDisconnect);
+  }, [setNotice]);
 
   const [isMuted, setIsMuted] = useState(false);
   const [isDeafened, setIsDeafened] = useState(false);
@@ -932,7 +1070,8 @@ export function VoiceProvider({
             playSound("stream-stop");
             onOccupancyChanged?.();
           } else if (ev === "disconnected") {
-            if (nativeActiveRef.current && !switchingRef.current) {
+            if ((nativeActiveRef.current || Boolean(activeChannelRef.current)) && !switchingRef.current) {
+              const leftSlug = activeChannelRef.current?.slug ?? null;
               nativeActiveRef.current = false;
               native.releaseAllVideoTracks();
               playSound("leave");
@@ -942,8 +1081,16 @@ export function VoiceProvider({
               setActiveSpeakerIds(new Set());
               setNetworkStats(EMPTY_NETWORK_STATS);
               setWatchTargetIdentity(null);
+              setIsMuted(false);
+              setIsDeafened(false);
+              isDeafenedRef.current = false;
               setIsCameraOn(false);
+              clearSoundboardBadges();
               setIsScreenSharing(false);
+              setActiveNativeScreenTarget(null);
+              window.dispatchEvent(
+                new CustomEvent("siq:voice-self-left", { detail: { slug: leftSlug } })
+              );
               onOccupancyChanged?.();
             }
           }
@@ -958,6 +1105,10 @@ export function VoiceProvider({
               serverId?: string;
               channelName?: string;
             };
+            if (msg.type === "siq-soundboard") {
+              handleIncomingSoundboardRef.current(msg as Partial<SoundboardPlayEvent>);
+              return;
+            }
             if (msg.type === "siq-move" && msg.channelId) {
               window.dispatchEvent(
                 new CustomEvent("siq:voice-move", {
@@ -1927,7 +2078,10 @@ export function VoiceProvider({
     if (!room) return roomDisconnectRef.current;
     roomRef.current = null;
 
-    const closing = room.disconnect().finally(() => {
+    const closing = Promise.race([
+      room.disconnect(),
+      new Promise<void>((resolve) => setTimeout(resolve, 2000)),
+    ]).finally(() => {
       if (roomDisconnectRef.current === closing) roomDisconnectRef.current = null;
     });
     roomDisconnectRef.current = closing;
@@ -1936,11 +2090,13 @@ export function VoiceProvider({
 
   const leaveVoiceChannel = useCallback(
     async (options?: { silent?: boolean }) => {
+      const leftSlug = activeChannelRef.current?.slug ?? null;
       joinAttemptIdRef.current += 1;
       joinRequestRef.current?.controller.abort();
       joinRequestRef.current = null;
       switchingRef.current = false;
-      const hadRoom = Boolean(roomRef.current) || nativeActiveRef.current;
+      const hadRoom =
+        Boolean(roomRef.current) || nativeActiveRef.current || Boolean(leftSlug);
       const disconnect = disconnectCurrentRoom();
       setActiveChannel(null);
       setConnectionState(ConnectionState.Disconnected);
@@ -1953,12 +2109,91 @@ export function VoiceProvider({
       isDeafenedRef.current = false;
       setIsCameraOn(false);
       setIsScreenSharing(false);
+      setActiveNativeScreenTarget(null);
+      clearSoundboardBadges();
+      window.dispatchEvent(
+        new CustomEvent("siq:voice-self-left", { detail: { slug: leftSlug } })
+      );
       await disconnect?.catch(() => {});
       if (hadRoom && !options?.silent) playSound("leave");
       onOccupancyChanged?.();
       setTimeout(() => onOccupancyChanged?.(), 500);
     },
-    [disconnectCurrentRoom, onOccupancyChanged]
+    [disconnectCurrentRoom, onOccupancyChanged, clearSoundboardBadges]
+  );
+
+  const playSoundboardSound = useCallback(
+    async (
+      sound: SoundboardSoundItem,
+      opts?: { localOnly?: boolean; currentUser?: { id: string; displayName: string } }
+    ): Promise<boolean> => {
+      const localOnly = Boolean(opts?.localOnly);
+      const native = voiceControls?.nativeEngine;
+      const inVoice =
+        Boolean(activeChannelRef.current) &&
+        ((native && nativeActiveRef.current) || Boolean(roomRef.current));
+      const prefs = loadAppPreferences();
+
+      if (localOnly || !inVoice) {
+        await playSoundboardClip({
+          url: sound.url,
+          clipVolumePct: sound.volume,
+          localVolumePct: prefs.soundboardVolume > 0 ? prefs.soundboardVolume : 70,
+          localMuted: false,
+          isDeafened: false,
+          forceWebAudio: !inVoice,
+          nativeEngine: native,
+        });
+        return true;
+      }
+
+      const now = Date.now();
+      if (now - soundboardCooldownRef.current < 1800) {
+        return false;
+      }
+      soundboardCooldownRef.current = now;
+
+      const self = opts?.currentUser ?? localSelfRef.current;
+      const ev: SoundboardPlayEvent = {
+        soundId: sound.id,
+        serverId: sound.serverId,
+        name: sound.name,
+        emoji: sound.emoji,
+        url: sound.url,
+        volume: sound.volume,
+        byUserId: self?.id ?? "",
+        byDisplayName: self?.displayName ?? "",
+        playedAt: now,
+      };
+      if (ev.byUserId) triggerSoundboardBadge(ev);
+      recordSoundboardUse(sound.id);
+
+      const wirePayload = JSON.stringify({ type: "siq-soundboard", ...ev });
+      if (native && nativeActiveRef.current) {
+        void native.publishData(wirePayload, true).catch(() => {});
+      } else if (roomRef.current?.localParticipant) {
+        const bytes = new TextEncoder().encode(wirePayload);
+        void roomRef.current.localParticipant
+          .publishData(bytes, { reliable: true })
+          .catch(() => {});
+      }
+
+      void playSoundboardClip({
+        url: sound.url,
+        clipVolumePct: sound.volume,
+        localVolumePct: prefs.soundboardVolume,
+        localMuted: prefs.soundboardMuted,
+        isDeafened: isDeafenedRef.current,
+        nativeEngine: native,
+      });
+
+      void apiFetch(
+        `/api/servers/${encodeURIComponent(sound.serverId)}/soundboard/${encodeURIComponent(sound.id)}/play`,
+        { method: "POST" }
+      ).catch(() => {});
+      return true;
+    },
+    [triggerSoundboardBadge]
   );
 
   leaveVoiceChannelRef.current = leaveVoiceChannel;
@@ -2029,6 +2264,10 @@ export function VoiceProvider({
         }
       }
       if (options?.currentUser) {
+        localSelfRef.current = {
+          id: options.currentUser.id,
+          displayName: options.currentUser.displayName,
+        };
         optimisticList.push({
           identity: options.currentUser.id,
           name: options.currentUser.displayName,
@@ -2061,10 +2300,14 @@ export function VoiceProvider({
         if (url?.startsWith("wss://")) preconnect(url.replace(/^wss:/, "https:"));
 
         const tokenStartedAt = performance.now();
+        const tokenSignal =
+          typeof AbortSignal !== "undefined" && "any" in AbortSignal && "timeout" in AbortSignal
+            ? AbortSignal.any([request.controller.signal, AbortSignal.timeout(10_000)])
+            : request.controller.signal;
         const tokenRequest = apiFetch("/api/livekit/token", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          signal: request.controller.signal,
+          signal: tokenSignal,
           body: JSON.stringify(
             options?.dmConversationId
               ? { dmConversationId: options.dmConversationId }
@@ -2277,6 +2520,10 @@ export function VoiceProvider({
                 serverId?: string;
                 channelName?: string;
               };
+              if (msg.type === "siq-soundboard") {
+                handleIncomingSoundboardRef.current(msg as Partial<SoundboardPlayEvent>);
+                return;
+              }
               if (msg.type === "siq-move" && msg.channelId) {
                 window.dispatchEvent(
                   new CustomEvent("siq:voice-move", {
@@ -2308,21 +2555,43 @@ export function VoiceProvider({
           })
           .on(RoomEvent.Disconnected, () => {
             if (roomRef.current === room && !switchingRef.current) {
+              const leftSlug = activeChannelRef.current?.slug ?? null;
               roomRef.current = null;
               playSound("leave");
               setActiveChannel(null);
               setConnectionState(ConnectionState.Disconnected);
               setParticipants([]);
+              setActiveSpeakerIds(new Set());
               setNetworkStats(EMPTY_NETWORK_STATS);
               setWatchTargetIdentity(null);
+              setIsMuted(false);
+              setIsDeafened(false);
+              isDeafenedRef.current = false;
               setIsCameraOn(false);
+              clearSoundboardBadges();
               setIsScreenSharing(false);
+              window.dispatchEvent(
+                new CustomEvent("siq:voice-self-left", { detail: { slug: leftSlug } })
+              );
               onOccupancyChanged?.();
             }
           });
 
         const connectStartedAt = performance.now();
-        await room.connect(data.url, data.token, { autoSubscribe: false });
+        let connectTimer: ReturnType<typeof setTimeout> | undefined;
+        try {
+          await Promise.race([
+            room.connect(data.url, data.token, { autoSubscribe: false }),
+            new Promise<never>((_, reject) => {
+              connectTimer = setTimeout(
+                () => reject(new Error("Voice connection timed out. Check your internet connection.")),
+                12_000
+              );
+            }),
+          ]);
+        } finally {
+          if (connectTimer) clearTimeout(connectTimer);
+        }
         if (attemptId !== joinAttemptIdRef.current) return;
         syncTrackSubscriptions(room, watchTargetIdentityRef.current);
         const connectMs = Math.round(performance.now() - connectStartedAt);
@@ -3282,6 +3551,8 @@ export function VoiceProvider({
       toggleCamera,
       switchCameraFacingMode,
       enableCameraWithFacing,
+      activeSoundboardByUser,
+      playSoundboardSound,
       clearError: () => setError(null),
       clearNotice: () => setNotice(null),
     }),
@@ -3349,6 +3620,8 @@ export function VoiceProvider({
       toggleCamera,
       switchCameraFacingMode,
       enableCameraWithFacing,
+      activeSoundboardByUser,
+      playSoundboardSound,
       setError,
       setNotice,
     ]

@@ -43,6 +43,7 @@ export const users = pgTable("users", {
   avatarUrl: text("avatar_url"),
   bannerUrl: text("banner_url"),
   bio: text("bio"),
+  profileStyle: jsonb("profile_style").$type<Record<string, unknown> | null>(),
   presenceStatus: varchar("presence_status", { length: 16 })
     .$type<"online" | "idle" | "dnd" | "invisible">()
     .notNull()
@@ -303,7 +304,54 @@ export const messageReactions = pgTable(
   ]
 );
 
+export const soundboardSounds = pgTable(
+  "soundboard_sounds",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    serverId: uuid("server_id")
+      .notNull()
+      .references(() => servers.id, { onDelete: "cascade" }),
+    name: varchar("name", { length: 48 }).notNull(),
+    emoji: varchar("emoji", { length: 16 }).notNull().default("🔊"),
+    url: text("url").notNull(),
+    durationMs: integer("duration_ms").notNull().default(0),
+    sizeBytes: integer("size_bytes").notNull().default(0),
+    volume: integer("volume").notNull().default(100),
+    playCount: integer("play_count").notNull().default(0),
+    uploadedById: uuid("uploaded_by_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index("soundboard_sounds_server_created_idx").on(table.serverId, table.createdAt),
+    index("soundboard_sounds_server_plays_idx").on(table.serverId, table.playCount),
+  ]
+);
+
+export const cosmeticItems = pgTable(
+  "cosmetic_items",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    slot: varchar("slot", { length: 24 })
+      .$type<"nameplate" | "avatarDecoration" | "profileEffect">()
+      .notNull(),
+    label: varchar("label", { length: 48 }).notNull(),
+    url: text("url").notNull(),
+    staticUrl: text("static_url"),
+    palette: varchar("palette", { length: 16 }),
+    sizeBytes: integer("size_bytes").notNull().default(0),
+    createdById: uuid("created_by_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [index("cosmetic_items_slot_created_idx").on(table.slot, table.createdAt)]
+);
+
 export type User = typeof users.$inferSelect;
+export type CosmeticItem = typeof cosmeticItems.$inferSelect;
+export type SoundboardSound = typeof soundboardSounds.$inferSelect;
 export type Server = typeof servers.$inferSelect;
 export type ServerMember = typeof serverMembers.$inferSelect;
 export type Role = typeof roles.$inferSelect;

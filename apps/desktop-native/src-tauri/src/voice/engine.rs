@@ -658,9 +658,13 @@ mod imp {
             room_opts.adaptive_stream = false;
             room_opts.dynacast = true;
 
-            let (room, mut events) = Room::connect(&req.url, &req.token, room_opts)
-                .await
-                .map_err(|e| format!("Could not connect to voice server: {e}"))?;
+            let (room, mut events) = tokio::time::timeout(
+                Duration::from_secs(12),
+                Room::connect(&req.url, &req.token, room_opts),
+            )
+            .await
+            .map_err(|_| "Voice connection timed out. Check your internet connection.".to_string())?
+            .map_err(|e| format!("Could not connect to voice server: {e}"))?;
             let connect_ms = started.elapsed().as_millis() as u64;
             let room = Arc::new(room);
 
@@ -967,6 +971,8 @@ mod imp {
                         RoomEvent::Disconnected { .. } => {
                             Self::teardown_active_call(active, &pb_arc, &vs_clone);
                             *guard = None;
+                            drop(guard);
+                            let _ = app_ev.emit(EV_STATE, Self::disconnected_snapshot());
                             let _ = app_ev.emit(EV_PEER, "disconnected");
                             break;
                         }
@@ -1066,7 +1072,7 @@ mod imp {
                 }
             });
 
-            // Background task 3: fast initial (600ms) then 2s WebRTC telemetry + 18s reconnect watchdog
+            // Background task 3: fast initial (600ms) then 2s WebRTC telemetry + 8s reconnect / liveness watchdog
             let call_stats = self.call.clone();
             let pb_wd = self.playback.clone();
             let vs_wd = video_server.clone();
@@ -1074,6 +1080,8 @@ mod imp {
             let stats_task = tokio::spawn(async move {
                 tokio::time::sleep(Duration::from_millis(600)).await;
                 let mut interval = tokio::time::interval(Duration::from_secs(2));
+                let mut last_stats_ok = Instant::now();
+                let mut had_healthy_ice = false;
                 loop {
                     interval.tick().await;
                     let room_opt = {
@@ -1089,18 +1097,23 @@ mod imp {
                             let since = *active
                                 .reconnecting_since
                                 .get_or_insert_with(Instant::now);
-                            if since.elapsed() >= Duration::from_secs(18) {
-                                // Server restart or dead internet: drop cleanly to Disconnected (zero ghost user)
+                            if since.elapsed() >= Duration::from_secs(8) {
+                                // Server restart or dead internet: emit disconnected immediately before network close.
                                 let room_close = active.room.clone();
                                 Self::teardown_active_call(active, &pb_wd, &vs_wd);
                                 *guard = None;
                                 drop(guard);
-                                let _ = room_close.close().await;
+                                let _ = app_stats.emit(EV_STATE, Self::disconnected_snapshot());
                                 let _ = app_stats.emit(
                                     EV_NOTICE,
                                     "Voice connection lost. Rejoin when ready.".to_string(),
                                 );
                                 let _ = app_stats.emit(EV_PEER, "disconnected");
+                                let _ = tokio::time::timeout(
+                                    Duration::from_secs(2),
+                                    room_close.close(),
+                                )
+                                .await;
                                 break;
                             }
                             None
@@ -1108,6 +1121,7 @@ mod imp {
                             Self::teardown_active_call(active, &pb_wd, &vs_wd);
                             *guard = None;
                             drop(guard);
+                            let _ = app_stats.emit(EV_STATE, Self::disconnected_snapshot());
                             let _ = app_stats.emit(EV_PEER, "disconnected");
                             break;
                         } else {
@@ -1118,14 +1132,50 @@ mod imp {
                     let Some(room_ref) = room_opt else {
                         continue;
                     };
-                    if let Ok(sess_stats) = room_ref.get_stats().await {
-                        let mut combined = Vec::with_capacity(
-                            sess_stats.publisher_stats.len() + sess_stats.subscriber_stats.len(),
+                    match tokio::time::timeout(Duration::from_secs(3), room_ref.get_stats()).await {
+                        Ok(Ok(sess_stats)) => {
+                            let mut combined = Vec::with_capacity(
+                                sess_stats.publisher_stats.len()
+                                    + sess_stats.subscriber_stats.len(),
+                            );
+                            combined.extend(sess_stats.publisher_stats);
+                            combined.extend(sess_stats.subscriber_stats);
+                            let summary = summarize_stats(&combined);
+                            if summary.has_ice_ping {
+                                had_healthy_ice = true;
+                                last_stats_ok = Instant::now();
+                            } else if !had_healthy_ice {
+                                last_stats_ok = Instant::now();
+                            }
+                            let _ = app_stats.emit(EV_STATS, summary);
+                        }
+                        _ => {}
+                    }
+                    // If an established ICE connection stops producing RTT/stats for >= 10s,
+                    // treat the link as silently dead (e.g. unplugged cable / dropped Wi-Fi).
+                    if had_healthy_ice && last_stats_ok.elapsed() >= Duration::from_secs(10) {
+                        let room_close = {
+                            let mut guard = call_stats.lock().await;
+                            let Some(active) = guard.as_mut() else {
+                                break;
+                            };
+                            if active.gen != gen {
+                                break;
+                            }
+                            let rc = active.room.clone();
+                            Self::teardown_active_call(active, &pb_wd, &vs_wd);
+                            *guard = None;
+                            rc
+                        };
+                        let _ = app_stats.emit(EV_STATE, Self::disconnected_snapshot());
+                        let _ = app_stats.emit(
+                            EV_NOTICE,
+                            "Voice connection lost. Rejoin when ready.".to_string(),
                         );
-                        combined.extend(sess_stats.publisher_stats);
-                        combined.extend(sess_stats.subscriber_stats);
-                        let summary = summarize_stats(&combined);
-                        let _ = app_stats.emit(EV_STATS, summary);
+                        let _ = app_stats.emit(EV_PEER, "disconnected");
+                        let _ = tokio::time::timeout(Duration::from_secs(2), room_close.close())
+                            .await;
+                        break;
                     }
                 }
             });
@@ -1143,14 +1193,38 @@ mod imp {
             Ok(NativeJoinResponse { connect_ms })
         }
 
+        fn disconnected_snapshot() -> NativeRoomSnapshot {
+            NativeRoomSnapshot {
+                connection_state: "disconnected".to_string(),
+                participants: Vec::new(),
+                is_muted: false,
+                is_deafened: false,
+                is_camera_on: false,
+                is_screen_sharing: false,
+            }
+        }
+
         async fn leave_internal(&self, emit_disconnected: bool, app: Option<&AppHandle>) {
             let removed = self.call.lock().await.take();
+            if emit_disconnected {
+                if let Some(a) = app {
+                    let _ = a.emit(EV_STATE, Self::disconnected_snapshot());
+                }
+            }
             if let Some(mut active) = removed {
                 if let Some(sc) = active.screen_share.take() {
-                    sc.stop(&active.room).await;
+                    let _ = tokio::time::timeout(
+                        Duration::from_secs(1),
+                        sc.stop(&active.room),
+                    )
+                    .await;
                 }
                 if let Some(cam) = active.camera.take() {
-                    cam.stop(&active.room).await;
+                    let _ = tokio::time::timeout(
+                        Duration::from_secs(1),
+                        cam.stop(&active.room),
+                    )
+                    .await;
                 }
                 active.mic_capture.stop();
                 for (_, h) in active.remote_tasks.drain() {
@@ -1159,7 +1233,7 @@ mod imp {
                 for h in active.bg_tasks.drain(..) {
                     h.abort();
                 }
-                let _ = active.room.close().await;
+                let _ = tokio::time::timeout(Duration::from_secs(2), active.room.close()).await;
             }
             if let Some(ref pb) = *self.playback.lock() {
                 pb.clear_tracks();
@@ -1169,22 +1243,6 @@ mod imp {
             }
             let has_mic_test = self.mic_test.lock().await.is_some();
             self.maybe_stop_playback_if_idle(false, has_mic_test);
-
-            if emit_disconnected {
-                if let Some(a) = app {
-                    let _ = a.emit(
-                        EV_STATE,
-                        NativeRoomSnapshot {
-                            connection_state: "disconnected".to_string(),
-                            participants: Vec::new(),
-                            is_muted: false,
-                            is_deafened: false,
-                            is_camera_on: false,
-                            is_screen_sharing: false,
-                        },
-                    );
-                }
-            }
         }
 
         pub async fn leave(&self, app: AppHandle) {
@@ -1298,6 +1356,30 @@ mod imp {
                     }
                     active.mic_pub = Some(new_pub);
                 }
+            }
+        }
+
+        pub async fn publish_data(&self, payload: String, reliable: bool) -> Result<(), String> {
+            let room = {
+                let guard = self.call.lock().await;
+                let Some(active) = guard.as_ref() else {
+                    return Err("Not connected to voice.".to_string());
+                };
+                active.room.clone()
+            };
+            room.local_participant()
+                .publish_data(DataPacket {
+                    payload: payload.into_bytes(),
+                    reliable,
+                    ..Default::default()
+                })
+                .await
+                .map_err(|e| format!("Failed to publish data: {e}"))
+        }
+
+        pub fn play_soundboard_pcm16_24k(&self, bytes: &[u8], gain: f32) {
+            if let Some(ref pb) = *self.playback.lock() {
+                pb.push_soundboard_pcm16_24k(bytes, gain);
             }
         }
 

@@ -1,5 +1,37 @@
 export type PresenceStatus = "online" | "idle" | "dnd" | "invisible";
 
+export type DisplayNameStyleMode = "solid" | "gradient" | "neon" | "toon" | "prism";
+export type DisplayNameFontMode = "default" | "mono" | "serif" | "display";
+
+export interface CosmeticAssetRef {
+  kind: "preset" | "upload" | "external";
+  id?: string;
+  url: string;
+  staticUrl?: string | null;
+  label?: string;
+  palette?: string | null;
+}
+
+export interface DisplayNameStyleConfig {
+  mode: DisplayNameStyleMode;
+  primaryColor?: string | null;
+  secondaryColor?: string | null;
+  font?: DisplayNameFontMode;
+}
+
+export interface ProfileCardThemeConfig {
+  primaryHex: string;
+  accentHex: string;
+}
+
+export interface UserProfileStyle {
+  nameplate?: CosmeticAssetRef | null;
+  avatarDecoration?: CosmeticAssetRef | null;
+  profileEffect?: CosmeticAssetRef | null;
+  displayNameStyle?: DisplayNameStyleConfig | null;
+  cardTheme?: ProfileCardThemeConfig | null;
+}
+
 /** Public profile visible to all workspace members — NEVER includes email. */
 export interface PublicUser {
   id: string;
@@ -9,6 +41,7 @@ export interface PublicUser {
   avatarUrl: string | null;
   bannerUrl: string | null;
   bio: string | null;
+  profileStyle?: UserProfileStyle | null;
   presenceStatus: PresenceStatus;
   customActivity: string | null;
   role: "admin" | "member";
@@ -114,6 +147,40 @@ export interface MessageAttachment {
   name: string;
   contentType: string;
   size: number;
+}
+
+export interface LinkPreviewData {
+  url: string;
+  title: string;
+  description: string | null;
+  siteName: string;
+  image: string | null;
+}
+
+export interface SoundboardSoundItem {
+  id: string;
+  serverId: string;
+  name: string;
+  emoji: string;
+  url: string;
+  durationMs: number;
+  sizeBytes: number;
+  volume: number; // 0..150
+  playCount: number;
+  uploadedById: string | null;
+  createdAt: string;
+}
+
+export interface SoundboardPlayEvent {
+  soundId: string;
+  serverId: string;
+  name: string;
+  emoji: string;
+  url: string;
+  volume: number;
+  byUserId: string;
+  byDisplayName: string;
+  playedAt: number;
 }
 
 export interface MessageReplyPreview {

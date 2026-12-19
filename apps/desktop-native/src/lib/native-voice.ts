@@ -715,5 +715,18 @@ export function createNativeVoiceBridge(): NativeVoiceBridge {
         onSample(e.payload)
       );
     },
+
+    async publishData(payload: string, reliable: boolean): Promise<void> {
+      const { invoke } = await import("@tauri-apps/api/core");
+      await invoke("native_voice_publish_data", { payload, reliable });
+    },
+
+    async playSoundboardPcm16(pcmBytes: Uint8Array, gain: number): Promise<void> {
+      const { invoke } = await import("@tauri-apps/api/core");
+      const safeGain = Number.isFinite(gain) ? Math.max(0, Math.min(2, gain)) : 1;
+      await invoke("native_voice_play_soundboard", pcmBytes, {
+        headers: { "x-siq-gain": String(safeGain) },
+      });
+    },
   };
 }

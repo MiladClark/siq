@@ -44,6 +44,7 @@ import {
   useState,
 } from "react";
 import { Avatar } from "@siq/shared/components/ui/Avatar";
+import { CapsuleSlider } from "@siq/shared/components/ui/CapsuleSlider";
 import { BarVisualizer } from "@siq/shared/components/ui/BarVisualizer";
 import { type ContextMenuEntry, useContextMenu } from "@siq/shared/components/ui/ContextMenu";
 import { useConfirm } from "@siq/shared/components/ui/ConfirmDialog";
@@ -158,6 +159,7 @@ export function VoiceStage({
     toggleDeafen,
     toggleCamera,
     switchCameraFacingMode,
+    activeSoundboardByUser,
   } = useVoice();
 
   const [streamFit, setStreamFit] = useState<"contain" | "cover">("contain");
@@ -817,6 +819,7 @@ export function VoiceStage({
     const fresh = resolveMemberVisuals(p.identity, p);
     const isBeingWatched = focusedSharer?.identity === p.identity;
     const speaking = p.isSpeaking && !p.isMuted;
+    const sbEvent = activeSoundboardByUser[p.identity];
 
     if (compact) {
       return (
@@ -841,6 +844,14 @@ export function VoiceStage({
           <span dir="auto" className="max-w-28 truncate text-[12px] font-medium text-zinc-200">
             {p.isLocal ? "You" : fresh.name}
           </span>
+          {sbEvent && (
+            <span
+              title={`Playing ${sbEvent.name}`}
+              className="inline-flex h-5 shrink-0 items-center gap-1 rounded-full border border-emerald-500/40 bg-[var(--siq-raised)] px-1.5 text-[11px] font-medium text-emerald-200"
+            >
+              <span className="leading-none">{sbEvent.emoji}</span>
+            </span>
+          )}
           {p.isScreenSharing && !isBeingWatched && (
             <span className="siq-chip siq-chip-live !h-4 !px-1 !text-[8.5px]">LIVE</span>
           )}
@@ -918,6 +929,22 @@ export function VoiceStage({
             <SwitchCamera className={`size-4 ${isSwitchingCamera ? "animate-spin" : ""}`} />
           </button>
         )}
+
+        <AnimatePresence>
+          {sbEvent && (
+            <motion.div
+              key={`${sbEvent.soundId}-${sbEvent.playedAt}`}
+              initial={{ opacity: 0, y: -8, scale: 0.92 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: -6, scale: 0.94 }}
+              transition={{ duration: 0.18 }}
+              className="pointer-events-none absolute left-1/2 top-2.5 z-10 inline-flex max-w-[calc(100%-24px)] -translate-x-1/2 items-center gap-1.5 rounded-full border border-emerald-500/45 bg-[var(--siq-raised)] px-2.5 py-1 text-[12px] font-semibold text-zinc-100 shadow-[0_6px_20px_rgba(0,0,0,0.45)]"
+            >
+              <span className="shrink-0 text-[15px] leading-none">{sbEvent.emoji}</span>
+              <span className="truncate">{sbEvent.name}</span>
+            </motion.div>
+          )}
+        </AnimatePresence>
 
         <div className="pointer-events-none absolute inset-x-2.5 bottom-2.5 flex items-center justify-between gap-2">
           <span className="siq-glass-thin inline-flex min-w-0 items-center gap-1.5 rounded-[var(--siq-r-xs)] px-2 py-1">
@@ -1235,19 +1262,17 @@ export function VoiceStage({
                         <Volume2 className="size-4" />
                       )}
                     </StageToolButton>
-                    <input
-                      type="range"
+                    <CapsuleSlider
                       min={0}
                       max={2}
                       step={0.05}
                       aria-label="Stream volume"
                       value={streamAudioVol}
-                      onChange={(e) => {
-                        const v = Number(e.target.value);
+                      onChange={(v) => {
                         if (v > 0) prevStreamVolRef.current = v;
                         setUserVolume(streamAudioKey, v);
                       }}
-                      className="siq-range w-24"
+                      className="w-24"
                     />
                   </div>
                 ) : (

@@ -76,6 +76,12 @@ mod imp {
         last_loud_at: Option<Instant>,
     }
 
+    struct SoundboardClip {
+        samples: Vec<f32>, // mono 48 kHz
+        pos: usize,
+        gain: f32,
+    }
+
     struct MixerInner {
         tracks: HashMap<String, RemoteTrackChannel>,
         volumes: HashMap<String, f32>,
@@ -84,6 +90,8 @@ mod imp {
         /// Sidetone queue (mono 48 kHz f32) for Mic Test "Hear Myself"
         sidetone: VecDeque<f32>,
         sidetone_enabled: bool,
+        /// Active one-shot soundboard clips mixed straight into WASAPI playback
+        soundboard_clips: Vec<SoundboardClip>,
         /// Reverse speaker mix (mono 48 kHz i16) fed to WebRTC AEC3
         aec_reverse: VecDeque<i16>,
     }
@@ -108,6 +116,7 @@ mod imp {
                 deafened: false,
                 sidetone: VecDeque::with_capacity(4800),
                 sidetone_enabled: false,
+                soundboard_clips: Vec::new(),
                 aec_reverse: VecDeque::with_capacity(FRAME_SAMPLES * 8),
             }));
             let stop_flag = Arc::new(AtomicBool::new(false));
@@ -171,6 +180,39 @@ mod imp {
             for &s in samples {
                 g.sidetone.push_back(s);
             }
+        }
+
+        /// Mixes a mono 24 kHz 16-bit PCM soundboard clip directly into the shared WASAPI mixer.
+        pub fn push_soundboard_pcm16_24k(&self, bytes: &[u8], gain: f32) {
+            if bytes.len() < 4 || gain <= 0.0 {
+                return;
+            }
+            let src_len = (bytes.len() / 2).min(24_000 * 6);
+            if src_len == 0 {
+                return;
+            }
+            // Linearly upsample 24 kHz -> 48 kHz once at enqueue time.
+            let mut samples = Vec::with_capacity(src_len * 2);
+            let read_f32 = |idx: usize| -> f32 {
+                let off = idx * 2;
+                i16::from_le_bytes([bytes[off], bytes[off + 1]]) as f32 / 32768.0
+            };
+            let mut prev = read_f32(0);
+            for i in 0..src_len {
+                let cur = read_f32(i);
+                samples.push(prev);
+                samples.push((prev + cur) * 0.5);
+                prev = cur;
+            }
+            let mut g = self.inner.lock();
+            if g.soundboard_clips.len() >= 8 {
+                g.soundboard_clips.remove(0);
+            }
+            g.soundboard_clips.push(SoundboardClip {
+                samples,
+                pos: 0,
+                gain: gain.clamp(0.0, 2.0),
+            });
         }
 
         pub fn push_remote_frame(
@@ -409,6 +451,7 @@ mod imp {
                     let out_scale = mix.output_volume_pct / 100.0;
                     let has_tracks = !mix.tracks.is_empty();
                     let has_sidetone = mix.sidetone_enabled && !mix.sidetone.is_empty();
+                    let has_soundboard = !deafened && !mix.soundboard_clips.is_empty();
 
                     // Precompute target gain per track
                     let mut target_gains: Vec<(String, f32)> = Vec::with_capacity(mix.tracks.len());
@@ -462,6 +505,17 @@ mod imp {
                             }
                         }
 
+                        if has_soundboard {
+                            for clip in &mut mix.soundboard_clips {
+                                if clip.pos < clip.samples.len() {
+                                    let s = clip.samples[clip.pos] * clip.gain * out_scale;
+                                    clip.pos += 1;
+                                    sum_l += s;
+                                    sum_r += s;
+                                }
+                            }
+                        }
+
                         // Master brick-wall limiter (-1.5 dBFS ≈ 0.841)
                         let peak = sum_l.abs().max(sum_r.abs());
                         let ceil = 0.841f32;
@@ -482,6 +536,10 @@ mod imp {
                             let mono = ((out_l + out_r) * 0.5).clamp(-1.0, 1.0);
                             mix.aec_reverse.push_back((mono * 32767.0) as i16);
                         }
+                    }
+
+                    if !mix.soundboard_clips.is_empty() {
+                        mix.soundboard_clips.retain(|c| c.pos < c.samples.len());
                     }
                 }
 

@@ -55,6 +55,48 @@ export const loginSchema = z
     message: "Username or email is required.",
   });
 
+const cosmeticUrlSchema = z
+  .string()
+  .max(512)
+  .refine(
+    (val) =>
+      val.startsWith("preset:") ||
+      val.startsWith("/api/uploads/") ||
+      val.startsWith("https://"),
+    "Invalid cosmetic URL."
+  );
+
+const cosmeticRefSchema = z.object({
+  kind: z.enum(["preset", "upload"]),
+  id: z.string().max(80).optional(),
+  url: cosmeticUrlSchema,
+  staticUrl: cosmeticUrlSchema.nullable().optional(),
+  label: z.string().max(64).optional(),
+  palette: z.string().regex(/^#[0-9A-Fa-f]{6}$/).nullable().optional(),
+});
+
+const profileStyleSchema = z.object({
+  nameplate: cosmeticRefSchema.nullable().optional(),
+  avatarDecoration: cosmeticRefSchema.nullable().optional(),
+  profileEffect: cosmeticRefSchema.nullable().optional(),
+  displayNameStyle: z
+    .object({
+      mode: z.enum(["solid", "gradient", "neon", "toon", "prism"]),
+      primaryColor: z.string().regex(/^#[0-9A-Fa-f]{6}$/).nullable().optional(),
+      secondaryColor: z.string().regex(/^#[0-9A-Fa-f]{6}$/).nullable().optional(),
+      font: z.enum(["default", "mono", "serif", "display"]).optional(),
+    })
+    .nullable()
+    .optional(),
+  cardTheme: z
+    .object({
+      primaryHex: z.string().regex(/^#[0-9A-Fa-f]{6}$/),
+      accentHex: z.string().regex(/^#[0-9A-Fa-f]{6}$/),
+    })
+    .nullable()
+    .optional(),
+});
+
 export const updateProfileSchema = z.object({
   displayName: displayNameSchema.optional(),
   email: emailSchema.optional(),
@@ -65,6 +107,7 @@ export const updateProfileSchema = z.object({
   avatarUrl: mediaUrlSchema.nullable().optional(),
   bannerUrl: mediaUrlSchema.nullable().optional(),
   bio: z.string().trim().max(220, "Bio must be at most 220 characters.").nullable().optional(),
+  profileStyle: profileStyleSchema.nullable().optional(),
   presenceStatus: z.enum(["online", "idle", "dnd", "invisible"]).optional(),
   customActivity: z
     .string()

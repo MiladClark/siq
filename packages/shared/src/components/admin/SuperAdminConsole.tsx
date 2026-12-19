@@ -30,6 +30,7 @@ import {
   Search,
   Server,
   Shield,
+  Sparkles,
   Trash2,
   UserPlus,
   Users,
@@ -51,8 +52,9 @@ import {
   ServerInspectorPanel,
   UserInspectorPanel,
 } from "./SuperAdminInspector";
+import { SuperAdminCosmeticsPanel } from "./SuperAdminCosmeticsPanel";
 
-type AdminTab = "overview" | "servers" | "users" | "invites";
+type AdminTab = "overview" | "servers" | "users" | "invites" | "cosmetics";
 type ActivityFilter = "all" | "user_registered" | "server_created" | "member_joined";
 type ServerSort = "newest" | "members" | "messages" | "activity";
 type UserFilter = "all" | "online" | "owners" | "no_servers" | "google" | "password";
@@ -448,6 +450,7 @@ function SuperAdminConsoleInner({
     { id: "servers", label: "Servers", icon: Server, badge: data.stats.totalServers },
     { id: "users", label: "Users", icon: Users, badge: data.stats.totalUsers },
     { id: "invites", label: "Invites", icon: Link2, badge: data.stats.activeInvites },
+    { id: "cosmetics", label: "Cosmetics Bank", icon: Sparkles },
   ];
 
   const searchPlaceholder: Record<AdminTab, string> = {
@@ -455,6 +458,7 @@ function SuperAdminConsoleInner({
     servers: "Search servers by name, tag, owner, or joined member...",
     users: "Search users by name, @username, email, or server...",
     invites: "Search invite codes by code, server, or creator...",
+    cosmetics: "Manage global Nameplates, Frames & Profile Effects",
   };
 
   return (
@@ -1479,6 +1483,11 @@ function SuperAdminConsoleInner({
                 </table>
               </div>
             </div>
+          )}
+
+          {/* COSMETICS BANK VIEW (Super Admin Only) */}
+          {activeTab === "cosmetics" && (
+            <SuperAdminCosmeticsPanel onToast={pushToast} />
           )}
         </main>
       </div>

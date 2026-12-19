@@ -37,6 +37,19 @@ export function mentionsUsername(text: string, username: string) {
   );
 }
 
+export function extractFirstLink(text: string): string | null {
+  for (const part of splitMessageText(text)) {
+    if (part.kind === "link") {
+      // Strip trailing punctuation commonly attached to pasted URLs in prose.
+      const cleaned = part.text.replace(/[),.;:!?]+$/, "");
+      if (cleaned.startsWith("http://") || cleaned.startsWith("https://")) {
+        return cleaned;
+      }
+    }
+  }
+  return null;
+}
+
 export function getMentionDraft(text: string, caret: number) {
   const beforeCaret = text.slice(0, caret);
   const match = beforeCaret.match(/(?<![\p{L}\p{N}\p{M}_@.-])@([a-z0-9_-]{0,32})$/iu);

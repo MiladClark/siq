@@ -92,6 +92,21 @@ export function setSoundPrefs(next: Partial<SoundPrefs>): SoundPrefs {
   return merged;
 }
 
+function isTauriDesktop(): boolean {
+  return typeof window !== "undefined" && ("__TAURI_INTERNALS__" in window || "__TAURI__" in window);
+}
+
+function invokeDesktopSound(cmd: string, args: Record<string, unknown>): void {
+  const internals = (
+    window as unknown as {
+      __TAURI_INTERNALS__?: { invoke?: (command: string, payload?: Record<string, unknown>) => Promise<unknown> };
+    }
+  ).__TAURI_INTERNALS__;
+  if (typeof internals?.invoke === "function") {
+    void internals.invoke(cmd, args).catch(() => {});
+  }
+}
+
 function baseAudio(path: string): HTMLAudioElement {
   let base = audioPool.get(path);
   if (!base) {
@@ -104,7 +119,7 @@ function baseAudio(path: string): HTMLAudioElement {
 
 /** Warms the cache so the first click/join plays without a network delay */
 export function preloadSounds(): void {
-  if (typeof window === "undefined") return;
+  if (typeof window === "undefined" || isTauriDesktop()) return;
   for (const path of new Set([...Object.values(SOUND_PATHS), RINGTONE_PATH])) {
     baseAudio(path).load();
   }
@@ -114,6 +129,11 @@ export function playSound(name: SoundEffectName): void {
   if (typeof window === "undefined") return;
   const prefs = getSoundPrefs();
   if (!prefs.enabled || prefs.volume <= 0) return;
+
+  if (isTauriDesktop()) {
+    invokeDesktopSound("desktop_play_sound", { name, volume: prefs.volume });
+    return;
+  }
 
   try {
     const instance = baseAudio(SOUND_PATHS[name]).cloneNode(true) as HTMLAudioElement;
@@ -157,22 +177,54 @@ function stopLoop(el: HTMLAudioElement | null) {
   el.load();
 }
 
+let nativeRingMode: "none" | "incoming" | "outgoing" = "none";
+
 export function startIncomingRingtone(): void {
-  if (typeof window === "undefined" || incomingRing) return;
+  if (typeof window === "undefined") return;
+  if (isTauriDesktop()) {
+    const prefs = getSoundPrefs();
+    if (!prefs.enabled || prefs.volume <= 0 || nativeRingMode === "incoming") return;
+    nativeRingMode = "incoming";
+    invokeDesktopSound("desktop_set_ringtone", { mode: "incoming", volume: prefs.volume });
+    return;
+  }
+  if (incomingRing) return;
   incomingRing = startLoop(1);
 }
 
 export function stopIncomingRingtone(): void {
+  if (isTauriDesktop()) {
+    if (nativeRingMode === "incoming") {
+      nativeRingMode = "none";
+      invokeDesktopSound("desktop_set_ringtone", { mode: "none", volume: 0 });
+    }
+    return;
+  }
   stopLoop(incomingRing);
   incomingRing = null;
 }
 
 export function startOutgoingRingtone(): void {
-  if (typeof window === "undefined" || outgoingRing) return;
+  if (typeof window === "undefined") return;
+  if (isTauriDesktop()) {
+    const prefs = getSoundPrefs();
+    if (!prefs.enabled || prefs.volume <= 0 || nativeRingMode === "outgoing") return;
+    nativeRingMode = "outgoing";
+    invokeDesktopSound("desktop_set_ringtone", { mode: "outgoing", volume: prefs.volume });
+    return;
+  }
+  if (outgoingRing) return;
   outgoingRing = startLoop(0.6);
 }
 
 export function stopOutgoingRingtone(): void {
+  if (isTauriDesktop()) {
+    if (nativeRingMode === "outgoing") {
+      nativeRingMode = "none";
+      invokeDesktopSound("desktop_set_ringtone", { mode: "none", volume: 0 });
+    }
+    return;
+  }
   stopLoop(outgoingRing);
   outgoingRing = null;
 }

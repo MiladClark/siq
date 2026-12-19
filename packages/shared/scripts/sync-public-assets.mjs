@@ -5,7 +5,30 @@ import { fileURLToPath } from "node:url";
 
 const destination = process.argv[2];
 if (!destination) {
-  throw new Error("Usage: siq-sync-assets <destination>");
+  throw new Error("Usage: siq-sync-assets <destination> [--sounds-only]");
+}
+
+const soundsOnly = process.argv.includes("--sounds-only");
+const desktopClean = process.argv.includes("--desktop-clean");
+
+if (desktopClean) {
+  // Windows desktop embeds UI sounds natively in Rust and runs audio DSP in Rust,
+  // so neither browser audio-worklets (incl. 33 MB df3.wasm) nor WAV copies are needed in `out/`.
+  for (const dir of ["audio-worklets", "sounds"]) {
+    const stale = resolve(destination, dir);
+    if (existsSync(stale)) rmSync(stale, { recursive: true, force: true });
+  }
+  process.exit(0);
+}
+
+if (soundsOnly) {
+  // Desktop native runs audio DSP in Rust and never needs browser audio worklets or df3.wasm.
+  cpSync(new URL("../assets/sounds/", import.meta.url), resolve(destination, "sounds"), {
+    recursive: true,
+  });
+  const staleWorklets = resolve(destination, "audio-worklets");
+  if (existsSync(staleWorklets)) rmSync(staleWorklets, { recursive: true, force: true });
+  process.exit(0);
 }
 
 for (const directory of ["audio-worklets", "sounds"]) {

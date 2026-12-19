@@ -19,6 +19,7 @@ import {
   useState,
 } from "react";
 import { playSound } from "@siq/shared/lib/sounds";
+import { CapsuleSlider } from "@siq/shared/components/ui/CapsuleSlider";
 
 // Glass menu pops out of the exact cursor point, then its rows cascade in
 const MENU_VARIANTS: Variants = {
@@ -502,18 +503,17 @@ function ContextMenuSliderRow({
           {Math.round(val * 100)}%
         </span>
       </div>
-      <input
-        type="range"
+      <CapsuleSlider
+        value={val}
         min={entry.min ?? 0}
         max={entry.max ?? 2}
         step={entry.step ?? 0.05}
-        value={val}
-        onChange={(e) => {
-          const next = Number(e.target.value);
+        aria-label={entry.label}
+        onChange={(next) => {
           setVal(next);
           entry.onChange(next);
         }}
-        className="h-1.5 w-full cursor-pointer accent-emerald-500"
+        className="w-full"
       />
     </div>
   );

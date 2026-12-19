@@ -118,6 +118,34 @@ pub async fn native_voice_update_audio_config(
 }
 
 #[tauri::command]
+pub async fn native_voice_publish_data(
+    engine: State<'_, NativeVoiceEngine>,
+    payload: String,
+    reliable: bool,
+) -> Result<(), String> {
+    engine.publish_data(payload, reliable).await
+}
+
+#[tauri::command]
+pub fn native_voice_play_soundboard(
+    engine: State<'_, NativeVoiceEngine>,
+    request: tauri::ipc::Request<'_>,
+) -> Result<(), String> {
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
+        return Err("Expected raw PCM audio bytes.".into());
+    };
+    let gain = request
+        .headers()
+        .get("x-siq-gain")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.parse::<f32>().ok())
+        .unwrap_or(1.0)
+        .clamp(0.0, 2.0);
+    engine.play_soundboard_pcm16_24k(bytes, gain);
+    Ok(())
+}
+
+#[tauri::command]
 pub async fn native_voice_set_volumes(
     engine: State<'_, NativeVoiceEngine>,
     volumes: HashMap<String, f32>,

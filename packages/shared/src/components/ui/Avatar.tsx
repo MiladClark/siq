@@ -1,7 +1,8 @@
 "use client";
 
 import { mediaUrl } from "@/lib/client-api";
-import type { PresenceStatus } from "@siq/shared/lib/types";
+import { AvatarDecorationLayer } from "@siq/shared/components/ui/ProfileCosmetics";
+import type { CosmeticAssetRef, PresenceStatus } from "@siq/shared/lib/types";
 
 export type AvatarStatus = Exclude<PresenceStatus, "invisible"> | "offline";
 
@@ -15,6 +16,8 @@ interface AvatarProps {
   speaking?: boolean;
   speakingOffsetClassName?: string;
   ringClassName?: string;
+  decoration?: CosmeticAssetRef | null;
+  animateDecoration?: boolean;
 }
 
 const SIZE_CLASSES = {
@@ -63,6 +66,8 @@ export function Avatar({
   speaking = false,
   speakingOffsetClassName = "ring-offset-[#0E0F12]",
   ringClassName = "ring-[#0E0F12]",
+  decoration = null,
+  animateDecoration = false,
 }: AvatarProps) {
   const resolvedStatus: AvatarStatus | undefined =
     status !== undefined ? status : online !== undefined ? (online ? "online" : "offline") : undefined;
@@ -103,10 +108,13 @@ export function Avatar({
           {getInitials(name)}
         </span>
       )}
+      {decoration && (
+        <AvatarDecorationLayer decoration={decoration} animate={animateDecoration} />
+      )}
       {resolvedStatus !== undefined && (
         <span
           title={statusTitle}
-          className={`absolute -bottom-0.5 -right-0.5 flex items-center justify-center ${DOT_CLASSES[size]} rounded-full ring-2 ${ringClassName} ${
+          className={`absolute -bottom-0.5 -right-0.5 z-20 flex items-center justify-center ${DOT_CLASSES[size]} rounded-full ring-2 ${ringClassName} ${
             resolvedStatus === "online"
               ? "bg-green-500"
               : resolvedStatus === "idle"

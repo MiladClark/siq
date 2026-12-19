@@ -37,6 +37,7 @@ RUN pnpm build
 
 FROM base AS runner
 WORKDIR /app
+RUN apk add --no-cache ffmpeg
 ENV NODE_ENV=production
 ENV NEXT_TELEMETRY_DISABLED=1
 COPY --from=builder /app/apps/web/.next/standalone ./

@@ -1,7 +1,7 @@
-import { and, eq, ne } from "drizzle-orm";
+import { and, eq, inArray, ne } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { getDb, isDatabaseConfigured } from "@/db";
-import { users } from "@/db/schema";
+import { cosmeticItems, users } from "@/db/schema";
 import { getCurrentUser, serializePrivateUser } from "@/lib/auth";
 import { updateProfileSchema } from "@/lib/validators";
 
@@ -52,6 +52,38 @@ export async function PATCH(request: Request) {
     }
     if (parsed.data.bio !== undefined) {
       updates.bio = parsed.data.bio ? parsed.data.bio : null;
+    }
+    if (parsed.data.profileStyle !== undefined) {
+      const incoming = parsed.data.profileStyle;
+      if (incoming) {
+        // Strictly reject any non-preset cosmetic URL that is not in the Super Admin global bank
+        const refsToCheck: Array<{ slot: "nameplate" | "avatarDecoration" | "profileEffect"; url: string }> = [];
+        for (const slot of ["nameplate", "avatarDecoration", "profileEffect"] as const) {
+          const ref = incoming[slot];
+          if (ref && !ref.url.startsWith("preset:")) {
+            refsToCheck.push({ slot, url: ref.url });
+          }
+        }
+        if (refsToCheck.length > 0) {
+          const urls = refsToCheck.map((r) => r.url);
+          const bankRows = await db
+            .select({ slot: cosmeticItems.slot, url: cosmeticItems.url })
+            .from(cosmeticItems)
+            .where(inArray(cosmeticItems.url, urls));
+          const allowed = new Set(bankRows.map((r) => `${r.slot}:${r.url}`));
+          for (const check of refsToCheck) {
+            if (!allowed.has(`${check.slot}:${check.url}`)) {
+              return NextResponse.json(
+                { error: "Only items from the official SIQ cosmetic bank are allowed." },
+                { status: 400 }
+              );
+            }
+          }
+        }
+      }
+      updates.profileStyle = incoming
+        ? (incoming as Record<string, unknown>)
+        : null;
     }
     if (parsed.data.presenceStatus !== undefined) {
       updates.presenceStatus = parsed.data.presenceStatus;

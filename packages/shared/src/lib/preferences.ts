@@ -63,7 +63,6 @@ export interface ScreenShareConfig {
 export type MessageDensity = "comfortable" | "compact";
 export type TextScale = "sm" | "md" | "lg";
 export type AppColorMode = "dark" | "light";
-export type AppFontPreset = "geist" | "plex" | "manrope" | "rubik";
 export type AppThemeId =
   | "onyx"
   | "cobalt"
@@ -75,50 +74,6 @@ export type AppThemeId =
   | "sunset"
   | "cotton"
   | "aurora";
-
-export interface FontPresetMeta {
-  id: AppFontPreset;
-  name: string;
-  subtitle: string;
-  sampleEn: string;
-  sampleFa: string;
-  cssFamily: string;
-}
-
-export const APP_FONT_PRESETS: FontPresetMeta[] = [
-  {
-    id: "geist",
-    name: "Geist × Milad",
-    subtitle: "Studio Precision · Default",
-    sampleEn: "Crystal voice · 14ms",
-    sampleFa: "صدای شفاف استودیویی",
-    cssFamily: "var(--font-milad), var(--font-geist-sans), sans-serif",
-  },
-  {
-    id: "plex",
-    name: "IBM Plex × Milad",
-    subtitle: "Technical · Engineering",
-    sampleEn: "Crystal voice · 14ms",
-    sampleFa: "صدای شفاف استودیویی",
-    cssFamily: "var(--font-milad), var(--font-ibm-plex), sans-serif",
-  },
-  {
-    id: "manrope",
-    name: "Manrope × Milad",
-    subtitle: "Balanced · Effortless Read",
-    sampleEn: "Crystal voice · 14ms",
-    sampleFa: "صدای شفاف استودیویی",
-    cssFamily: "var(--font-milad), var(--font-manrope), sans-serif",
-  },
-  {
-    id: "rubik",
-    name: "Rubik × Milad",
-    subtitle: "Soft Geometric · Rounded",
-    sampleEn: "Crystal voice · 14ms",
-    sampleFa: "صدای شفاف استودیویی",
-    cssFamily: "var(--font-milad), var(--font-rubik), sans-serif",
-  },
-];
 
 export interface ThemeModePalette {
   frame: string;
@@ -509,6 +464,12 @@ export interface LastVoiceChannelRef {
   dmConversationId?: string | null;
 }
 
+export interface SoundboardRecentEntry {
+  id: string;
+  count: number;
+  lastAt: number;
+}
+
 export interface AppPreferences {
   noiseMode: NoiseCancellationMode;
   echoCancellation: boolean;
@@ -523,7 +484,6 @@ export interface AppPreferences {
   messageDensity: MessageDensity;
   textScale: TextScale;
   colorMode: AppColorMode;
-  fontPreset: AppFontPreset;
   theme: AppThemeId;
   customAccentHex: string | null;
   /** Optional custom gradient start background color */
@@ -545,6 +505,14 @@ export interface AppPreferences {
   showMembersSidebar: boolean;
   screenShareConfig: ScreenShareConfig;
   hotkeys: AppHotkeys;
+  /** Local-only Soundboard volume (0 – 100) */
+  soundboardVolume: number;
+  /** Local-only Soundboard mute toggle (does not mute others) */
+  soundboardMuted: boolean;
+  /** Per-sound hotkeys: soundId -> normalized shortcut combo */
+  soundboardHotkeys: Record<string, string>;
+  /** Local usage stats powering Hover quick-pick & Frequently Used section */
+  soundboardRecents: SoundboardRecentEntry[];
 }
 
 export const DEFAULT_SCREEN_SHARE_CONFIG: ScreenShareConfig = {
@@ -570,7 +538,6 @@ export const DEFAULT_APP_PREFERENCES: AppPreferences = {
   messageDensity: "comfortable",
   textScale: "md",
   colorMode: "dark",
-  fontPreset: "geist",
   theme: DEFAULT_APP_THEME,
   customAccentHex: null,
   customBgHex: null,
@@ -585,6 +552,10 @@ export const DEFAULT_APP_PREFERENCES: AppPreferences = {
   showMembersSidebar: true,
   screenShareConfig: DEFAULT_SCREEN_SHARE_CONFIG,
   hotkeys: DEFAULT_APP_HOTKEYS,
+  soundboardVolume: 80,
+  soundboardMuted: false,
+  soundboardHotkeys: {},
+  soundboardRecents: [],
 };
 
 const STORAGE_KEY = "siq_app_prefs_v1";
@@ -744,6 +715,35 @@ function parsePreferencesJson(raw: string | null): { prefs: AppPreferences; upda
             ? normalizeHotkeyCombo(parsed.hotkeys.disconnectVoice)
             : DEFAULT_APP_HOTKEYS.disconnectVoice,
       },
+      soundboardVolume:
+        typeof parsed.soundboardVolume === "number" && Number.isFinite(parsed.soundboardVolume)
+          ? Math.max(0, Math.min(100, Math.round(parsed.soundboardVolume)))
+          : defaults.soundboardVolume,
+      soundboardMuted: parsed.soundboardMuted === true,
+      soundboardHotkeys:
+        parsed.soundboardHotkeys && typeof parsed.soundboardHotkeys === "object"
+          ? Object.fromEntries(
+              Object.entries(parsed.soundboardHotkeys)
+                .filter((entry): entry is [string, string] => typeof entry[0] === "string" && typeof entry[1] === "string")
+                .map(([k, v]) => [k, normalizeHotkeyCombo(v)])
+                .filter(([, v]) => v.length > 0)
+            )
+          : {},
+      soundboardRecents: Array.isArray(parsed.soundboardRecents)
+        ? parsed.soundboardRecents
+            .filter(
+              (r): r is SoundboardRecentEntry =>
+                Boolean(r) &&
+                typeof r === "object" &&
+                typeof r.id === "string" &&
+                r.id.length > 0 &&
+                typeof r.count === "number" &&
+                Number.isFinite(r.count) &&
+                typeof r.lastAt === "number" &&
+                Number.isFinite(r.lastAt)
+            )
+            .slice(0, 24)
+        : [],
     };
     const updatedAt =
       typeof parsed._updatedAt === "number" && Number.isFinite(parsed._updatedAt)
@@ -913,7 +913,6 @@ export function applyAppearancePreferences(
   prefs: Pick<
     AppPreferences,
     | "colorMode"
-    | "fontPreset"
     | "theme"
     | "customAccentHex"
     | "customBgHex"
@@ -928,7 +927,6 @@ export function applyAppearancePreferences(
   root.dataset.mode = mode;
   root.classList.toggle("dark", mode === "dark");
   root.classList.toggle("light", mode === "light");
-  root.dataset.font = prefs.fontPreset || "geist";
   root.dataset.theme = prefs.theme || DEFAULT_APP_THEME;
   const reduceMotion = Boolean(prefs.reduceMotion);
   root.dataset.motion = reduceMotion ? "reduced" : "full";
@@ -1087,9 +1085,30 @@ export function patchAppPreferences(patch: Partial<AppPreferences>): AppPreferen
       ? { ...latest.screenShareConfig, ...patch.screenShareConfig }
       : latest.screenShareConfig,
     hotkeys: patch.hotkeys ? { ...latest.hotkeys, ...patch.hotkeys } : latest.hotkeys,
+    soundboardHotkeys: patch.soundboardHotkeys
+      ? Object.fromEntries(
+          Object.entries(patch.soundboardHotkeys).filter(([, v]) => typeof v === "string" && v.trim().length > 0)
+        )
+      : latest.soundboardHotkeys,
   };
   saveAppPreferences(next);
   return next;
+}
+
+export function recordSoundboardUse(soundId: string): AppPreferences {
+  const latest = loadAppPreferences();
+  const now = Date.now();
+  const existing = latest.soundboardRecents.find((r) => r.id === soundId);
+  const rest = latest.soundboardRecents.filter((r) => r.id !== soundId);
+  const nextEntry: SoundboardRecentEntry = {
+    id: soundId,
+    count: (existing?.count ?? 0) + 1,
+    lastAt: now,
+  };
+  const nextRecents = [nextEntry, ...rest]
+    .sort((a, b) => b.lastAt - a.lastAt)
+    .slice(0, 24);
+  return patchAppPreferences({ soundboardRecents: nextRecents });
 }
 
 export function clearLocalWorkspaceData(): void {

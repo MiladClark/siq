@@ -10,6 +10,7 @@ import android.net.Uri;
 import android.os.*;
 import android.view.*;
 import android.webkit.*;
+import android.widget.FrameLayout;
 import org.json.JSONObject;
 import java.io.*;
 import java.util.*;
@@ -33,8 +34,11 @@ public final class MainActivity extends Activity {
         super.onCreate(state);
         store = new SessionStore(this);
         checkIncoming(getIntent());
+        FrameLayout viewport = new FrameLayout(this);
+        viewport.setBackgroundColor(0xff09090b);
         web = new WebView(this);
         web.setBackgroundColor(0xff09090b);
+        viewport.addView(web, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
         WebSettings settings = web.getSettings();
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
@@ -48,14 +52,18 @@ public final class MainActivity extends Activity {
         web.addJavascriptInterface(new Bridge(), "SiqAndroid");
         if (Build.VERSION.SDK_INT >= 30) {
             getWindow().setDecorFitsSystemWindows(false);
-            web.setOnApplyWindowInsetsListener((view, insets) -> {
-                Insets edges = insets.getInsets(WindowInsets.Type.systemBars()
-                    | WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
-                view.setPadding(edges.left, edges.top, edges.right, edges.bottom);
+            // WebView padding doesn't move its CSS viewport or the touch targets
+            // of fixed headers. Measure the entire WebView inside the safe area.
+            viewport.setOnApplyWindowInsetsListener((view, insets) -> {
+                Insets bars = insets.getInsetsIgnoringVisibility(
+                    WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+                Insets keyboard = insets.getInsets(WindowInsets.Type.ime());
+                view.setPadding(bars.left, bars.top, bars.right, Math.max(bars.bottom, keyboard.bottom));
                 return WindowInsets.CONSUMED;
             });
         }
-        setContentView(web);
+        setContentView(viewport);
+        viewport.requestApplyInsets();
         if (Build.VERSION.SDK_INT >= 33) {
             getOnBackInvokedDispatcher().registerOnBackInvokedCallback(0, this::back);
         }

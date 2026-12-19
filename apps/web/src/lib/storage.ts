@@ -1,6 +1,6 @@
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { put } from "@vercel/blob";
+import { del, put } from "@vercel/blob";
 import type { MessageAttachment } from "@siq/shared/lib/types";
 
 export const MAX_UPLOAD_BYTES = 15 * 1024 * 1024; // 15 MB
@@ -72,4 +72,96 @@ export async function uploadChatAttachment(
   throw new Error(
     "File storage is not configured yet. Enable Vercel Blob in Vercel Storage (BLOB_READ_WRITE_TOKEN)."
   );
+}
+
+export async function uploadSoundboardBuffer(
+  buffer: Buffer,
+  filename: string,
+  contentType: string,
+  serverId: string
+): Promise<{ url: string; size: number }> {
+  const safeName = sanitizeFilename(filename);
+
+  if (isLocalStorageEnabled()) {
+    await mkdir(LOCAL_UPLOAD_DIR, { recursive: true });
+    const storedName = `sb-${Date.now()}-${Math.random().toString(36).slice(2, 8)}-${safeName}`;
+    await writeFile(path.join(LOCAL_UPLOAD_DIR, storedName), buffer);
+    return {
+      url: `/api/uploads/${encodeURIComponent(storedName)}`,
+      size: buffer.byteLength,
+    };
+  }
+
+  if (isVercelBlobConfigured()) {
+    const key = `siq-soundboard/${serverId}/${Date.now()}-${safeName}`;
+    const blob = await put(key, buffer, {
+      access: "public",
+      contentType,
+    });
+    return {
+      url: blob.url,
+      size: buffer.byteLength,
+    };
+  }
+
+  throw new Error(
+    "File storage is not configured yet. Enable Vercel Blob in Vercel Storage (BLOB_READ_WRITE_TOKEN)."
+  );
+}
+
+export async function uploadCosmeticBuffer(
+  buffer: Buffer,
+  filename: string,
+  contentType: string,
+  userId: string
+): Promise<{ url: string; size: number }> {
+  const safeName = sanitizeFilename(filename);
+
+  if (isLocalStorageEnabled()) {
+    await mkdir(LOCAL_UPLOAD_DIR, { recursive: true });
+    const storedName = `cos-${Date.now()}-${Math.random().toString(36).slice(2, 8)}-${safeName}`;
+    await writeFile(path.join(LOCAL_UPLOAD_DIR, storedName), buffer);
+    return {
+      url: `/api/uploads/${encodeURIComponent(storedName)}`,
+      size: buffer.byteLength,
+    };
+  }
+
+  if (isVercelBlobConfigured()) {
+    const key = `siq-cosmetics/${userId}/${Date.now()}-${safeName}`;
+    const blob = await put(key, buffer, {
+      access: "public",
+      contentType,
+    });
+    return {
+      url: blob.url,
+      size: buffer.byteLength,
+    };
+  }
+
+  throw new Error(
+    "File storage is not configured yet. Enable Vercel Blob in Vercel Storage (BLOB_READ_WRITE_TOKEN)."
+  );
+}
+
+export async function deleteStoredMedia(url: string | null | undefined): Promise<void> {
+  if (!url) return;
+  try {
+    if (url.startsWith("/api/uploads/") && isLocalStorageEnabled()) {
+      const safeName = path.basename(decodeURIComponent(url.slice("/api/uploads/".length)));
+      if (safeName && !safeName.includes("..")) {
+        await unlink(path.join(LOCAL_UPLOAD_DIR, safeName));
+      }
+      return;
+    }
+    if (
+      isVercelBlobConfigured() &&
+      url.startsWith("https://") &&
+      url.includes(".public.blob.vercel-storage.com")
+    ) {
+      await del(url);
+    }
+  } catch {
+    // Ignore missing files during cleanup
+  }
 }

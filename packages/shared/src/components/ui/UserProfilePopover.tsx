@@ -23,8 +23,13 @@ import type { Track } from "livekit-client";
 import { AnimatePresence, motion, type Variants } from "motion/react";
 import { FormEvent, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Avatar, type AvatarStatus } from "@siq/shared/components/ui/Avatar";
+import {
+  NameplateLayer,
+  ProfileEffectLayer,
+  StyledDisplayName,
+} from "@siq/shared/components/ui/ProfileCosmetics";
 import { playSound } from "@siq/shared/lib/sounds";
-import type { RoleItem } from "@siq/shared/lib/types";
+import type { RoleItem, UserProfileStyle } from "@siq/shared/lib/types";
 
 // Profile card springs open beside its anchor, then its sections cascade in
 const CARD_VARIANTS: Variants = {
@@ -89,6 +94,7 @@ export interface ProfilePopoverTarget {
   avatarUrl?: string | null;
   bannerUrl?: string | null;
   bio?: string | null;
+  profileStyle?: UserProfileStyle | null;
   customActivity?: string | null;
   createdAt?: string | null;
   role?: "admin" | "member";
@@ -315,18 +321,30 @@ export function UserProfilePopover({
           initial="hidden"
           animate="visible"
           exit="exit"
-          style={{ top: coords.top, left: coords.left, transformOrigin: cardOrigin }}
+          style={{
+            top: coords.top,
+            left: coords.left,
+            transformOrigin: cardOrigin,
+            ...(target.profileStyle?.cardTheme
+              ? {
+                  background: `linear-gradient(160deg, ${target.profileStyle.cardTheme.primaryHex} 0%, ${target.profileStyle.cardTheme.accentHex}44 100%)`,
+                }
+              : {}),
+          }}
           role="dialog"
           aria-label={`${target.displayName} profile`}
-          className="siq-float fixed z-[85] w-[320px] overflow-visible rounded-[var(--siq-r-lg)]"
+          className="siq-float fixed z-[85] w-[320px] overflow-hidden rounded-[var(--siq-r-lg)]"
         >
+          <ProfileEffectLayer effect={target.profileStyle?.profileEffect} animate />
           {/* Banner Image or Accent Gradient */}
           <div
-            className="relative h-24 w-full overflow-hidden rounded-t-[var(--siq-r-lg)] [mask-image:linear-gradient(to_bottom,black_55%,transparent)]"
+            className="relative z-[3] h-24 w-full overflow-hidden rounded-t-[var(--siq-r-lg)] [mask-image:linear-gradient(to_bottom,black_55%,transparent)]"
             style={
               !target.bannerUrl
                 ? {
-                    background: `radial-gradient(80% 130% at 0% 0%, ${target.avatarColor}70 0%, transparent 72%), radial-gradient(60% 90% at 100% 100%, rgb(var(--siq-accent-rgb) / 0.18), transparent 70%), linear-gradient(135deg, ${target.avatarColor}38 0%, transparent 100%)`,
+                    background: target.profileStyle?.cardTheme
+                      ? `linear-gradient(135deg, ${target.profileStyle.cardTheme.primaryHex} 0%, ${target.profileStyle.cardTheme.accentHex} 100%)`
+                      : `radial-gradient(80% 130% at 0% 0%, ${target.avatarColor}70 0%, transparent 72%), radial-gradient(60% 90% at 100% 100%, rgb(var(--siq-accent-rgb) / 0.18), transparent 70%), linear-gradient(135deg, ${target.avatarColor}38 0%, transparent 100%)`,
                   }
                 : undefined
             }
@@ -424,7 +442,7 @@ export function UserProfilePopover({
           </div>
 
           {/* Avatar + Identity */}
-          <div className="space-y-3 px-4 pb-4">
+          <div className="relative z-[3] space-y-3 px-4 pb-4">
             <div className="-mt-11 flex items-end justify-between">
               {/* Accent glow ring: gradient halo, then a glass-coloured cut-out gap around the avatar */}
               <motion.div
@@ -439,6 +457,8 @@ export function UserProfilePopover({
                     size="xl"
                     status={resolvedStatus}
                     ringClassName={CARD_CUTOUT_RING}
+                    decoration={target.profileStyle?.avatarDecoration}
+                    animateDecoration
                   />
                 </div>
               </motion.div>
@@ -454,11 +474,24 @@ export function UserProfilePopover({
             </div>
 
             {/* Name & Handle */}
-            <motion.div variants={SECTION_VARIANTS}>
-              <h3 dir="auto" className="truncate text-[17px] font-bold tracking-tight text-zinc-50">
-                {target.displayName}
+            <motion.div
+              variants={SECTION_VARIANTS}
+              className={
+                target.profileStyle?.nameplate
+                  ? "relative overflow-hidden rounded-[var(--siq-r-sm)] px-2.5 py-2"
+                  : ""
+              }
+            >
+              {target.profileStyle?.nameplate && (
+                <NameplateLayer nameplate={target.profileStyle.nameplate} animate />
+              )}
+              <h3 dir="auto" className="relative z-[1] truncate text-[17px] font-bold tracking-tight text-zinc-50">
+                <StyledDisplayName
+                  name={target.displayName}
+                  styleConfig={target.profileStyle?.displayNameStyle}
+                />
               </h3>
-              <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-zinc-400">
+              <div className="relative z-[1] mt-1 flex flex-wrap items-center gap-2 text-xs text-zinc-400">
                 {target.username && <span className="font-medium">@{target.username}</span>}
                 {target.serverTag && (
                   <span className="rounded-md border border-emerald-500/30 bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-emerald-300">

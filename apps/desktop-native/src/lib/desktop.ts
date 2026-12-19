@@ -44,13 +44,12 @@ export async function isDesktopWindowMaximized(): Promise<boolean> {
 }
 
 export async function hideDesktopWindow(): Promise<void> {
-  const { getCurrentWindow } = await import("@tauri-apps/api/window");
-  await getCurrentWindow().hide();
   try {
     const { invoke } = await import("@tauri-apps/api/core");
-    void invoke("desktop_trim_memory").catch(() => {});
+    await invoke("desktop_hide_to_tray");
   } catch {
-    // ignore
+    const { getCurrentWindow } = await import("@tauri-apps/api/window");
+    await getCurrentWindow().hide();
   }
 }
 
@@ -167,12 +166,42 @@ const subscribeDesktopWindowFocus: NonNullable<VoiceControls["subscribeWindowFoc
   }
 };
 
+const syncDesktopSoundboardHotkeys: NonNullable<VoiceControls["syncSoundboardHotkeys"]> = async (
+  bindings: Record<string, string>
+) => {
+  if (!isTauriDesktop()) return { failed: [] };
+  try {
+    const { invoke } = await import("@tauri-apps/api/core");
+    const res = await invoke<{ failed?: string[] }>("desktop_set_soundboard_hotkeys", { bindings });
+    return { failed: Array.isArray(res?.failed) ? res.failed : [] };
+  } catch {
+    return { failed: [] };
+  }
+};
+
+const subscribeDesktopSoundboardHotkey: NonNullable<VoiceControls["subscribeSoundboardHotkey"]> =
+  async (handler) => {
+    if (!isTauriDesktop()) return () => {};
+    try {
+      const { listen } = await import("@tauri-apps/api/event");
+      return await listen<string>("siq://soundboard-play", (event) => {
+        if (typeof event.payload === "string" && event.payload.length > 0) {
+          handler(event.payload);
+        }
+      });
+    } catch {
+      return () => {};
+    }
+  };
+
 const nativeBridge = createNativeVoiceBridge();
 
 export const voiceControls: VoiceControls = {
   syncState: syncDesktopVoiceState,
   subscribe: subscribeDesktopVoiceShortcuts,
   syncHotkeys: syncDesktopHotkeys,
+  syncSoundboardHotkeys: syncDesktopSoundboardHotkeys,
+  subscribeSoundboardHotkey: subscribeDesktopSoundboardHotkey,
   revealWindow: revealDesktopWindow,
   subscribeWindowFocus: subscribeDesktopWindowFocus,
   get nativeEngine() {

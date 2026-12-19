@@ -1,6 +1,7 @@
 "use client";
 
 import { mediaUrl } from "@/lib/client-api";
+import { CapsuleSlider } from "@siq/shared/components/ui/CapsuleSlider";
 import {
   Calendar,
   Expand,
@@ -408,18 +409,17 @@ export function DmConversationView({
                               <Volume2 className="h-3.5 w-3.5 text-emerald-400" />
                             )}
                           </button>
-                          <input
-                            type="range"
+                          <CapsuleSlider
                             min={0}
                             max={2}
                             step={0.05}
                             value={dmStreamVol}
-                            onChange={(e) => {
-                              const v = Number(e.target.value);
+                            aria-label="Stream volume"
+                            onChange={(v) => {
                               if (v > 0) prevDmStreamVolRef.current = v;
                               voice.setUserVolume(dmStreamAudioKey, v);
                             }}
-                            className="h-1.5 w-24 cursor-pointer accent-emerald-500"
+                            className="w-24"
                           />
                           <span className="font-mono text-[11px] tabular-nums text-zinc-400">
                             {Math.round(dmStreamVol * 100)}%

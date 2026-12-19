@@ -13,14 +13,8 @@ import "./globals.css";
  */
 const milad = localFont({
   src: [
-    { path: "./fonts/Milad-Thin.woff2", weight: "100", style: "normal" },
-    { path: "./fonts/Milad-Light.woff2", weight: "300", style: "normal" },
     { path: "./fonts/Milad-Regular.woff2", weight: "400", style: "normal" },
-    { path: "./fonts/Milad-Medium.woff2", weight: "500", style: "normal" },
     { path: "./fonts/Milad-Bold.woff2", weight: "700", style: "normal" },
-    { path: "./fonts/Milad-ExtraBold.woff2", weight: "800", style: "normal" },
-    { path: "./fonts/Milad-Black.woff2", weight: "900", style: "normal" },
-    { path: "./fonts/Milad-ExtraBlack.woff2", weight: "950", style: "normal" },
   ],
   variable: "--font-milad",
   display: "swap",
@@ -34,31 +28,6 @@ const milad = localFont({
   ],
 });
 
-const geistSans = localFont({
-  src: "./fonts/Geist-Variable.woff2",
-  variable: "--font-geist-sans",
-  weight: "100 900",
-  display: "swap",
-});
-
-const geistMono = localFont({
-  src: "./fonts/GeistMono-Variable.woff2",
-  variable: "--font-geist-mono",
-  weight: "100 900",
-  display: "swap",
-});
-
-const ibmPlexSans = localFont({
-  src: [
-    { path: "./fonts/IBMPlexSans-400.woff2", weight: "400", style: "normal" },
-    { path: "./fonts/IBMPlexSans-500.woff2", weight: "500", style: "normal" },
-    { path: "./fonts/IBMPlexSans-600.woff2", weight: "600", style: "normal" },
-    { path: "./fonts/IBMPlexSans-700.woff2", weight: "700", style: "normal" },
-  ],
-  variable: "--font-ibm-plex",
-  display: "swap",
-});
-
 const manrope = localFont({
   src: "./fonts/Manrope-Variable.woff2",
   variable: "--font-manrope",
@@ -66,21 +35,7 @@ const manrope = localFont({
   display: "swap",
 });
 
-const rubik = localFont({
-  src: "./fonts/Rubik-Latin-Variable.woff2",
-  variable: "--font-rubik",
-  weight: "300 900",
-  display: "swap",
-});
-
-const ALL_FONT_VARS = [
-  milad.variable,
-  geistSans.variable,
-  geistMono.variable,
-  ibmPlexSans.variable,
-  manrope.variable,
-  rubik.variable,
-].join(" ");
+const ALL_FONT_VARS = [milad.variable, manrope.variable].join(" ");
 
 const APPEARANCE_BOOTSTRAP_SCRIPT = `
 (function(){
@@ -94,9 +49,6 @@ const APPEARANCE_BOOTSTRAP_SCRIPT = `
     r.dataset.motion = p && p.reduceMotion === true ? "reduced" : "full";
     r.classList.toggle("dark", mode === "dark");
     r.classList.toggle("light", mode === "light");
-    if (p && typeof p.fontPreset === "string") {
-      r.dataset.font = p.fontPreset;
-    }
     if (p && typeof p.theme === "string") {
       var legacyMap = {
         emerald: "forest",
@@ -236,7 +188,6 @@ export default function RootLayout({
   return (
     <html
       lang="en"
-      data-font="geist"
       data-mode="dark"
       data-theme={DEFAULT_APP_THEME}
       suppressHydrationWarning

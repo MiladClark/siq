@@ -60,6 +60,23 @@ export async function ensureAppSchema(): Promise<void> {
     )`);
     await db.execute(sql`CREATE INDEX IF NOT EXISTS desktop_sign_ins_expiry ON desktop_sign_ins (expires_at)`);
     await db.execute(sql`ALTER TABLE users ADD COLUMN IF NOT EXISTS bio TEXT`);
+    await db.execute(sql`ALTER TABLE users ADD COLUMN IF NOT EXISTS profile_style JSONB`);
+    await db.execute(sql`
+      CREATE TABLE IF NOT EXISTS cosmetic_items (
+        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        slot VARCHAR(24) NOT NULL,
+        label VARCHAR(48) NOT NULL,
+        url TEXT NOT NULL,
+        static_url TEXT,
+        palette VARCHAR(16),
+        size_bytes INTEGER NOT NULL DEFAULT 0,
+        created_by_id UUID REFERENCES users(id) ON DELETE SET NULL,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+      )
+    `);
+    await db.execute(
+      sql`CREATE INDEX IF NOT EXISTS cosmetic_items_slot_created_idx ON cosmetic_items(slot, created_at)`
+    );
     await db.execute(
       sql`ALTER TABLE users ADD COLUMN IF NOT EXISTS presence_status VARCHAR(16) NOT NULL DEFAULT 'online'`
     );
@@ -261,6 +278,29 @@ export async function ensureAppSchema(): Promise<void> {
     );
     await db.execute(
       sql`CREATE INDEX IF NOT EXISTS message_reactions_message_idx ON message_reactions(message_id)`
+    );
+
+    // 5b. Per-server Soundboard clips
+    await db.execute(sql`
+      CREATE TABLE IF NOT EXISTS soundboard_sounds (
+        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        server_id UUID NOT NULL REFERENCES servers(id) ON DELETE CASCADE,
+        name VARCHAR(48) NOT NULL,
+        emoji VARCHAR(16) NOT NULL DEFAULT '🔊',
+        url TEXT NOT NULL,
+        duration_ms INTEGER NOT NULL DEFAULT 0,
+        size_bytes INTEGER NOT NULL DEFAULT 0,
+        volume INTEGER NOT NULL DEFAULT 100,
+        play_count INTEGER NOT NULL DEFAULT 0,
+        uploaded_by_id UUID REFERENCES users(id) ON DELETE SET NULL,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+      )
+    `);
+    await db.execute(
+      sql`CREATE INDEX IF NOT EXISTS soundboard_sounds_server_created_idx ON soundboard_sounds(server_id, created_at)`
+    );
+    await db.execute(
+      sql`CREATE INDEX IF NOT EXISTS soundboard_sounds_server_plays_idx ON soundboard_sounds(server_id, play_count)`
     );
 
     // 6. Auto-migrate legacy single-workspace data into a default "siq" server once

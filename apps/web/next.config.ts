@@ -5,6 +5,7 @@ const nextConfig: NextConfig = {
   // Chrome ignores manifest links streamed into the body on dynamic routes.
   // Resolve this app's static metadata in <head> on the first response.
   htmlLimitedBots: /.*/,
+  devIndicators: { position: "bottom-right" },
   ...(process.env.BUILD_STANDALONE === "true" ? { output: "standalone" } : {}),
   outputFileTracingRoot: path.resolve(__dirname, "../.."),
   transpilePackages: ["@siq/shared"],

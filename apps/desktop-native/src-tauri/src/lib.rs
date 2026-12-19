@@ -17,15 +17,20 @@ mod session;
 #[cfg(windows)]
 mod share_bar;
 mod startup;
+mod ui_sounds;
 mod updater;
 #[cfg(windows)]
 mod voice;
 
 const TRAY_ID: &str = "siq-tray";
+static IN_VOICE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 #[derive(Default)]
 struct HotkeyRegistry {
   bindings: Mutex<HashMap<Shortcut, String>>,
+  soundboard_bindings: Mutex<HashMap<Shortcut, String>>,
+  voice_entries: Mutex<Vec<(String, String, String)>>,
+  soundboard_entries: Mutex<HashMap<String, String>>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -176,44 +181,102 @@ fn parse_shortcut_combo(combo: &str) -> Option<Shortcut> {
   Some(Shortcut::new(mod_opt, code))
 }
 
-fn apply_hotkeys(
-  app: &AppHandle,
-  registry: &HotkeyRegistry,
-  entries: &[(&str, &str, &str)],
-) -> Vec<String> {
+fn rebuild_global_hotkeys(app: &AppHandle, registry: &HotkeyRegistry) -> (Vec<String>, Vec<String>) {
   let gs = app.global_shortcut();
   let _ = gs.unregister_all();
 
-  let mut next_map: HashMap<Shortcut, String> = HashMap::new();
-  let mut failed: Vec<String> = Vec::new();
+  let voice_list = registry
+    .voice_entries
+    .lock()
+    .map(|g| g.clone())
+    .unwrap_or_default();
+  let sb_map = registry
+    .soundboard_entries
+    .lock()
+    .map(|g| g.clone())
+    .unwrap_or_default();
 
-  for &(action_id, event_name, combo) in entries {
+  let mut next_voice: HashMap<Shortcut, String> = HashMap::new();
+  let mut next_sb: HashMap<Shortcut, String> = HashMap::new();
+  let mut failed_voice: Vec<String> = Vec::new();
+  let mut failed_sb: Vec<String> = Vec::new();
+
+  for (action_id, event_name, combo) in voice_list {
     let trimmed = combo.trim();
     if trimmed.is_empty() {
       continue;
     }
     match parse_shortcut_combo(trimmed) {
       Some(shortcut) => {
-        if next_map.contains_key(&shortcut) {
-          failed.push(action_id.to_string());
+        if next_voice.contains_key(&shortcut) {
+          failed_voice.push(action_id);
           continue;
         }
         if gs.register(shortcut).is_ok() {
-          next_map.insert(shortcut, event_name.to_string());
+          next_voice.insert(shortcut, event_name);
         } else {
-          failed.push(action_id.to_string());
+          failed_voice.push(action_id);
         }
       }
-      None => {
-        failed.push(action_id.to_string());
+      None => failed_voice.push(action_id),
+    }
+  }
+
+  for (sound_id, combo) in sb_map {
+    let trimmed = combo.trim();
+    if trimmed.is_empty() {
+      continue;
+    }
+    match parse_shortcut_combo(trimmed) {
+      Some(shortcut) => {
+        if next_voice.contains_key(&shortcut) || next_sb.contains_key(&shortcut) {
+          failed_sb.push(sound_id);
+          continue;
+        }
+        if gs.register(shortcut).is_ok() {
+          next_sb.insert(shortcut, sound_id);
+        } else {
+          failed_sb.push(sound_id);
+        }
       }
+      None => failed_sb.push(sound_id),
     }
   }
 
   if let Ok(mut guard) = registry.bindings.lock() {
-    *guard = next_map;
+    *guard = next_voice;
   }
-  failed
+  if let Ok(mut guard) = registry.soundboard_bindings.lock() {
+    *guard = next_sb;
+  }
+  (failed_voice, failed_sb)
+}
+
+fn apply_hotkeys(
+  app: &AppHandle,
+  registry: &HotkeyRegistry,
+  entries: &[(&str, &str, &str)],
+) -> Vec<String> {
+  if let Ok(mut guard) = registry.voice_entries.lock() {
+    *guard = entries
+      .iter()
+      .map(|&(a, e, c)| (a.to_string(), e.to_string(), c.to_string()))
+      .collect();
+  }
+  rebuild_global_hotkeys(app, registry).0
+}
+
+#[tauri::command]
+fn desktop_set_soundboard_hotkeys(
+  app: AppHandle,
+  registry: State<'_, HotkeyRegistry>,
+  bindings: HashMap<String, String>,
+) -> DesktopHotkeysSyncResult {
+  if let Ok(mut guard) = registry.soundboard_entries.lock() {
+    *guard = bindings;
+  }
+  let (_, failed) = rebuild_global_hotkeys(&app, &registry);
+  DesktopHotkeysSyncResult { failed }
 }
 
 fn build_tray_menu(
@@ -271,6 +334,7 @@ fn desktop_set_hotkeys(
 
 fn reveal_main_window(app: &AppHandle) {
   if let Some(window) = app.get_webview_window("main") {
+    memory::resume_webview(&window);
     let _ = window.unminimize();
     let _ = window.show();
     let _ = window.set_focus();
@@ -285,6 +349,7 @@ fn desktop_sync_voice_state(
   deafened: bool,
   channel_name: Option<String>,
 ) {
+  IN_VOICE.store(in_voice, std::sync::atomic::Ordering::Release);
   let channel = channel_name
     .as_deref()
     .filter(|s| !s.trim().is_empty())
@@ -343,6 +408,19 @@ fn desktop_reveal_window(app: AppHandle) {
 #[tauri::command]
 fn desktop_trim_memory() {
   memory::trim_app_working_sets(true);
+}
+
+#[tauri::command]
+fn desktop_hide_to_tray(app: AppHandle) {
+  if let Some(window) = app.get_webview_window("main") {
+    let _ = window.hide();
+    memory::trim_app_working_sets(true);
+    // Keep WebView2 awake during an active call or update download so hotkeys & progress continue smoothly;
+    // when idle in the tray, formally suspend WebView2 to release renderer/GPU memory & drop CPU to 0%.
+    if !IN_VOICE.load(std::sync::atomic::Ordering::Acquire) && !updater::is_active() {
+      memory::suspend_webview(&window);
+    }
+  }
 }
 
 #[tauri::command]
@@ -449,6 +527,13 @@ pub fn run() {
               .and_then(|map| map.get(shortcut).cloned());
             if let Some(ev) = event_name {
               let _ = app.emit(&ev, ());
+            } else if let Some(sound_id) = registry
+              .soundboard_bindings
+              .lock()
+              .ok()
+              .and_then(|map| map.get(shortcut).cloned())
+            {
+              let _ = app.emit("siq://soundboard-play", sound_id);
             }
           }
         })
@@ -557,6 +642,7 @@ pub fn run() {
     .invoke_handler(tauri::generate_handler![
       desktop_sync_voice_state,
       desktop_set_hotkeys,
+      desktop_set_soundboard_hotkeys,
       startup::desktop_get_launch_on_startup,
       startup::desktop_set_launch_on_startup,
       downloads::desktop_save_download,
@@ -597,6 +683,10 @@ pub fn run() {
       #[cfg(windows)]
       voice::native_voice_set_volumes,
       #[cfg(windows)]
+      voice::native_voice_publish_data,
+      #[cfg(windows)]
+      voice::native_voice_play_soundboard,
+      #[cfg(windows)]
       voice::native_voice_set_watch_targets,
       #[cfg(windows)]
       voice::native_voice_start_screen_share,
@@ -611,7 +701,10 @@ pub fn run() {
       #[cfg(windows)]
       voice::native_voice_stop_mic_test,
       desktop_reveal_window,
+      desktop_hide_to_tray,
       desktop_trim_memory,
+      ui_sounds::desktop_play_sound,
+      ui_sounds::desktop_set_ringtone,
       desktop_load_preferences,
       desktop_save_preferences,
       desktop_prepare_sign_in,
