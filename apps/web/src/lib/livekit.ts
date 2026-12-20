@@ -73,6 +73,7 @@ export async function createLiveKitRoomToken(params: {
 }
 
 export interface VoiceOccupancySnapshot {
+  roomSids?: Record<string, string>;
   occupancy: VoiceOccupancyMap;
   roomCreatedAt: VoiceRoomCreatedAtMap;
 }
@@ -139,7 +140,7 @@ export async function fetchVoiceOccupancySnapshot(): Promise<VoiceOccupancySnaps
       })
     );
 
-    return { occupancy, roomCreatedAt };
+    return { occupancy, roomCreatedAt, roomSids: Object.fromEntries(rooms.map(r => [r.name, r.sid])) };
   } catch (error) {
     console.warn(
       "[livekit] occupancy fetch skipped:",

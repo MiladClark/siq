@@ -1,5 +1,16 @@
 use tauri::WebviewWindow;
 
+fn target_for_origin(origin: &str) -> Result<Vec<u16>, String> {
+    let server = url::Url::parse(origin).map_err(|_| "Invalid siq server origin.")?;
+    if server.scheme() != "https" || server.origin().ascii_serialization() != origin {
+        return Err("Invalid siq server origin.".into());
+    }
+    Ok(format!("siq desktop session: {origin}")
+        .encode_utf16()
+        .chain([0])
+        .collect())
+}
+
 fn credential_target(window: &WebviewWindow, origin: &str) -> Result<Vec<u16>, String> {
     if window.label() != "main"
         || !window.url().is_ok_and(|url| {
@@ -11,14 +22,11 @@ fn credential_target(window: &WebviewWindow, origin: &str) -> Result<Vec<u16>, S
     {
         return Err("Only the bundled siq window can access the session.".into());
     }
-    let server = url::Url::parse(origin).map_err(|_| "Invalid siq server origin.")?;
-    if server.scheme() != "https" || server.origin().ascii_serialization() != origin {
-        return Err("Invalid siq server origin.".into());
-    }
-    Ok(format!("siq desktop session: {origin}")
-        .encode_utf16()
-        .chain([0])
-        .collect())
+    target_for_origin(origin)
+}
+
+pub fn load_session_token_for_origin(origin: &str) -> Result<Option<String>, String> {
+    read_credential(&target_for_origin(origin)?)
 }
 
 #[tauri::command]

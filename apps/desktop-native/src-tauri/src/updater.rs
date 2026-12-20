@@ -256,7 +256,7 @@ fn part_file_path(app: &AppHandle, version: &str) -> PathBuf {
         .chars()
         .filter(|c| c.is_ascii_alphanumeric() || *c == '.' || *c == '-')
         .collect();
-    updates_dir(app).join(format!("siqord-v{safe_ver}-windows-portable.exe.part"))
+    updates_dir(app).join(format!("siqord-v{safe_ver}-windows-setup.exe.part"))
 }
 
 fn staged_file_path(app: &AppHandle, version: &str) -> PathBuf {
@@ -264,7 +264,7 @@ fn staged_file_path(app: &AppHandle, version: &str) -> PathBuf {
         .chars()
         .filter(|c| c.is_ascii_alphanumeric() || *c == '.' || *c == '-')
         .collect();
-    updates_dir(app).join(format!("siqord-v{safe_ver}-windows-portable.exe"))
+    updates_dir(app).join(format!("siqord-v{safe_ver}-windows-setup.exe"))
 }
 
 fn compute_sha256_sync(path: &Path) -> Result<String, String> {
@@ -1287,6 +1287,85 @@ pub async fn desktop_install_update(
             ok: false,
             error: Some(msg.into()),
         };
+    }
+
+    // Installer-only updates: run NSIS setup silently so it upgrades in place and relaunches.
+    let is_nsis_installer = staged_path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .is_some_and(|n| n.to_ascii_lowercase().ends_with("-setup.exe"));
+
+    if is_nsis_installer {
+        let attempt = InstallAttempt {
+            from_version: CURRENT_VERSION.into(),
+            target_version: pending.version.clone(),
+            attempted_at: SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map(|d| d.as_secs())
+                .unwrap_or(0),
+        };
+        if let Ok(json) = serde_json::to_string_pretty(&attempt) {
+            let _ = fs::write(install_attempt_path(&app), json);
+        }
+
+        emit_progress(
+            &app,
+            UpdateProgress {
+                phase: "restarting".into(),
+                percent: 100,
+                message: "Installing update & restarting SIQ…".into(),
+                version: Some(pending.version.clone()),
+                error: None,
+                bytes_received: None,
+                bytes_total: None,
+                bytes_per_sec: None,
+            },
+        );
+
+        let escaped = staged_path.to_string_lossy().replace('\'', "''");
+        let spawn_res = std::process::Command::new("powershell")
+            .args([
+                "-NoProfile",
+                "-WindowStyle",
+                "Hidden",
+                "-Command",
+                &format!("Start-Sleep -Milliseconds 600; Start-Process -FilePath '{escaped}' -ArgumentList '/S'"),
+            ])
+            .spawn();
+
+        if let Err(e) = spawn_res {
+            let _ = fs::remove_file(install_attempt_path(&app));
+            let msg = format!("Could not launch installer: {e}");
+            append_log(&app, "ERROR", &msg);
+            emit_progress(
+                &app,
+                UpdateProgress {
+                    phase: "error".into(),
+                    percent: 0,
+                    message: "Install failed".into(),
+                    version: Some(pending.version),
+                    error: Some(msg.clone()),
+                    bytes_received: None,
+                    bytes_total: None,
+                    bytes_per_sec: None,
+                },
+            );
+            return UpdateActionResult { ok: false, error: Some(msg) };
+        }
+
+        append_log(
+            &app,
+            "INFO",
+            &format!("Launched NSIS installer v{} -> v{}; exiting SIQ.", CURRENT_VERSION, pending.version),
+        );
+
+        let app_for_exit = app.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(200)).await;
+            app_for_exit.exit(0);
+        });
+
+        return UpdateActionResult { ok: true, error: None };
     }
 
     let current_exe = match std::env::current_exe() {

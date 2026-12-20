@@ -303,6 +303,59 @@ export async function ensureAppSchema(): Promise<void> {
       sql`CREATE INDEX IF NOT EXISTS soundboard_sounds_server_plays_idx ON soundboard_sounds(server_id, play_count)`
     );
 
+    // 5c. Siqotify channel music sessions + auto-provisioned user profiles & personal playlists
+    await db.execute(sql`
+      CREATE TABLE IF NOT EXISTS channel_music (
+        channel_id UUID PRIMARY KEY REFERENCES channels(id) ON DELETE CASCADE,
+        room_sid TEXT NOT NULL,
+        revision INTEGER NOT NULL,
+        state JSONB NOT NULL
+      )
+    `);
+    await db.execute(sql`
+      CREATE TABLE IF NOT EXISTS siqotify_profiles (
+        user_id UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+        external_id TEXT NOT NULL UNIQUE,
+        remote_user_id TEXT,
+        display_name TEXT NOT NULL,
+        avatar_url TEXT,
+        synced_at TIMESTAMPTZ,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+      )
+    `);
+    await db.execute(sql`
+      CREATE TABLE IF NOT EXISTS siqotify_playlists (
+        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        title TEXT NOT NULL,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+      )
+    `);
+    await db.execute(
+      sql`CREATE INDEX IF NOT EXISTS siqotify_playlists_user_idx ON siqotify_playlists(user_id, updated_at)`
+    );
+    await db.execute(sql`
+      CREATE TABLE IF NOT EXISTS siqotify_playlist_tracks (
+        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        playlist_id UUID NOT NULL REFERENCES siqotify_playlists(id) ON DELETE CASCADE,
+        track_id INTEGER NOT NULL,
+        title TEXT NOT NULL,
+        artist TEXT NOT NULL,
+        artist_id INTEGER,
+        cover TEXT,
+        duration INTEGER NOT NULL DEFAULT 0,
+        position INTEGER NOT NULL DEFAULT 0,
+        added_at TIMESTAMPTZ NOT NULL DEFAULT now()
+      )
+    `);
+    await db.execute(
+      sql`CREATE INDEX IF NOT EXISTS siqotify_playlist_tracks_pl_pos_idx ON siqotify_playlist_tracks(playlist_id, position)`
+    );
+    await db.execute(
+      sql`CREATE UNIQUE INDEX IF NOT EXISTS siqotify_playlist_tracks_pl_track_idx ON siqotify_playlist_tracks(playlist_id, track_id)`
+    );
+
     // 6. Auto-migrate legacy single-workspace data into a default "siq" server once
     const existingServers = await db.select({ id: servers.id }).from(servers).limit(1);
     const existingUsers = await db

@@ -1,0 +1,136 @@
+/** Persian for the listener app (kit), keyed by the English text. See ../i18n.tsx. */
+export const FA_KIT: Record<string, string> = {
+  // Player bar
+  Player: 'پخش‌کننده',
+  'Open {title}': 'باز کردن {title}',
+  'Save {title}': 'لایک {title}',
+  Shuffle: 'پخش تصادفی',
+  Previous: 'قبلی',
+  Play: 'پخش',
+  Pause: 'توقف',
+  Next: 'بعدی',
+  'Repeat off': 'تکرار خاموش',
+  'Repeat all': 'تکرار همه',
+  'Repeat one': 'تکرار همین آهنگ',
+  Seek: 'جابه‌جایی در آهنگ',
+  '{time} of {total}': '{time} از {total}',
+  Lyrics: 'متن آهنگ',
+  Queue: 'صف پخش',
+  'Connect to a device': 'اتصال به دستگاه',
+  Mute: 'بی‌صدا',
+  Unmute: 'برگرداندن صدا',
+  Volume: 'صدا',
+
+  // Now playing panel
+  'Now playing': 'در حال پخش',
+  'About the artist': 'درباره‌ی خواننده',
+  'Up next': 'بعدی‌ها',
+  'Open queue': 'باز کردن صف پخش',
+  'More options': 'گزینه‌های بیشتر',
+  'Close panel': 'بستن پنل',
+  'Play {title}': 'پخش {title}',
+  'Pause {title}': 'توقف {title}',
+  'Play {title} by {artist}': 'پخش {title} از {artist}',
+  'Play {title}, {artist}': 'پخش {title}، {artist}',
+  'Pause {title}, {artist}': 'توقف {title}، {artist}',
+  Follow: 'دنبال کردن',
+  Following: 'دنبال می‌کنید',
+
+  // Top bar
+  'Top bar': 'نوار بالا',
+  'What do you want to listen to?': 'چه می‌خواهید گوش بدهید؟',
+  Search: 'جستجو',
+  'Clear search': 'پاک کردن جستجو',
+  'Close search': 'بستن جستجو',
+  'Go back': 'عقب',
+  'Go forward': 'جلو',
+  'Go Pro': 'نسخه‌ی حرفه‌ای',
+  Notifications: 'اعلان‌ها',
+  '{label}, {count} new': '{label}، {count} مورد تازه',
+  Profile: 'پروفایل',
+  'Switch to light theme': 'رفتن به حالت روشن',
+  'Switch to dark theme': 'رفتن به حالت تیره',
+  'Light theme': 'حالت روشن',
+  'Dark theme': 'حالت تیره',
+
+  // Sidebar
+  Sidebar: 'منوی کناری',
+  Main: 'اصلی',
+  Home: 'خانه',
+  Library: 'کتابخانه',
+  'Your library': 'کتابخانه‌ی شما',
+  'Create playlist': 'ساختن پلی‌لیست',
+  Playlists: 'پلی‌لیست‌ها',
+  Artists: 'خواننده‌ها',
+  Stories: 'داستان‌ها',
+  'Filter library': 'فیلتر کتابخانه',
+  'Nothing here yet': 'هنوز چیزی اینجا نیست',
+  'Open the sidebar': 'باز کردن منو',
+  'Fold the sidebar': 'جمع کردن منو',
+
+  // Track table
+  Tracks: 'آهنگ‌ها',
+  Title: 'عنوان',
+  Album: 'آلبوم',
+  Liked: 'لایک‌شده',
+  Duration: 'مدت',
+
+  // Shelves, hero, browse grid, top result
+  'Made for you': 'برای شما',
+  'Show all': 'همه',
+  'Browse all': 'مرور همه',
+  'Top result': 'بهترین نتیجه',
+  Songs: 'آهنگ‌ها',
+
+  // Chip bar and filter menu
+  'Content type': 'نوع محتوا',
+  All: 'همه',
+  Music: 'موسیقی',
+  Podcasts: 'پادکست‌ها',
+  Audiobooks: 'کتاب‌های صوتی',
+  Filters: 'فیلترها',
+  '{label}, {count} selected': '{label}، {count} انتخاب‌شده',
+  Clear: 'پاک کردن',
+  Reset: 'بازنشانی',
+  Done: 'تمام',
+
+  // Segmented control
+  'Response mode': 'حالت پاسخ',
+
+  // Play split button
+  New: 'جدید',
+  '{label} options': 'گزینه‌های {label}',
+  'Shuffle play': 'پخش تصادفی',
+  'Play next': 'پخش بعد از این آهنگ',
+  'Add to queue': 'افزودن به صف پخش',
+  'New Project': 'پروژه‌ی جدید',
+  'New Document': 'سند جدید',
+  'Import from File…': 'وارد کردن از فایل…',
+  'Create from Template': 'ساختن از الگو',
+
+  // Toasts
+  'Dismiss notification': 'بستن اعلان',
+  'Show a notification': 'نمایش یک اعلان',
+  Success: 'موفق',
+  Error: 'خطا',
+  Info: 'اطلاع',
+  Warning: 'هشدار',
+  'File archived': 'فایل بایگانی شد',
+  'Restore it from Archive within 30 days.':
+    'تا ۳۰ روز می‌توانید آن را از بایگانی برگردانید.',
+  Undo: 'برگرداندن',
+  'Changes saved': 'تغییرات ذخیره شد',
+  'Your project is synced across all devices.':
+    'پروژه‌ی شما روی همه‌ی دستگاه‌ها همگام شد.',
+  'Upload failed': 'بارگذاری ناموفق بود',
+  'The connection dropped. Your draft is safe.':
+    'اتصال قطع شد. پیش‌نویس شما امن است.',
+  Retry: 'تلاش دوباره',
+  'New version available': 'نسخه‌ی تازه آماده است',
+  'Reload to get the latest editor.':
+    'برای گرفتن آخرین نسخه، صفحه را دوباره بارگذاری کنید.',
+  Reload: 'بارگذاری دوباره',
+  'Storage almost full': 'فضای ذخیره تقریباً پر است',
+  '92% of your 10 GB plan is in use.': '۹۲٪ از فضای ۱۰ گیگابایتی شما پر شده است.',
+  Review: 'بررسی',
+}

@@ -13,8 +13,7 @@
     "desktop:ui": "pnpm --filter @siq/desktop-native run ui",
     "desktop:dev": "pnpm --filter @siq/desktop-native run dev",
     "desktop:build": "pnpm --filter @siq/desktop-native run build",
-    "desktop:build:portable": "pnpm --filter @siq/desktop-native run build:portable",
-    "desktop:release:stage": "pnpm --filter @siq/desktop-native run release:stage",
+    "desktop:release:stage": "node apps/desktop-native/scripts/stage-release.mjs",
     "db:push": "pnpm --filter @siq/web run db:push",
     "db:generate": "pnpm --filter @siq/web run db:generate",
     "db:studio": "pnpm --filter @siq/web run db:studio"

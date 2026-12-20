@@ -802,6 +802,9 @@ mod imp {
                         }
                         RoomEvent::Reconnected => {
                             active.reconnecting_since = None;
+                            if active.screen_share.is_none() && !active.screen_share_updating {
+                                Self::unpublish_all_local_screen_tracks(&active.room).await;
+                            }
                             Self::apply_subscriptions(
                                 &active.room,
                                 active.watch_identity.as_deref(),
@@ -1214,8 +1217,14 @@ mod imp {
             if let Some(mut active) = removed {
                 if let Some(sc) = active.screen_share.take() {
                     let _ = tokio::time::timeout(
-                        Duration::from_secs(1),
+                        Duration::from_secs(2),
                         sc.stop(&active.room),
+                    )
+                    .await;
+                } else {
+                    let _ = tokio::time::timeout(
+                        Duration::from_millis(800),
+                        Self::unpublish_all_local_screen_tracks(&active.room),
                     )
                     .await;
                 }
@@ -1458,6 +1467,33 @@ mod imp {
             }
         }
 
+        /// Sweeps any orphaned local Screenshare / ScreenshareAudio publications from the
+        /// LiveKit room so a stuck LIVE badge can never survive a stop, timeout, or reconnect.
+        async fn unpublish_all_local_screen_tracks(room: &Room) -> bool {
+            let local = room.local_participant();
+            let sids: Vec<TrackSid> = local
+                .track_publications()
+                .into_values()
+                .filter(|pub_| {
+                    matches!(
+                        pub_.source(),
+                        TrackSource::Screenshare | TrackSource::ScreenshareAudio
+                    )
+                })
+                .map(|pub_| pub_.sid())
+                .collect();
+            if sids.is_empty() {
+                return false;
+            }
+            for sid in sids {
+                if local.unpublish_track(&sid).await.is_err() {
+                    tokio::time::sleep(Duration::from_millis(120)).await;
+                    let _ = local.unpublish_track(&sid).await;
+                }
+            }
+            true
+        }
+
         pub async fn start_screen_share(
             &self,
             app: AppHandle,
@@ -1508,6 +1544,7 @@ mod imp {
             if let Some(prev) = prev_share {
                 prev.stop(&room).await;
             }
+            Self::unpublish_all_local_screen_tracks(&room).await;
 
             let (new_share, audio_notice) = match ActiveScreenShare::start(
                 &room,
@@ -1557,8 +1594,14 @@ mod imp {
             let Some(active) = guard.as_mut() else {
                 return;
             };
-            if let Some(sc) = active.screen_share.take() {
+            let had_active = if let Some(sc) = active.screen_share.take() {
                 sc.stop(&active.room).await;
+                true
+            } else {
+                false
+            };
+            let swept = Self::unpublish_all_local_screen_tracks(&active.room).await;
+            if had_active || swept {
                 let _ = app.emit(EV_PEER, "stream-stop");
                 let snap = Self::build_snapshot(active);
                 let _ = app.emit(EV_STATE, snap);

@@ -1105,6 +1105,10 @@ export function VoiceProvider({
               serverId?: string;
               channelName?: string;
             };
+            if (msg.type === "siq-music") {
+              window.dispatchEvent(new CustomEvent("siq:music-sync", { detail: msg.channelId }));
+              return;
+            }
             if (msg.type === "siq-soundboard") {
               handleIncomingSoundboardRef.current(msg as Partial<SoundboardPlayEvent>);
               return;
@@ -2520,6 +2524,10 @@ export function VoiceProvider({
                 serverId?: string;
                 channelName?: string;
               };
+              if (msg.type === "siq-music") {
+                window.dispatchEvent(new CustomEvent("siq:music-sync", { detail: msg.channelId }));
+                return;
+              }
               if (msg.type === "siq-soundboard") {
                 handleIncomingSoundboardRef.current(msg as Partial<SoundboardPlayEvent>);
                 return;
@@ -3179,11 +3187,14 @@ export function VoiceProvider({
         // defeat the text/detail mode, so detail shares use H.264 (hardware encoders, sharp text).
         const videoCodec = cfg.mode === "detail" && cfg.codec === "vp9" ? "h264" : cfg.codec;
         const supportsLowLayer = videoCodec === "h264" || videoCodec === "vp8";
+        // Avoid double-encoding a 360p/15fps simulcast stream in motion/60fps mode so focus or
+        // window-size changes never drop viewers down to a low-framerate layer.
+        const enableSimulcast = supportsLowLayer && cfg.mode === "detail" && cfg.fps <= 30;
 
         const publishOpts = {
           // A 360p layer lets hover previews and small tiles avoid pulling the full stream
-          simulcast: supportsLowLayer,
-          screenShareSimulcastLayers: supportsLowLayer ? [ScreenSharePresets.h360fps15] : [],
+          simulcast: enableSimulcast,
+          screenShareSimulcastLayers: enableSimulcast ? [ScreenSharePresets.h360fps15] : [],
           videoCodec,
           degradationPreference:
             cfg.mode === "detail"
@@ -3232,6 +3243,17 @@ export function VoiceProvider({
         }
         for (const track of newTracks) {
           await room.localParticipant.publishTrack(track, publishOpts);
+          if (track.kind === Track.Kind.Video && track.mediaStreamTrack) {
+            track.mediaStreamTrack.addEventListener(
+              "ended",
+              () => {
+                if (roomRef.current === room && !isUpdatingScreenShareRef.current) {
+                  void stopScreenShareRef.current();
+                }
+              },
+              { once: true }
+            );
+          }
         }
         updateScreenShareConfig(cfg);
 
@@ -3268,8 +3290,21 @@ export function VoiceProvider({
     }
     const room = roomRef.current;
     if (!room) return;
-    if (room.localParticipant.isScreenShareEnabled) {
-      await room.localParticipant.setScreenShareEnabled(false);
+    const screenPub = room.localParticipant.getTrackPublication(Track.Source.ScreenShare);
+    const screenAudioPub = room.localParticipant.getTrackPublication(Track.Source.ScreenShareAudio);
+    const hadScreen = Boolean(
+      room.localParticipant.isScreenShareEnabled || screenPub || screenAudioPub
+    );
+    if (hadScreen) {
+      await room.localParticipant.setScreenShareEnabled(false).catch(() => undefined);
+      for (const source of [Track.Source.ScreenShare, Track.Source.ScreenShareAudio]) {
+        const pub = room.localParticipant.getTrackPublication(source);
+        if (pub?.track) {
+          await room.localParticipant
+            .unpublishTrack(pub.track as LocalTrack, true)
+            .catch(() => undefined);
+        }
+      }
       playSound("stream-stop");
       syncParticipants();
       onOccupancyChanged?.();

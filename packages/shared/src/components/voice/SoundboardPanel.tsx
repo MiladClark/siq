@@ -81,47 +81,56 @@ export function SoundboardHoverBar({
     return picked;
   }, [sounds, recents]);
 
-  if (!anchorRect || !portalRoot || quickItems.length === 0) return null;
+  if (!portalRoot) return null;
 
-  const left = Math.max(12, Math.min(window.innerWidth - 360, anchorRect.left));
-  const bottom = Math.max(12, window.innerHeight - anchorRect.top + 8);
+  const left = anchorRect
+    ? Math.max(12, Math.min(window.innerWidth - 360, anchorRect.left))
+    : 0;
+  const bottom = anchorRect
+    ? Math.max(12, Math.min(window.innerHeight - 60, window.innerHeight - anchorRect.top + 8))
+    : 0;
 
   return createPortal(
-    <motion.div
-      initial={{ opacity: 0, y: 6, scale: 0.97 }}
-      animate={{ opacity: 1, y: 0, scale: 1 }}
-      exit={{ opacity: 0, y: 4, scale: 0.97 }}
-      transition={{ duration: 0.14 }}
-      onMouseEnter={onMouseEnter}
-      onMouseLeave={onMouseLeave}
-      style={{ left, bottom }}
-      className="fixed z-[1190] flex max-w-[348px] items-center gap-1 rounded-[var(--siq-r-sm)] border border-white/[0.1] bg-[var(--siq-raised)] p-1.5 shadow-[0_14px_34px_rgba(0,0,0,0.55)]"
-    >
-      {quickItems.map((sound) => (
-        <button
-          key={sound.id}
-          type="button"
-          onClick={() => onPlay(sound)}
-          title={sound.name}
-          className="inline-flex h-8 max-w-[110px] items-center gap-1.5 rounded-[var(--siq-r-xs)] border border-white/[0.06] bg-white/[0.04] px-2.5 text-[12px] font-medium text-zinc-100 transition-colors hover:border-emerald-500/40 hover:bg-emerald-500/15"
+    <AnimatePresence>
+      {anchorRect && quickItems.length > 0 && (
+        <motion.div
+          key="soundboard-hover-bar"
+          initial={{ opacity: 0, y: 6, scale: 0.97 }}
+          animate={{ opacity: 1, y: 0, scale: 1 }}
+          exit={{ opacity: 0, y: 6, scale: 0.97 }}
+          transition={{ duration: 0.14, ease: [0.22, 1, 0.36, 1] }}
+          onMouseEnter={onMouseEnter}
+          onMouseLeave={onMouseLeave}
+          style={{ left, bottom }}
+          className="siq-glass fixed z-[1190] flex max-w-[348px] items-center gap-1 rounded-[var(--siq-r-sm)] border border-[var(--siq-hairline-strong)] bg-[var(--siq-raised)] p-1.5 shadow-[0_14px_34px_rgba(0,0,0,0.55)]"
         >
-          <span className="shrink-0 text-[14px] leading-none">{sound.emoji || "🔊"}</span>
-          <span className="truncate">{sound.name}</span>
-        </button>
-      ))}
-      <button
-        type="button"
-        onClick={onOpenFull}
-        title={muted ? "Soundboard muted (only you)" : "Open full soundboard"}
-        className={`grid size-8 shrink-0 place-items-center rounded-[var(--siq-r-xs)] border border-white/[0.06] transition-colors ${
-          muted
-            ? "bg-rose-500/15 text-rose-300 hover:bg-rose-500/25"
-            : "bg-white/[0.04] text-zinc-300 hover:bg-white/[0.1] hover:text-white"
-        }`}
-      >
-        {muted ? <VolumeX className="size-3.5" /> : <Plus className="size-3.5" />}
-      </button>
-    </motion.div>,
+          {quickItems.map((sound) => (
+            <button
+              key={sound.id}
+              type="button"
+              onClick={() => onPlay(sound)}
+              title={sound.name}
+              className="inline-flex h-8 max-w-[110px] items-center gap-1.5 rounded-[var(--siq-r-xs)] border border-[var(--siq-hairline)] bg-[var(--siq-sunken)] px-2.5 text-[12px] font-medium text-[var(--siq-text-1)] transition-colors hover:border-emerald-500/40 hover:bg-emerald-500/15"
+            >
+              <span className="shrink-0 text-[14px] leading-none">{sound.emoji || "🔊"}</span>
+              <span className="truncate">{sound.name}</span>
+            </button>
+          ))}
+          <button
+            type="button"
+            onClick={onOpenFull}
+            title={muted ? "Soundboard muted (only you)" : "Open full soundboard"}
+            className={`grid size-8 shrink-0 place-items-center rounded-[var(--siq-r-xs)] border border-[var(--siq-hairline)] transition-colors ${
+              muted
+                ? "bg-rose-500/15 text-rose-300 hover:bg-rose-500/25"
+                : "bg-[var(--siq-sunken)] text-[var(--siq-text-2)] hover:text-[var(--siq-text-1)]"
+            }`}
+          >
+            {muted ? <VolumeX className="size-3.5" /> : <Plus className="size-3.5" />}
+          </button>
+        </motion.div>
+      )}
+    </AnimatePresence>,
     portalRoot
   );
 }
@@ -471,35 +480,37 @@ export function SoundboardPanel({
     );
   };
 
-  if (!open || !pos || !portalRoot) return null;
+  if (!portalRoot) return null;
 
   return createPortal(
     <AnimatePresence>
-      <motion.div
-        ref={panelRef}
-        initial={{ opacity: 0, y: 10, scale: 0.97 }}
-        animate={{ opacity: 1, y: 0, scale: 1 }}
-        exit={{ opacity: 0, y: 8, scale: 0.97 }}
-        transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
-        style={{
-          left: pos.left,
-          bottom: pos.bottom,
-          width: pos.width,
-          height: pos.height,
-        }}
-        className="fixed z-[1200] flex flex-col overflow-hidden rounded-[var(--siq-r-md)] border border-white/[0.1] bg-[var(--siq-frame)] shadow-[0_24px_64px_rgba(0,0,0,0.65)]"
-      >
+      {open && pos && (
+        <motion.div
+          key="soundboard-panel"
+          ref={panelRef}
+          initial={{ opacity: 0, y: 10, scale: 0.97 }}
+          animate={{ opacity: 1, y: 0, scale: 1 }}
+          exit={{ opacity: 0, y: 10, scale: 0.97 }}
+          transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+          style={{
+            left: pos.left,
+            bottom: pos.bottom,
+            width: pos.width,
+            height: pos.height,
+          }}
+          className="siq-glass fixed z-[1200] flex flex-col overflow-hidden rounded-[var(--siq-r-md)] border border-[var(--siq-hairline-strong)] bg-[var(--siq-raised)] shadow-[0_24px_64px_rgba(0,0,0,0.65)]"
+        >
         {/* Top Search + Speaker Controls */}
-        <div className="flex shrink-0 items-center gap-2 border-b border-white/[0.07] bg-[var(--siq-sidebar)] px-3 py-2.5">
+        <div className="flex shrink-0 items-center gap-2 border-b border-[var(--siq-hairline)] bg-[var(--siq-content)] px-3 py-2.5">
           <div className="relative flex-1">
-            <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-zinc-400" />
+            <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-[var(--siq-text-3)]" />
             <input
               ref={searchRef}
               type="text"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Find the perfect sound"
-              className="h-9 w-full rounded-[var(--siq-r-xs)] border border-white/[0.08] bg-[var(--siq-sunken)] pl-9 pr-8 text-[13px] text-zinc-100 placeholder:text-zinc-500 outline-none transition-colors focus:border-emerald-500"
+              className="h-9 w-full rounded-[var(--siq-r-xs)] border border-[var(--siq-hairline)] bg-[var(--siq-sunken)] pl-9 pr-8 text-[13px] text-[var(--siq-text-1)] placeholder:text-[var(--siq-text-3)] outline-none transition-colors focus:border-emerald-500"
             />
             {query && (
               <button
@@ -546,30 +557,41 @@ export function SoundboardPanel({
         </div>
 
         {/* Optional Local-Only Volume Strip */}
-        {showVolBar && (
-          <div className="flex shrink-0 items-center gap-3 border-b border-white/[0.07] bg-[var(--siq-sunken)] px-3.5 py-2">
-            <span className="text-[11.5px] font-medium text-zinc-400">
-              My Soundboard Volume
-            </span>
-            <CapsuleSlider
-              min={0}
-              max={100}
-              step={5}
-              value={localMuted ? 0 : localVolume}
-              aria-label="My soundboard volume"
-              onChange={onSetLocalVolume}
-              className="flex-1"
-            />
-            <span className="w-9 text-right text-[11.5px] font-semibold tabular-nums text-emerald-300">
-              {localMuted ? "0%" : `${localVolume}%`}
-            </span>
-          </div>
-        )}
+        <AnimatePresence initial={false}>
+          {showVolBar && (
+            <motion.div
+              key="soundboard-vol-bar"
+              initial={{ opacity: 0, height: 0 }}
+              animate={{ opacity: 1, height: "auto" }}
+              exit={{ opacity: 0, height: 0 }}
+              transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+              className="shrink-0 overflow-hidden"
+            >
+              <div className="flex items-center gap-3 border-b border-[var(--siq-hairline)] bg-[var(--siq-sunken)] px-3.5 py-2">
+                <span className="text-[11.5px] font-medium text-[var(--siq-text-2)]">
+                  My Soundboard Volume
+                </span>
+                <CapsuleSlider
+                  min={0}
+                  max={100}
+                  step={5}
+                  value={localMuted ? 0 : localVolume}
+                  aria-label="My soundboard volume"
+                  onChange={onSetLocalVolume}
+                  className="flex-1"
+                />
+                <span className="w-9 text-right text-[11.5px] font-semibold tabular-nums text-emerald-300">
+                  {localMuted ? "0%" : `${localVolume}%`}
+                </span>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
 
         {/* Body: Left Rail + Scrollable Sound Grid */}
-        <div className="flex min-h-0 flex-1">
+        <div className="flex min-h-0 flex-1 bg-[var(--siq-content)]">
           {/* Left Icon Rail */}
-          <div className="flex w-[50px] shrink-0 flex-col items-center gap-1.5 overflow-y-auto border-r border-white/[0.06] bg-[var(--siq-sunken)] py-2.5">
+          <div className="flex w-[50px] shrink-0 flex-col items-center gap-1.5 overflow-y-auto border-r border-[var(--siq-hairline)] bg-[var(--siq-sunken)] py-2.5">
             <button
               type="button"
               onClick={() => scrollToSection("top")}
@@ -821,6 +843,7 @@ export function SoundboardPanel({
           </div>
         )}
       </motion.div>
+      )}
     </AnimatePresence>,
     portalRoot
   );

@@ -6,7 +6,6 @@ import {
   AtSign,
   AudioLines,
   Database,
-  Download,
   Eye,
   EyeOff,
   HardDriveDownload,
@@ -25,7 +24,8 @@ import { registerPwaServiceWorker } from "@siq/shared/lib/pwa-voice";
 import { MobileInstall, useAppPlatform } from "@siq/shared/components/ui/MobileInstall";
 import { apiFetch } from "@/lib/client-api";
 
-interface AuthViewProps {
+export interface AuthViewProps {
+  embedded?: boolean;
   signInViaBrowser?: (remember: boolean, signal: AbortSignal) => Promise<string>;
   googleEnabled?: boolean;
   googleError?: string;
@@ -102,6 +102,7 @@ function VoiceWaves() {
 }
 
 export function AuthView({
+  embedded = false,
   signInViaBrowser,
   googleEnabled,
   googleError,
@@ -236,13 +237,14 @@ export function AuthView({
     setError(null);
   }
 
+  const Container = embedded ? "div" : "main";
   const action = linkEmail ? "Link Google and sign in" : isBootstrap ? "Create workspace" : isLogin ? "Sign in" : "Create account";
   const offerGoogle = (googleEnabled || !!signInViaBrowser) && !linkEmail && !isBootstrap && dbConfigured && schemaReady;
 
   return (
     <ContextMenuProvider>
-      <main className="siq-auth siq-ambient" data-mode={mode} data-google={offerGoogle || undefined}>
-        <section className="siq-auth-brand" aria-label="About siqord" data-tauri-drag-region={windowDrag ? "deep" : undefined}>
+      <Container className={embedded ? "siq-auth-embedded" : "siq-auth siq-ambient"} data-mode={mode} data-google={offerGoogle || undefined}>
+        {!embedded && <section className="siq-auth-brand" aria-label="About siqord" data-tauri-drag-region={windowDrag ? "deep" : undefined}>
           <VoiceWaves />
           <motion.div className="siq-auth-logo" initial="hidden" animate="show" custom={0} variants={rise}>
             <SiqMark className="siq-auth-wordmark" />
@@ -274,41 +276,34 @@ export function AuthView({
                 )}
               </div>
               <div className="flex flex-wrap items-center gap-2.5">
-                <a
-                  href={desktopRelease?.downloadPath ?? desktopDownloadHref}
-                  download={desktopRelease?.fileName ?? true}
-                  className="siq-btn siq-btn-lg whitespace-nowrap !bg-white/[0.08] !text-zinc-100 hover:!bg-white/[0.13]"
-                >
-                  <Download aria-hidden="true" className="size-4 shrink-0" />
-                  <span>Portable (.exe)</span>
-                  {desktopRelease?.sizeBytes ? (
-                    <span className="font-mono text-[11px] tabular-nums text-zinc-400">
-                      {Math.round(desktopRelease.sizeBytes / 1_048_576)} MB
-                    </span>
-                  ) : null}
-                </a>
-                {desktopRelease?.installer && (
-                  <a
-                    href={desktopRelease.installer.downloadPath}
-                    download={desktopRelease.installer.fileName}
-                    className="siq-btn siq-btn-lg whitespace-nowrap !bg-white/[0.045] !text-zinc-200 hover:!bg-white/[0.09]"
-                  >
-                    <HardDriveDownload aria-hidden="true" className="size-4 shrink-0" />
-                    <span>Installer (.exe)</span>
-                    {desktopRelease.installer.sizeBytes ? (
-                      <span className="font-mono text-[11px] tabular-nums text-zinc-400">
-                        {Math.round(desktopRelease.installer.sizeBytes / 1_048_576)} MB
-                      </span>
-                    ) : null}
-                  </a>
-                )}
+                {(() => {
+                  const installer = desktopRelease?.installer ?? null;
+                  const href = installer?.downloadPath ?? desktopRelease?.downloadPath ?? desktopDownloadHref;
+                  const fileName = installer?.fileName ?? desktopRelease?.fileName ?? true;
+                  const sizeBytes = installer?.sizeBytes ?? desktopRelease?.sizeBytes ?? null;
+                  return (
+                    <a
+                      href={href}
+                      download={fileName}
+                      className="siq-btn siq-btn-lg whitespace-nowrap !bg-white/[0.08] !text-zinc-100 hover:!bg-white/[0.13]"
+                    >
+                      <HardDriveDownload aria-hidden="true" className="size-4 shrink-0" />
+                      <span>Download Installer (.exe)</span>
+                      {sizeBytes ? (
+                        <span className="font-mono text-[11px] tabular-nums text-zinc-400">
+                          {Math.round(sizeBytes / 1_048_576)} MB
+                        </span>
+                      ) : null}
+                    </a>
+                  );
+                })()}
               </div>
             </motion.div>
           )}
           <motion.p initial="hidden" animate="show" custom={5} variants={rise} className="mt-3 text-xs text-zinc-400 sm:mt-8">
             Designed by Clark <span aria-hidden="true">·</span> 2026
           </motion.p>
-        </section>
+        </section>}
 
         <section className="siq-auth-form" aria-labelledby="siq-auth-title">
           <motion.div
@@ -458,9 +453,9 @@ export function AuthView({
               </p>
             )}
           </motion.div>
-          <MobileInstall />
+          {!embedded && <MobileInstall />}
         </section>
-      </main>
+      </Container>
     </ContextMenuProvider>
   );
 }

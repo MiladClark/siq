@@ -1,0 +1,132 @@
+.shell {width:100%;aspect-ratio:1440/848;container-type:inline-size;overflow:hidden}
+.app {
+  display:flex;height:100%;gap:.4em;padding:.4em;background:linear-gradient(#0e1019,#1e2235);
+  color:#f0f3ff;font:550 1.18cqw/1.35 var(--font-manrope),sans-serif;text-align:left;
+}
+.app svg,.dock svg {width:1.22em;height:1.22em;flex:none}
+.side {width:24%;display:flex;flex-direction:column;gap:.4em}
+.nav {display:flex;flex:1;gap:.45em}
+.servers {width:4.4em;display:flex;flex-direction:column;align-items:center;gap:.7em;padding-top:.7em}
+.servers div {display:grid;place-items:center;width:3em;aspect-ratio:1;border-radius:32%;background:#ffffff0c}
+.servers svg {width:1.6em;height:1.6em}
+.servers div:nth-child(2) {background:#8c9ede;box-shadow:-1.65em 0 0 -1.36em white}
+.servers div:last-child {color:#bdc3dc}
+.channels {border-radius:.75em;flex:1;padding:.7em;background:#1e2235;color:#bdc3dc}
+.channels :is(strong,small,div),.profile div,.header,.dock {display:flex;align-items:center;gap:.68em}
+.channels strong {padding:.45em .5em .8em;color:white}
+.channels small {margin:1.6em .4em .6em;text-transform:uppercase;letter-spacing:.07em;font-weight:750;font-size:.75em}
+.channels div {padding:.54em .55em;border-radius:.54em;margin-bottom:.1em}
+.channels :is(strong,small) svg:last-child,.member svg,.active span,.profile strong + svg {margin-left:auto}
+.active {background:#ffffff13;color:white}
+.active svg,.profile div:first-child {color:#4ade80}
+.channels .member {font-size:.9em;margin-left:1.85em;padding:.35em .55em}
+.member svg {color:#fb7185}
+.avatar {
+  display:inline-block;flex:none;width:1.8em;aspect-ratio:1;border-radius:50%;
+  background:url(./crew.webp) left top/200% 200%;
+}
+.avatar[data-id="1"] {background-position:right top}
+.avatar[data-id="2"] {background-position:left bottom}
+.avatar[data-id="3"] {background-position:right bottom}
+.profile {background:#25293e;border-radius:.7em;padding:.75em .8em}
+.profile small {display:block;color:#c5cae9;margin:.22em 0 1em}
+.profile div:nth-child(3) svg {width:30%;height:2em;padding:.35em;background:#ffffff0e;border-radius:.35em}
+.profile div:last-child {margin-top:1em;padding-top:.9em;border-top:1px solid #ffffff14}
+.profile .avatar {width:2.55em}
+.main {flex:1;min-width:0;display:flex;flex-direction:column;gap:.8em;background:#0a0c13;border-radius:.8em;padding:0 .9em .9em}
+.header {padding:0 1em;margin:0 -.9em;height:3.55em;background:#1e2235;border-radius:.8em .8em 0 0;font-weight:700}
+.header span {margin-right:auto;color:#bdc3dc;font-size:.89em}
+.header svg {color:#bdc3dc;margin:0 .2em}
+.dock {align-self:center;justify-content:center;width:fit-content;padding:.47em .6em;background:#1e2235;border-radius:3em;gap:.45em}
+.dock > svg {width:2.85em;height:2.85em;padding:.76em;border-radius:50%;background:#ffffff0c}
+.dock svg[data-live=true] {background:#8c9ede}
+.dock svg:nth-last-child(2) {margin-left:.7em}
+.dock svg:last-child {background:#e63754}
+
+.tiles {
+  display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:1fr 1fr;
+  gap:.86em;flex:1;width:100%;min-height:0;
+}
+.tiles > div {
+  position:relative;display:grid;place-items:center;background:#141827;border-radius:.86em;
+}
+.tiles .avatar {width:6.3em}
+.tiles span {
+  position:absolute;left:.85em;bottom:.85em;display:flex;align-items:center;gap:.5em;
+  background:#0a0c139c;border-radius:.5em;padding:.4em .72em;color:#eef3ff;font-size:.9em;
+}
+.tiles svg {width:1.15em;height:1.15em;color:#bdc3dc}
+.tiles > div:nth-child(2) {box-shadow:inset 0 0 0 .14em #22c55e}
+.tiles > div:nth-child(2) .avatar {box-shadow:0 0 0 .18em #17171b,0 0 0 .35em #22c55e}
+.tiles > div:nth-child(2) svg {color:#4ade80}
+.tiles > div:last-child svg {color:#ff6985}
+
+/* Keep the perspective origin shared by all layers of the call. */
+.shell[data-hero=true] {
+  overflow:visible;
+  container-type:normal;
+  transform-style:preserve-3d;
+}
+.shell[data-hero=true] :is(.app,.main,.tiles) {transform-style:preserve-3d}
+.shell[data-hero=true] .app {
+  border-radius:1.15em;
+  background:linear-gradient(125deg,#333954,#141827 26%,#141827 73%,#7986cb);
+  box-shadow:inset 0 0 0 .09em #bdc3dc8c,inset 0 .2em .5em #bdc3dc28,
+    0 .14em .1em #7986cb,0 .45em .22em #333954,0 .48em .28em #7986cb,
+    0 2.8em 4em -1em #000b,0 0 2em #7986cb4d,0 0 7em #7986cb56;
+}
+.shell[data-hero=true] .side {
+  border-radius:.84em;background:#1e2235;
+  box-shadow:0 0 0 .08em #9fa8da70,0 .23em .13em #333954,.6em 1em 2em #0a0c1399;
+}
+.shell[data-hero=true] .tiles > div {
+  --glow:#ed553635;
+  --edge:#bdc3dc40;
+  background:radial-gradient(ellipse at 50% 123%,var(--glow),transparent 80%),linear-gradient(150deg,#25293e,#141827);
+  box-shadow:inset .06em .1em .06em var(--edge),inset -.05em -.06em .08em #8c9ede36,
+    0 .13em .12em #25293e,0 .38em .6em #0003,0 1.2em 2em -.6em #0008;
+}
+.shell[data-hero=true] .tiles > div:nth-child(2) {
+  --glow:#7986cb28;
+  --edge:#54f8af;
+  box-shadow:inset 0 0 0 .15em var(--edge),inset 0 0 1em #20e5a025,
+    0 .13em .15em #0e786b,0 .5em .9em #0004,0 1.3em 2em -.6em #0009,0 0 1.8em #1dcc9224;
+}
+.shell[data-hero=true] .tiles > div:nth-child(3) {--glow:#7986cb3e}
+.shell[data-hero=true] .tiles > div:last-child {--glow:#ffae002b}
+.shell[data-hero=true] .dock {
+  background:linear-gradient(160deg,#333954,#1e2235 80%);
+  box-shadow:inset .05em .1em .12em #c5cae983,inset 0 -.07em .08em #9fa8da6b,
+    0 .16em .16em #25293e,0 .85em 1.7em #0009,0 0 1.6em #7986cb2b;
+}
+@media (prefers-reduced-motion:no-preference) {
+  .shell[data-hero=true] .tiles > div:nth-child(2) .avatar {animation:talk 1.6s ease-out infinite}
+  @keyframes talk {50%{box-shadow:0 0 0 .18em #17171b,0 0 0 .35em #22c55e,0 0 0 .9em #22c55e20}}
+  .shell[data-hero=true] .side {transform:translate3d(-.75em,.1em,3.8em)}
+  .shell[data-hero=true] .tiles > div:first-child {transform:translate3d(-.22em,.25em,2em)}
+  .shell[data-hero=true] .tiles > div:nth-child(2) {transform:translate3d(1.65em,1.62em,6.5em)}
+  .shell[data-hero=true] .tiles > div:nth-child(3) {transform:translate3d(-.2em,.65em,2em)}
+  .shell[data-hero=true] .tiles > div:last-child {transform:translate3d(1.42em,1em,3.2em)}
+  .shell[data-hero=true] .dock {transform:translate3d(-2em,2.45em,8em) scale(1.45)}
+  @supports (animation-timeline:view()) {
+    .shell[data-hero=true] :is(.dock,.side,.tiles > div) {
+      animation:settle linear both;
+      animation-timeline:--siq-depth;
+      animation-range:exit-crossing 0% exit-crossing 39%;
+    }
+    @keyframes settle {to{transform:translateZ(.01px)}}
+  }
+}
+
+.levels {position:absolute;bottom:7%;right:5%;display:flex;align-items:center;font-size:.12em;height:15em;gap:1.55em;color:#56f3c1}
+.levels i {width:1.65em;border-radius:1em;background:currentColor;box-shadow:0 0 5em #47ffb766}
+.shell[data-hero=true] .tiles .avatar {width:7.8em}
+.shell[data-hero=true] .tiles span {font-size:1.08em}
+@media (prefers-reduced-motion:no-preference) {
+ .levels i {animation:pulse .5s ease-in-out infinite alternate}
+ .shell[data-hero=true] .tiles>div:first-child .avatar {position:relative}
+ .shell[data-hero=true] .tiles>div:first-child .avatar:after {
+   content:"";position:absolute;inset:-20%;background:url(/cosmetics/avatar-decorations/anim-solar-orbit.webp) center/contain no-repeat;
+ }
+ @keyframes pulse {from{transform:scaleY(.28)}to{transform:scaleY(1.35)}}
+}

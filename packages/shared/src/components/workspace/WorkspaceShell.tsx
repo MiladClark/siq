@@ -13,9 +13,11 @@ import {
   type SystemNotice,
 } from "@/lib/client-api";
 import {
+  ArrowLeft,
   BellRing,
   ChevronDown,
   Copy,
+  Crown,
   Download,
   FolderPlus,
   Gamepad2,
@@ -33,6 +35,7 @@ import {
   Music,
   PanelRight,
   Pencil,
+  Puzzle,
   Phone,
   PhoneOff,
   Play,
@@ -103,6 +106,10 @@ import { ScreenShareModal } from "@siq/shared/components/voice/ScreenShareModal"
 import { SoundboardAddModal } from "@siq/shared/components/voice/SoundboardAddModal";
 import { SoundboardHoverBar, SoundboardPanel } from "@siq/shared/components/voice/SoundboardPanel";
 import { useVoice, VoiceProvider } from "@siq/shared/components/voice/VoiceProvider";
+import { ChannelNowPlaying, MusicButton, MusicPanel } from "../music/ChannelMusic";
+import { useChannelMusic } from "../music/useChannelMusic";
+import { PluginsHubView } from "@siq/shared/components/plugins/PluginsHubView";
+import { installPlugin, useInstalledPlugins } from "@siq/shared/lib/plugins";
 import { VoiceStage } from "@siq/shared/components/voice/VoiceStage";
 import { CategoryModal } from "@siq/shared/components/workspace/CategoryModal";
 import { ChannelModal } from "@siq/shared/components/workspace/ChannelModal";
@@ -303,8 +310,11 @@ function WorkspaceInner({
   }, []);
   const [reconnectDismissed, setReconnectDismissed] = useState(false);
 
-  // Navigation state: Home (Friends / DMs) vs Server
-  const [viewMode, setViewMode] = useState<"home" | "server">(
+  // Navigation state: Home (Friends / DMs), Server, or Plugins Hub
+  const [viewMode, setViewMode] = useState<"home" | "server" | "plugins">(
+    initialServers.length > 0 ? "server" : "home"
+  );
+  const prevViewModeRef = useRef<"home" | "server">(
     initialServers.length > 0 ? "server" : "home"
   );
   const [activeServerId, setActiveServerId] = useState<string | null>(
@@ -428,6 +438,48 @@ function WorkspaceInner({
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const platform = useAppPlatform();
   const [mobileMembersOpen, setMobileMembersOpen] = useState(false);
+  const { installed: installedPlugins, isInstalled: isPluginInstalled } = useInstalledPlugins();
+  const isSiqotifyInstalled = isPluginInstalled("siqotify");
+  const [installingSiqotify, setInstallingSiqotify] = useState(false);
+  const [dismissedMusicBannerSlug, setDismissedMusicBannerSlug] = useState<string | null>(null);
+  const [musicOpen, setMusicOpen] = useState(false);
+  const [musicPreview, setMusicPreview] = useState<ChannelItem>();
+  const musicTrigger = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    if (viewMode !== "server" || isStageMaximized || !isSiqotifyInstalled) setMusicOpen(false);
+  }, [viewMode, isStageMaximized, isSiqotifyInstalled]);
+  const music = useChannelMusic(
+    isSiqotifyInstalled &&
+      voice.connectionState === ConnectionState.Connected &&
+      voice.activeChannel?.serverId
+      ? voice.activeChannel
+      : null,
+    voice.isDeafened,
+    voice.selectedAudioOutput
+  );
+  const { setSummaries } = music;
+  const closeMusic = useCallback(() => {
+    setMusicOpen(false);
+    musicTrigger.current?.focus();
+  }, []);
+  function openMusic(channel?: ChannelItem) {
+    if (!isSiqotifyInstalled) return;
+    musicTrigger.current = document.activeElement as HTMLElement;
+    if (channel) {
+      music.setMode("channel");
+    }
+    setMusicPreview(channel?.id === music.channel?.id ? undefined : channel);
+    setMobileMembersOpen(false);
+    setMobileMenuOpen(false);
+    setMusicOpen(true);
+  }
+  const musicButton = isSiqotifyInstalled ? (
+    <MusicButton
+      open={musicOpen}
+      toggle={() => (musicOpen ? closeMusic() : openMusic())}
+      playing={Boolean(music.state?.current && !music.state.paused)}
+    />
+  ) : null;
 
   useEffect(() => {
     if (!mobileMenuOpen && !mobileMembersOpen) return;
@@ -959,6 +1011,7 @@ function WorkspaceInner({
       occupancyFailCountRef.current = 0;
       const data = await res.json();
       applyVoiceOccupancy(data.voiceOccupancy);
+      if (data.music) setSummaries(data.music);
       if (data.voiceRoomCreatedAt) setVoiceRoomCreatedAt(data.voiceRoomCreatedAt);
       if (Array.isArray(data.incomingCalls)) {
         setIncomingCalls(data.incomingCalls);
@@ -995,7 +1048,7 @@ function WorkspaceInner({
         });
       }
     }
-  }, [applyVoiceOccupancy, user.id]);
+  }, [applyVoiceOccupancy, user.id, setSummaries]);
 
   const pushSystemNotification = useCallback((payload: SystemNotifyPayload) => {
     const cleanMsg = payload.message.trim();
@@ -2595,6 +2648,8 @@ function WorkspaceInner({
           : rawTarget.customActivity,
       createdAt: matchedMember?.createdAt ?? rawTarget.createdAt ?? null,
       role: matchedMember?.role ?? rawTarget.role,
+      isServerOwner:
+        viewMode === "server" && Boolean(activeServer && activeServer.ownerId === rawTarget.id),
       online: displayStatus !== "offline",
       status: displayStatus,
       serverTag: viewMode === "server" ? (activeServer?.tag ?? null) : null,
@@ -3045,8 +3100,10 @@ function WorkspaceInner({
     myServerPermissions.administrator ||
     myServerPermissions.manageServer ||
     myServerPermissions.createInvites;
+  const isPluginsOpen = viewMode === "plugins";
+  const baseViewMode: "home" | "server" = isPluginsOpen ? prevViewModeRef.current : viewMode;
   const showMembersRail =
-    viewMode === "server" && appPrefs.showMembersSidebar && !isStageMaximized;
+    baseViewMode === "server" && appPrefs.showMembersSidebar && !isStageMaximized;
   useEffect(() => {
     if (!showMembersRail) setMobileMembersOpen(false);
   }, [showMembersRail]);
@@ -3452,6 +3509,9 @@ function WorkspaceInner({
             })}
           </ul>
         )}
+        {isSiqotifyInstalled && occupants.length > 0 && (
+          <ChannelNowPlaying channel={channel} music={music} open={() => openMusic(channel)} />
+        )}
       </li>
     );
   }
@@ -3541,61 +3601,19 @@ function WorkspaceInner({
   function renderDesktopDownload() {
     if (!desktopDownloadHref || platform !== "desktop") return null;
     const version = desktopRelease?.version;
-    const sizeMb = desktopRelease?.sizeBytes ? Math.round(desktopRelease.sizeBytes / 1_048_576) : null;
     const installer = desktopRelease?.installer ?? null;
-    const instMb = installer?.sizeBytes ? Math.round(installer.sizeBytes / 1_048_576) : null;
+    const downloadHref = installer?.downloadPath ?? desktopRelease?.downloadPath ?? desktopDownloadHref;
+    const downloadName = installer?.fileName ?? desktopRelease?.fileName ?? true;
+    const sizeBytes = installer?.sizeBytes ?? desktopRelease?.sizeBytes ?? null;
+    const sizeMb = sizeBytes ? Math.round(sizeBytes / 1_048_576) : null;
     const label = version
-      ? `Download siqord v${version} for Windows${sizeMb ? ` (${sizeMb} MB)` : ""}`
-      : "Download siqord for Windows";
-
-    if (installer) {
-      return (
-        <button
-          type="button"
-          onClick={(e) => {
-            openMenu(e, [
-              {
-                type: "header",
-                id: "dl-hdr",
-                label: version ? `siqord v${version} · Windows` : "siqord for Windows",
-              },
-              {
-                type: "item",
-                id: "dl-installer",
-                label: `Windows Installer (.exe)${instMb ? ` · ${instMb} MB` : ""}`,
-                icon: <Download className="size-3.5" />,
-                onSelect: () => triggerBrowserDownload(installer.downloadPath, installer.fileName),
-              },
-              {
-                type: "item",
-                id: "dl-portable",
-                label: `Portable (.exe)${sizeMb ? ` · ${sizeMb} MB` : ""}`,
-                icon: <Download className="size-3.5" />,
-                onSelect: () =>
-                  triggerBrowserDownload(
-                    desktopRelease?.downloadPath ?? desktopDownloadHref,
-                    desktopRelease?.fileName
-                  ),
-              },
-            ]);
-          }}
-          aria-label={label}
-          title={label}
-          className="siq-btn siq-btn-sm siq-btn-ghost !px-2 xl:!px-2.5"
-        >
-          <Download aria-hidden="true" className="size-4 shrink-0" />
-          <span className="hidden whitespace-nowrap xl:inline">Get the app</span>
-          {version && (
-            <span className="siq-chip !h-5 !px-1.5 font-mono !text-[10.5px] tabular-nums">v{version}</span>
-          )}
-        </button>
-      );
-    }
+      ? `Download siqord v${version} Installer for Windows${sizeMb ? ` (${sizeMb} MB)` : ""}`
+      : "Download siqord Installer for Windows";
 
     return (
       <a
-        href={desktopRelease?.downloadPath ?? desktopDownloadHref}
-        download={desktopRelease?.fileName ?? true}
+        href={downloadHref}
+        download={downloadName}
         aria-label={label}
         title={label}
         className="siq-btn siq-btn-sm siq-btn-ghost !px-2 xl:!px-2.5"
@@ -3607,6 +3625,10 @@ function WorkspaceInner({
         )}
       </a>
     );
+  }
+
+  function closePluginsHub() {
+    setViewMode(prevViewModeRef.current);
   }
 
   function renderHeaderSmartSearch() {
@@ -4019,7 +4041,7 @@ function WorkspaceInner({
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const headerTitleRef = useRef<HTMLDivElement | null>(null);
   const viewKey =
-    viewMode === "home"
+    baseViewMode === "home"
       ? `home:${homeView}:${homeView === "dm" ? (activeDmId ?? "") : friendsTab}`
       : `server:${activeServer?.id ?? ""}:${activeChannel?.id ?? ""}`;
   const firstViewRef = useRef(true);
@@ -4029,6 +4051,12 @@ function WorkspaceInner({
       return;
     }
     if (typeof window === "undefined") return;
+    if (
+      document.documentElement.dataset.motion === "reduced" ||
+      window.matchMedia?.("(prefers-reduced-motion: reduce)").matches
+    ) {
+      return;
+    }
     const easing = "cubic-bezier(0.22, 1, 0.36, 1)";
     viewportRef.current?.animate(
       [
@@ -4050,11 +4078,11 @@ function WorkspaceInner({
     <div
       ref={workspaceRef}
       data-stage-maximized={isStageMaximized}
-      className="siq-workspace flex h-dvh w-full overflow-hidden text-zinc-100 select-none"
+      className="siq-workspace relative flex h-dvh w-full overflow-hidden text-zinc-100 select-none"
     >
       {/* Mobile Backdrop */}
       <AnimatePresence>
-        {(mobileMenuOpen || mobileMembersOpen) && !isStageMaximized && (
+        {(mobileMenuOpen || mobileMembersOpen || musicOpen) && !isStageMaximized && (
           <motion.button
             type="button"
             initial={{ opacity: 0 }}
@@ -4062,8 +4090,9 @@ function WorkspaceInner({
             exit={{ opacity: 0 }}
             transition={{ duration: 0.18 }}
             aria-label="Close sidebar"
-            className={`fixed inset-0 z-30 bg-black/65 ${mobileMembersOpen ? "lg:hidden" : "md:hidden"}`}
+            className={`fixed inset-0 z-30 bg-black/65 ${mobileMembersOpen || musicOpen ? "lg:hidden" : "md:hidden"}`}
             onClick={() => {
+              if (musicOpen) closeMusic();
               setMobileMenuOpen(false);
               setMobileMembersOpen(false);
             }}
@@ -4090,14 +4119,27 @@ function WorkspaceInner({
             setMobileMenuOpen(false);
             setServerCreateJoinOpen(true);
           }}
+          onOpenPlugins={() => {
+            if (viewMode === "plugins") {
+              setViewMode(prevViewModeRef.current);
+            } else {
+              prevViewModeRef.current = viewMode;
+              closeHeaderPanel();
+              setMusicOpen(false);
+              setMobileMembersOpen(false);
+              setViewMode("plugins");
+            }
+            setMobileMenuOpen(false);
+          }}
+          pluginsCount={installedPlugins.length}
           onCloseNavigation={() => setMobileMenuOpen(false)}
           onServerContextMenu={handleServerRailContextMenu}
           windowDrag={Boolean(desktopChrome)}
         />
 
-        {/* Secondary Sidebar (DMs/Friends in Home mode, Server Channels in Server mode) */}
+        {/* Secondary Sidebar (stays mounted at full width underneath Plugins overlay — zero layout reflow) */}
         <aside className="siq-workspace-sidebar flex w-[252px] min-w-0 flex-col md:shrink-0">
-          {viewMode === "home" ? (
+          {baseViewMode === "home" ? (
             <>
               {/* Home header: title + new message */}
               <div className="flex h-12 shrink-0 items-center justify-between gap-2 pl-4 pr-2">
@@ -4632,7 +4674,13 @@ function WorkspaceInner({
         </aside>
         </div>
 
-          {/* Persistent Full-Width Voice / DM Call Connection & Profile Dock (spans Server Rail + Sidebar like Discord) */}
+          {/* Persistent Full-Width Voice / DM Call Connection & Profile Dock (fades cleanly in place without squishing) */}
+          <motion.div
+            animate={{ opacity: isPluginsOpen ? 0 : 1 }}
+            transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+            style={{ pointerEvents: isPluginsOpen ? "none" : "auto" }}
+            aria-hidden={isPluginsOpen}
+          >
           {!voice.activeChannel && <MobileInstall />}
           <div className="siq-dock-shell">
           <AnimatePresence>
@@ -4781,9 +4829,20 @@ function WorkspaceInner({
 
           {/* Persistent Full-Width Bottom Profile Dock (edge-to-edge nameplate, zero outer padding gap) */}
           <div className="siq-profile-dock">
-            <div className="siq-profile-card relative flex min-h-[58px] items-center justify-between gap-1 overflow-hidden px-2.5 py-2">
-              {user.profileStyle?.nameplate && (
-                <NameplateLayer nameplate={user.profileStyle.nameplate} animate />
+            <div
+              className={`siq-profile-card relative flex min-h-[58px] items-center justify-between gap-1 px-2.5 py-2 ${
+                user.profileStyle?.nameplate || user.profileStyle?.profileEffect
+                  ? "siq-on-dark-cosmetic"
+                  : ""
+              }`}
+            >
+              {(user.profileStyle?.nameplate || user.profileStyle?.profileEffect) && (
+                <span className="pointer-events-none absolute inset-0 overflow-hidden rounded-[inherit]">
+                  <NameplateLayer
+                    nameplate={user.profileStyle?.nameplate ?? user.profileStyle?.profileEffect}
+                    animate
+                  />
+                </span>
               )}
               <button
                 type="button"
@@ -4792,7 +4851,7 @@ function WorkspaceInner({
                 title="Set status & custom activity"
                 className="siq-press relative z-[1] flex min-w-0 flex-1 items-center gap-2.5 rounded-[var(--siq-r-sm)] px-1.5 py-1 text-left hover:bg-white/[0.06]"
               >
-                <span className="shrink-0">
+                <span className="inline-flex shrink-0 items-center justify-center leading-none">
                   <Avatar
                     name={user.displayName}
                     color={user.avatarColor}
@@ -4826,7 +4885,7 @@ function WorkspaceInner({
                 </div>
               </button>
 
-              <div className="relative z-[1] flex shrink-0 items-center gap-0.5">
+              <div className="relative z-[1] flex shrink-0 items-center gap-1">
                 <button
                   type="button"
                   onClick={() => void voice.toggleMute()}
@@ -4835,8 +4894,10 @@ function WorkspaceInner({
                   aria-pressed={voice.isMuted}
                   className={`siq-icon-btn siq-icon-btn-sm ${
                     voice.isMuted
-                      ? "!bg-rose-500/20 !text-rose-400 hover:!bg-rose-500/30"
-                      : "hover:!bg-white/[0.1]"
+                      ? "!bg-rose-500/30 !text-rose-300 hover:!bg-rose-500/45"
+                      : user.profileStyle?.nameplate || user.profileStyle?.profileEffect
+                        ? "!bg-black/35 !text-zinc-100 hover:!bg-black/55"
+                        : "hover:!bg-white/[0.1]"
                   }`}
                 >
                   {voice.isMuted ? <MicOff className="size-4" /> : <Mic className="size-4" />}
@@ -4849,8 +4910,10 @@ function WorkspaceInner({
                   aria-pressed={voice.isDeafened}
                   className={`siq-icon-btn siq-icon-btn-sm ${
                     voice.isDeafened
-                      ? "!bg-rose-500/20 !text-rose-400 hover:!bg-rose-500/30"
-                      : "hover:!bg-white/[0.1]"
+                      ? "!bg-rose-500/30 !text-rose-300 hover:!bg-rose-500/45"
+                      : user.profileStyle?.nameplate || user.profileStyle?.profileEffect
+                        ? "!bg-black/35 !text-zinc-100 hover:!bg-black/55"
+                        : "hover:!bg-white/[0.1]"
                   }`}
                 >
                   {voice.isDeafened ? (
@@ -4864,7 +4927,11 @@ function WorkspaceInner({
                   onClick={() => openSettings("account")}
                   title="Settings"
                   aria-label="Settings"
-                  className="siq-icon-btn siq-icon-btn-sm hover:!bg-white/[0.1]"
+                  className={`siq-icon-btn siq-icon-btn-sm ${
+                    user.profileStyle?.nameplate || user.profileStyle?.profileEffect
+                      ? "!bg-black/35 !text-zinc-100 hover:!bg-black/55"
+                      : "hover:!bg-white/[0.1]"
+                  }`}
                 >
                   <Settings aria-hidden="true" className="size-4" />
                 </button>
@@ -4872,6 +4939,7 @@ function WorkspaceInner({
             </div>
           </div>
           </div>
+          </motion.div>
       </div>
 
       {/* Main Content Area */}
@@ -4887,7 +4955,7 @@ function WorkspaceInner({
           data-tauri-drag-region={desktopChrome && !isStageMaximized ? "deep" : undefined}
         >
           {/* TOP BAR — Dynamic based on Home/Friends, Home/DM, or Server Channel */}
-          {viewMode === "home" && homeView === "friends" ? (
+          {baseViewMode === "home" && homeView === "friends" ? (
             <header className="flex h-12 shrink-0 items-center justify-between gap-2 px-2.5 md:pl-5 md:pr-2.5">
               <div className="flex min-w-0 items-center gap-2 overflow-x-auto [scrollbar-width:none]">
                 <button
@@ -4970,7 +5038,7 @@ function WorkspaceInner({
                 {renderNotificationBell()}
               </div>
             </header>
-          ) : viewMode === "home" && homeView === "dm" && activeDm && activeDmPeer ? (
+          ) : baseViewMode === "home" && homeView === "dm" && activeDm && activeDmPeer ? (
             <header className="flex h-12 shrink-0 items-center justify-between gap-2 px-2.5 md:pl-5 md:pr-2.5">
               <div className="flex min-w-0 items-center gap-1.5 md:gap-2.5">
                 <button
@@ -5142,6 +5210,7 @@ function WorkspaceInner({
               </div>
 
               <div className="flex shrink-0 items-center gap-1 md:gap-2">
+                {musicButton}
                 {activeChannel && activeChannel.type === "text" && (
                   <ChannelHeaderTools
                     open={headerPanel === "pins"}
@@ -5164,7 +5233,7 @@ function WorkspaceInner({
                 {renderDesktopDownload()}
                 {renderHeaderSmartSearch()}
 
-                {showMembersRail && (
+                {showMembersRail && !musicOpen && (
                   <button type="button" aria-label="Show server members" aria-controls="server-members" aria-expanded={mobileMembersOpen} onClick={() => { closeHeaderPanel(); setMobileMembersOpen((open) => !open); }} className="siq-icon-btn lg:!hidden">
                     <Users className="size-4" />
                   </button>
@@ -5180,6 +5249,7 @@ function WorkspaceInner({
         {(platform === "mobile" || platform === "installed") && voice.activeChannel && !isStageMaximized && (
           <div className="siq-call-bar" role="group" aria-label="Voice controls">
             <span dir="auto">{voice.activeChannel.name}</span>
+            {viewMode === "server" && musicButton}
             <button type="button" aria-label={voice.isMuted ? "Unmute" : "Mute"}
               aria-pressed={voice.isMuted} onClick={() => void voice.toggleMute()}>
               {voice.isMuted ? <MicOff size={19} /> : <Mic size={19} />}
@@ -5194,8 +5264,92 @@ function WorkspaceInner({
           </div>
         )}
         {/* MAIN VIEWPORT */}
+        <AnimatePresence initial={false}>
+        {(() => {
+          if (isSiqotifyInstalled || viewMode !== "server" || isStageMaximized) return null;
+          const targetChannel =
+            (voice.activeChannel?.serverId ? voice.activeChannel : null) ??
+            (activeChannel?.type === "voice" ? activeChannel : null);
+          if (!targetChannel || dismissedMusicBannerSlug === targetChannel.slug) return null;
+          const summary = music.summaries[targetChannel.slug];
+          const song = summary?.current;
+          if (!song) return null;
+
+          return (
+            <motion.div
+              key={`music-banner-${targetChannel.slug}`}
+              role="status"
+              initial={{ opacity: 0, height: 0 }}
+              animate={{ opacity: 1, height: "auto" }}
+              exit={{ opacity: 0, height: 0 }}
+              transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
+              className="shrink-0 overflow-hidden"
+            >
+            <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-white/[0.08] bg-[var(--siq-raised)] px-4 py-2 text-xs">
+              <div className="flex min-w-0 items-center gap-2.5">
+                <span className="grid size-6 shrink-0 place-items-center rounded-md bg-emerald-500/15 text-emerald-400">
+                  <Music className="size-3.5" />
+                </span>
+                <div className="min-w-0">
+                  <span className="font-semibold text-zinc-100">
+                    Music is playing in #{targetChannel.name}
+                  </span>
+                  <span dir="auto" className="ml-2 truncate text-zinc-400">
+                    {song.title} · {song.artist}
+                  </span>
+                </div>
+              </div>
+              <div className="flex shrink-0 items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={installingSiqotify}
+                  onClick={() => {
+                    if (installingSiqotify) return;
+                    setInstallingSiqotify(true);
+                    void installPlugin("siqotify")
+                      .then(() => {
+                        pushSystemNotification({
+                          kind: "success",
+                          title: "Siqotify Installed",
+                          message: "Opening channel music player…",
+                        });
+                        setTimeout(() => {
+                          setMusicPreview(
+                            targetChannel.id === voice.activeChannel?.id ? undefined : targetChannel
+                          );
+                          setMusicOpen(true);
+                        }, 60);
+                      })
+                      .catch((err) => {
+                        pushSystemNotification({
+                          kind: "error",
+                          title: "Install Failed",
+                          message: err instanceof Error ? err.message : "Could not install Siqotify.",
+                        });
+                      })
+                      .finally(() => setInstallingSiqotify(false));
+                  }}
+                  className="siq-cta inline-flex h-7 items-center gap-1.5 rounded-[var(--siq-r-sm)] px-3 text-[11.5px] font-semibold disabled:opacity-50"
+                >
+                  <Download className="size-3" />
+                  {installingSiqotify ? "Installing…" : "Install Siqotify"}
+                </button>
+                <button
+                  type="button"
+                  aria-label="Dismiss music notice"
+                  onClick={() => setDismissedMusicBannerSlug(targetChannel.slug)}
+                  className="siq-icon-btn siq-icon-btn-sm"
+                >
+                  <X className="size-3.5" />
+                </button>
+              </div>
+            </div>
+            </motion.div>
+          );
+        })()}
+        </AnimatePresence>
         <div ref={viewportRef} className="flex min-h-0 min-w-0 flex-1 select-text">
-          {viewMode === "home" && homeView === "friends" ? (
+          {baseViewMode === "home" && homeView === "friends" ? (
             <>
               <FriendsHubView
                 currentUser={user}
@@ -5330,9 +5484,28 @@ function WorkspaceInner({
             </div>
           )}
 
-          {/* Right Server Members Rail */}
-          {showMembersRail && (
-            <aside id="server-members" data-open={mobileMembersOpen} className="siq-members-rail hidden w-60 shrink-0 flex-col p-3 select-none lg:flex">
+          <AnimatePresence mode="wait" initial={false}>
+            {isSiqotifyInstalled && musicOpen && baseViewMode === "server" && !isStageMaximized ? (
+              <MusicPanel
+                key="siq-music"
+                music={music}
+                open
+                close={closeMusic}
+                userId={user.id}
+                preview={musicPreview}
+                join={(ch) => handleJoinVoiceChannel(ch)}
+              />
+            ) : showMembersRail ? (
+              <motion.aside
+                key="server-members"
+                id="server-members"
+                data-open={mobileMembersOpen}
+                initial={{ opacity: 0, x: 18 }}
+                animate={{ opacity: 1, x: 0 }}
+                exit={{ opacity: 0, x: 18 }}
+                transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+                className="siq-members-rail hidden w-60 shrink-0 flex-col p-3 select-none lg:flex"
+              >
               <div className="mb-3 flex h-7 items-center justify-between pl-2">
                 <div className="flex items-center gap-2 text-[12.5px] font-semibold text-zinc-300">
                   <span>Members</span>
@@ -5392,15 +5565,23 @@ function WorkspaceInner({
                             onMouseLeave={() =>
                               setHoveredMemberId((cur) => (cur === member.id ? null : cur))
                             }
-                            className="siq-press group/member relative flex min-h-[48px] w-full items-center gap-2.5 overflow-hidden rounded-[var(--siq-r-sm)] px-2.5 py-2 text-left text-xs hover:bg-white/[0.045]"
+                            className={`siq-press group/member relative flex min-h-[48px] w-full items-center gap-2.5 rounded-[var(--siq-r-sm)] px-2.5 py-2 text-left text-xs hover:bg-white/[0.045] ${
+                              member.profileStyle?.nameplate || member.profileStyle?.profileEffect
+                                ? "siq-on-dark-cosmetic"
+                                : ""
+                            }`}
                           >
-                            {member.profileStyle?.nameplate && (
-                              <NameplateLayer
-                                nameplate={member.profileStyle.nameplate}
-                                animate={hoveredMemberId === member.id}
-                              />
+                            {(member.profileStyle?.nameplate || member.profileStyle?.profileEffect) && (
+                              <span className="pointer-events-none absolute inset-0 overflow-hidden rounded-[var(--siq-r-sm)]">
+                                <NameplateLayer
+                                  nameplate={
+                                    member.profileStyle?.nameplate ?? member.profileStyle?.profileEffect
+                                  }
+                                  animate={hoveredMemberId === member.id}
+                                />
+                              </span>
                             )}
-                            <span className="relative z-[1] shrink-0">
+                            <span className="relative z-[1] inline-flex shrink-0 items-center justify-center leading-none">
                               <Avatar
                                 name={member.displayName}
                                 color={member.avatarColor}
@@ -5415,13 +5596,21 @@ function WorkspaceInner({
                               <p
                                 dir="auto"
                                 style={topRole ? { color: topRole.color } : undefined}
-                                className="truncate font-medium text-zinc-200"
+                                className="flex items-center gap-1 font-medium text-zinc-200"
                               >
-                                <StyledDisplayName
-                                  name={member.displayName}
-                                  styleConfig={member.profileStyle?.displayNameStyle}
-                                  fallbackColor={topRole?.color}
-                                />
+                                <span className="truncate">
+                                  <StyledDisplayName
+                                    name={member.displayName}
+                                    styleConfig={member.profileStyle?.displayNameStyle}
+                                    fallbackColor={topRole?.color}
+                                  />
+                                </span>
+                                {activeServer?.ownerId === member.id && (
+                                  <Crown
+                                    aria-label="Server Owner"
+                                    className="h-3.5 w-3.5 shrink-0 fill-amber-400/25 text-amber-400"
+                                  />
+                                )}
                               </p>
                               <p dir="auto" className="truncate text-[11px] text-zinc-500">
                                 {member.customActivity
@@ -5488,15 +5677,23 @@ function WorkspaceInner({
                               onMouseLeave={() =>
                                 setHoveredMemberId((cur) => (cur === member.id ? null : cur))
                               }
-                              className="siq-press relative flex min-h-[48px] w-full items-center gap-2.5 overflow-hidden rounded-[var(--siq-r-sm)] px-2.5 py-2 text-left text-xs opacity-50 grayscale-[0.4] hover:bg-white/[0.04] hover:opacity-90 hover:grayscale-0"
+                              className={`siq-press relative flex min-h-[48px] w-full items-center gap-2.5 rounded-[var(--siq-r-sm)] px-2.5 py-2 text-left text-xs opacity-50 grayscale-[0.4] hover:bg-white/[0.04] hover:opacity-90 hover:grayscale-0 ${
+                                member.profileStyle?.nameplate || member.profileStyle?.profileEffect
+                                  ? "siq-on-dark-cosmetic"
+                                  : ""
+                              }`}
                             >
-                              {member.profileStyle?.nameplate && (
-                                <NameplateLayer
-                                  nameplate={member.profileStyle.nameplate}
-                                  animate={hoveredMemberId === member.id}
-                                />
+                              {(member.profileStyle?.nameplate || member.profileStyle?.profileEffect) && (
+                                <span className="pointer-events-none absolute inset-0 overflow-hidden rounded-[var(--siq-r-sm)]">
+                                  <NameplateLayer
+                                    nameplate={
+                                      member.profileStyle?.nameplate ?? member.profileStyle?.profileEffect
+                                    }
+                                    animate={hoveredMemberId === member.id}
+                                  />
+                                </span>
                               )}
-                              <span className="relative z-[1] shrink-0">
+                              <span className="relative z-[1] inline-flex shrink-0 items-center justify-center leading-none">
                                 <Avatar
                                   name={member.displayName}
                                   color={member.avatarColor}
@@ -5508,12 +5705,20 @@ function WorkspaceInner({
                                 />
                               </span>
                               <div className="relative z-[1] min-w-0 flex-1">
-                                <p dir="auto" className="truncate font-medium text-zinc-300">
-                                  <StyledDisplayName
-                                    name={member.displayName}
-                                    styleConfig={member.profileStyle?.displayNameStyle}
-                                    fallbackColor={topRole?.color}
-                                  />
+                                <p dir="auto" className="flex items-center gap-1 font-medium text-zinc-300">
+                                  <span className="truncate">
+                                    <StyledDisplayName
+                                      name={member.displayName}
+                                      styleConfig={member.profileStyle?.displayNameStyle}
+                                      fallbackColor={topRole?.color}
+                                    />
+                                  </span>
+                                  {activeServer?.ownerId === member.id && (
+                                    <Crown
+                                      aria-label="Server Owner"
+                                      className="h-3.5 w-3.5 shrink-0 fill-amber-400/25 text-amber-400"
+                                    />
+                                  )}
                                 </p>
                                 <p className="truncate text-[11px] text-zinc-500">
                                   {topRole ? topRole.name : `@${member.username}`}
@@ -5527,10 +5732,96 @@ function WorkspaceInner({
                   </div>
                 )}
               </div>
-            </aside>
-          )}
+              </motion.aside>
+            ) : null}
+          </AnimatePresence>
         </div>
       </div>
+
+      {/* Plugins Hub — Full-width smooth directional overlay to the right of ServerRail (zero reflow underneath) */}
+      <AnimatePresence initial={false}>
+        {isPluginsOpen && (
+          <motion.div
+            key="plugins-hub-overlay"
+            initial={{ opacity: 0, x: -28 }}
+            animate={{ opacity: 1, x: 0 }}
+            exit={{ opacity: 0, x: -28 }}
+            transition={{ duration: 0.26, ease: [0.22, 1, 0.36, 1] }}
+            style={{
+              marginBlock: "var(--siq-shell-gap)",
+              marginRight: "var(--siq-shell-gap)",
+              borderRadius: "var(--workspace-radius)",
+              background: "var(--siq-content-bg, var(--siq-content))",
+            }}
+            className="absolute inset-y-0 right-0 left-0 z-[25] flex flex-col overflow-hidden border border-[var(--siq-hairline)] shadow-[0_24px_64px_rgba(0,0,0,0.45)] md:left-[var(--workspace-tab-width)]"
+          >
+            <div
+              className="siq-workspace-header"
+              data-tauri-drag-region={desktopChrome ? "deep" : undefined}
+            >
+              <header className="flex h-12 shrink-0 items-center justify-between gap-2 px-2.5 md:pl-5 md:pr-2.5">
+                <div className="flex min-w-0 items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      closeHeaderPanel();
+                      setMobileMenuOpen(true);
+                    }}
+                    aria-label="Open navigation menu"
+                    aria-expanded={mobileMenuOpen}
+                    aria-controls="workspace-navigation"
+                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-zinc-300 hover:bg-white/[0.06] active:bg-white/[0.1] md:hidden"
+                  >
+                    <Menu className="h-4 w-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={closePluginsHub}
+                    title="Back"
+                    aria-label="Back"
+                    className="siq-icon-btn"
+                  >
+                    <ArrowLeft aria-hidden="true" className="size-4" />
+                  </button>
+                  <div className="flex shrink-0 items-center gap-2.5 pr-2">
+                    <span className="grid size-5 shrink-0 place-items-center text-emerald-400">
+                      <Puzzle className="h-4 w-4" />
+                    </span>
+                    <h1 className="text-[14px] font-semibold tracking-tight text-zinc-50">Plugins</h1>
+                  </div>
+                </div>
+                <div className="flex shrink-0 items-center gap-2">
+                  {renderHeaderReconnect()}
+                  {renderDesktopDownload()}
+                  {renderSyncButton()}
+                  {renderNotificationBell()}
+                </div>
+              </header>
+            </div>
+            <div className="flex min-h-0 min-w-0 flex-1 select-text">
+              <PluginsHubView
+                installed={installedPlugins}
+                onOpenSiqotify={() => {
+                  if (activeServerId) {
+                    setViewMode("server");
+                  } else if (servers[0]?.id) {
+                    setActiveServerId(servers[0].id);
+                    setViewMode("server");
+                  }
+                  setTimeout(() => openMusic(), 60);
+                }}
+                onNotify={(p) =>
+                  pushSystemNotification({
+                    kind: p.kind,
+                    title: p.title,
+                    message: p.message,
+                  })
+                }
+              />
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* Modals, Popovers & Toast Stack */}
       <ServerInvites
@@ -5808,17 +6099,27 @@ function filterStable<T>(list: T[], keep: (item: T) => boolean): T[] {
 export function WorkspaceShell(props: WorkspaceShellProps) {
   const [reduceMotion, setReduceMotion] = useState(false);
   useEffect(() => {
-    const syncMotion = (disabled: boolean) => {
+    const mql = window.matchMedia?.("(prefers-reduced-motion: reduce)");
+    const syncMotion = (appPrefReduced?: boolean) => {
+      const appReduced =
+        appPrefReduced !== undefined ? appPrefReduced : Boolean(loadAppPreferences().reduceMotion);
+      const disabled = appReduced || Boolean(mql?.matches);
+      document.documentElement.dataset.motion = disabled ? "reduced" : "full";
       MotionGlobalConfig.skipAnimations = disabled;
       setReduceMotion(disabled);
     };
-    syncMotion(loadAppPreferences().reduceMotion);
+    syncMotion();
     const onPrefsUpdated = (event: Event) => {
       const detail = (event as CustomEvent<AppPreferences>).detail;
       syncMotion(Boolean(detail ? detail.reduceMotion : loadAppPreferences().reduceMotion));
     };
+    const onMediaChange = () => syncMotion();
     window.addEventListener(PREFS_UPDATED_EVENT, onPrefsUpdated);
-    return () => window.removeEventListener(PREFS_UPDATED_EVENT, onPrefsUpdated);
+    mql?.addEventListener("change", onMediaChange);
+    return () => {
+      window.removeEventListener(PREFS_UPDATED_EVENT, onPrefsUpdated);
+      mql?.removeEventListener("change", onMediaChange);
+    };
   }, []);
 
   const [presenceRef] = useState<{ current: () => void }>(() => ({
@@ -5841,7 +6142,7 @@ export function WorkspaceShell(props: WorkspaceShellProps) {
 
   return (
     <MotionConfig
-      reducedMotion={reduceMotion ? "always" : "never"}
+      reducedMotion={reduceMotion ? "always" : "user"}
       transition={reduceMotion ? { duration: 0 } : undefined}
     >
       <SystemNotifyProvider value={notify}>

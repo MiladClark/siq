@@ -37,6 +37,19 @@ export function NameplateLayer({
     );
   }
 
+  const effectPresetId = getPresetId(nameplate, "preset:effect");
+  if (effectPresetId) {
+    return (
+      <span
+        aria-hidden="true"
+        data-animated={shouldAnimate ? "true" : "false"}
+        className={`siq-fx-layer siq-fx-${effectPresetId} pointer-events-none absolute inset-0 overflow-hidden bg-[#12131a] ${className}`}
+      >
+        <span className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#0e0f12]/80 via-[#0e0f12]/40 to-transparent" />
+      </span>
+    );
+  }
+
   const src = shouldAnimate
     ? mediaUrl(nameplate.url)
     : mediaUrl(nameplate.staticUrl || nameplate.url);
@@ -52,9 +65,9 @@ export function NameplateLayer({
         alt=""
         loading="lazy"
         referrerPolicy="no-referrer"
-        className={`h-full w-full object-cover ${shouldAnimate ? "opacity-100" : "opacity-80"} transition-opacity duration-200`}
+        className={`h-full w-full object-cover ${shouldAnimate ? "opacity-100" : "opacity-85"} transition-opacity duration-200`}
       />
-      <span className="siq-nameplate-scrim" />
+      <span className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#0e0f12]/78 via-[#0e0f12]/38 to-transparent" />
     </span>
   );
 }
@@ -81,7 +94,7 @@ export function AvatarDecorationLayer({
       <span
         aria-hidden="true"
         data-animated={shouldAnimate ? "true" : "false"}
-        className={`siq-deco-layer siq-deco-${presetId} pointer-events-none absolute -inset-[18%] z-10 rounded-full`}
+        className={`siq-deco-layer siq-deco-${presetId} pointer-events-none absolute -inset-[3px] z-10 rounded-full`}
       />
     );
   }
@@ -90,15 +103,21 @@ export function AvatarDecorationLayer({
     ? mediaUrl(decoration.url)
     : mediaUrl(decoration.staticUrl || decoration.url);
 
+  const isNormalizedSvgFrame = /\/frame-\d+\.webp$/i.test(src);
+
   return (
     // eslint-disable-next-line @next/next/no-img-element
     <img
       src={src}
       alt=""
       aria-hidden="true"
-      loading="lazy"
+      decoding="sync"
       referrerPolicy="no-referrer"
-      className="pointer-events-none absolute -inset-[18%] z-10 h-[136%] w-[136%] max-w-none object-contain"
+      className={
+        isNormalizedSvgFrame
+          ? "pointer-events-none absolute -inset-[46%] z-10 h-[192%] w-[192%] max-w-none object-contain"
+          : "pointer-events-none absolute -inset-[10%] z-10 h-[120%] w-[120%] max-w-none object-contain"
+      }
     />
   );
 }
@@ -142,6 +161,15 @@ export function ProfileEffectLayer({
         alt=""
         referrerPolicy="no-referrer"
         className="h-full w-full object-cover opacity-100"
+      />
+      {/* Frosted dark body scrim starting smoothly right below the banner area */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-x-0 bottom-0 top-[56px] bg-gradient-to-b from-[#0e0f12]/0 via-[#0e0f12]/78 to-[#0e0f12]/94"
+      />
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-x-0 top-0 h-16 bg-gradient-to-b from-black/35 to-transparent"
       />
     </div>
   );

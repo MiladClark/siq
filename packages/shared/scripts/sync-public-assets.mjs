@@ -11,6 +11,11 @@ if (!destination) {
 const soundsOnly = process.argv.includes("--sounds-only");
 const desktopClean = process.argv.includes("--desktop-clean");
 
+const cosmeticsSrc = new URL("../assets/cosmetics/", import.meta.url);
+if (existsSync(cosmeticsSrc)) {
+  cpSync(cosmeticsSrc, resolve(destination, "cosmetics"), { recursive: true });
+}
+
 if (desktopClean) {
   // Windows desktop embeds UI sounds natively in Rust and runs audio DSP in Rust,
   // so neither browser audio-worklets (incl. 33 MB df3.wasm) nor WAV copies are needed in `out/`.

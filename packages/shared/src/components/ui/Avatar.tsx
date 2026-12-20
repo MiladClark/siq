@@ -96,12 +96,16 @@ export function Avatar({
         <img
           src={mediaUrl(avatarUrl)}
           alt={name}
-          className="block h-full w-full rounded-full object-cover select-none"
+          className={`block h-full w-full rounded-full object-cover select-none ${
+            decoration && /\/frame-\d+\.webp$/i.test(decoration.url) ? "scale-[0.86]" : ""
+          }`}
           style={{ backgroundColor: color }}
         />
       ) : (
         <span
-          className="flex h-full w-full items-center justify-center rounded-full font-semibold tracking-tight text-zinc-950 select-none"
+          className={`flex h-full w-full items-center justify-center rounded-full font-semibold tracking-tight text-zinc-950 select-none ${
+            decoration && /\/frame-\d+\.webp$/i.test(decoration.url) ? "scale-[0.86]" : ""
+          }`}
           style={{ backgroundColor: color }}
           aria-hidden="true"
         >

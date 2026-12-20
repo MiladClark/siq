@@ -352,13 +352,16 @@ export function ContextMenuProvider({ children }: { children: ReactNode }) {
     };
   }, [cancelHoverClose, closeMenu, showMenu]);
 
-  // Clamp menu within viewport bounds after measuring
+  // Clamp menu within viewport bounds after measuring unscaled layout dimensions
+  // (getBoundingClientRect() is shrunk by the initial scale: 0.9 animation variant).
   useLayoutEffect(() => {
     if (!menu || !menuRef.current) return;
-    const rect = menuRef.current.getBoundingClientRect();
+    const el = menuRef.current;
+    const width = el.offsetWidth;
+    const height = el.offsetHeight;
     const pad = 10;
-    const nextX = Math.min(menu.x, window.innerWidth - rect.width - pad);
-    const nextY = Math.min(menu.y, window.innerHeight - rect.height - pad);
+    const nextX = Math.min(menu.x, window.innerWidth - width - pad);
+    const nextY = Math.min(menu.y, window.innerHeight - height - pad);
     setPos({ x: Math.max(pad, nextX), y: Math.max(pad, nextY) });
   }, [menu]);
 
@@ -382,11 +385,12 @@ export function ContextMenuProvider({ children }: { children: ReactNode }) {
             style={{
               left: pos.x,
               top: pos.y,
+              maxHeight: "calc(100vh - 20px)",
               // Grow out of the cursor point, even when the menu was clamped into view
               transformOrigin: `${menu.x - pos.x}px ${menu.y - pos.y}px`,
             }}
             role="menu"
-            className="siq-float fixed z-[90] min-w-[210px] max-w-[270px] rounded-[var(--siq-r-lg)] p-1"
+            className="siq-float fixed z-[90] min-w-[210px] max-w-[270px] overflow-y-auto rounded-[var(--siq-r-lg)] p-1"
           >
             {menu.entries.map((entry) => {
               if (entry.type === "divider") {

@@ -909,6 +909,16 @@ export function computeCustomSurfaceTokens(opts: {
   };
 }
 
+export function isMotionDisabled(prefs?: { reduceMotion?: boolean }): boolean {
+  if (prefs?.reduceMotion) return true;
+  if (typeof window === "undefined") return false;
+  try {
+    return Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)").matches);
+  } catch {
+    return false;
+  }
+}
+
 export function applyAppearancePreferences(
   prefs: Pick<
     AppPreferences,
@@ -928,7 +938,7 @@ export function applyAppearancePreferences(
   root.classList.toggle("dark", mode === "dark");
   root.classList.toggle("light", mode === "light");
   root.dataset.theme = prefs.theme || DEFAULT_APP_THEME;
-  const reduceMotion = Boolean(prefs.reduceMotion);
+  const reduceMotion = isMotionDisabled(prefs);
   root.dataset.motion = reduceMotion ? "reduced" : "full";
   MotionGlobalConfig.skipAnimations = reduceMotion;
 

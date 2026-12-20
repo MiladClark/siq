@@ -1,0 +1,30 @@
+.stage {position:relative;transform-style:preserve-3d;font:600 1.18cqw var(--font-manrope),sans-serif;color:#f4f5ff;text-align:left}
+.chrome,.sound,.monitor {position:absolute;background:linear-gradient(125deg,#2c3042,#191b29 80%);box-shadow:inset 0 0 0 1px #e6e9ff35,inset 0 2px 3px #ffffff12,0 .22em .1em #10121e,0 1.35em 2.7em #03040980}
+:is(.chrome,.sound,.monitor) svg {width:1.2em;height:1.2em}
+.chrome,.chrome span,.sound,.sound span,.monitor>div {display:flex;align-items:center;gap:.6em}
+.chrome {bottom:98%;left:0;right:0;justify-content:space-between;padding:1em 1.5em 2.1em;background:linear-gradient(165deg,#34374b,#191c2b 82%);border-radius:1.3em 1.3em 0 0;transform:translateZ(-1px)}
+.chrome span:nth-child(2){color:#90e6bb;font-size:.95em}
+.monitor,.sound{border-radius:1.3em;padding:1em;transition:box-shadow .3s}
+.monitor {top:-8%;right:-2.5%;width:23%;transform:translate3d(-1em,-1em,8em) rotateZ(5deg)}
+.monitor strong {font-size:1.14em}
+.monitor small {margin-left:auto;background:#abb7ff24;color:#c5cae9;padding:.27em .7em;border-radius:1em}
+.monitor .wave {height:3.3em;gap:.25em;margin-top:.7em}
+.wave i {background:linear-gradient(#c5cae9,#929ddd);width:.25em;border-radius:1em;flex:1}
+.sound {bottom:9%;left:0;transform:translate3d(-3em,1.3em,8em) rotateZ(-4deg);width:29%;gap:1.15em}
+.art {display:grid;place-items:center;flex:none;width:5.7em;aspect-ratio:1;border-radius:1em;background:radial-gradient(ellipse at 18% 110%,#ffb981,transparent 58%),repeating-radial-gradient(ellipse at 85% 130%,#26294b 0,#abbde0 4%,#505785 8%)}
+.art svg {width:2.35em;height:2.35em}
+.sound>div:last-child {flex:1}
+.sound span {font-size:.96em;color:#c5cae9}
+.sound strong {display:block;font-size:1.45em;margin:.18em 0 .45em}
+.progress {background:#fff2;height:.32em;border-radius:2em;overflow:hidden}
+.progress:before {display:block;content:"";background:#c5cae9;width:43%;height:100%}
+@media (prefers-reduced-motion:no-preference){
+ .wave i {animation:talk .8s ease-in-out infinite alternate}
+ @keyframes talk {0%{scale:1 .38}60%{scale:1 .92}100%{scale:1 .56}}
+ @supports(animation-timeline:view()){
+  .sound,.monitor {animation:lift linear both;animation-timeline:--siq-depth;animation-range:exit-crossing 0% exit-crossing 38%}
+  @keyframes lift {to{translate:0 -1em;opacity:0}}
+ }
+}
+@media(max-width:700px){.monitor {right:0}.sound{left:3%}}
+@media(prefers-reduced-motion:reduce){.monitor,.sound {transform:none}}

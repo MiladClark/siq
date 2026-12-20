@@ -299,6 +299,8 @@ export function VoiceStage({
 
     let lastFrames = 0;
     let lastTime = performance.now();
+    let emaFps = 0;
+    let zeroTicks = 0;
 
     const timer = setInterval(() => {
       const el = focusedVideoElRef.current;
@@ -307,17 +309,25 @@ export function VoiceStage({
       const quality = el.getVideoPlaybackQuality?.();
       const totalFrames = quality?.totalVideoFrames ?? 0;
       const dt = (now - lastTime) / 1000;
-      const fps =
+      const rawFps =
         dt > 0.2 && lastFrames > 0
           ? Math.max(0, Math.round((totalFrames - lastFrames) / dt))
           : 0;
+
+      if (rawFps > 0) {
+        zeroTicks = 0;
+        emaFps = emaFps === 0 ? rawFps : Math.round(emaFps * 0.65 + rawFps * 0.35);
+      } else {
+        zeroTicks += 1;
+        if (zeroTicks >= 2) emaFps = 0;
+      }
 
       lastFrames = totalFrames;
       lastTime = now;
       setLiveVideoMeta({
         width: el.videoWidth,
         height: el.videoHeight,
-        fps,
+        fps: emaFps,
       });
     }, 1000);
 
@@ -531,6 +541,7 @@ export function VoiceStage({
       avatarUrl: m ? m.avatarUrl : (fallback.avatarUrl ?? null),
       bannerUrl: m ? m.bannerUrl : (fallback.bannerUrl ?? null),
       role: m?.role ?? fallback.role,
+      profileStyle: m?.profileStyle ?? null,
     };
   }
 
@@ -888,8 +899,8 @@ export function VoiceStage({
               color={fresh.avatarColor}
               avatarUrl={fresh.avatarUrl}
               size="xl"
-              speaking={speaking}
-              speakingOffsetClassName="ring-offset-[#17171B]"
+              decoration={fresh.profileStyle?.avatarDecoration}
+              animateDecoration={speaking}
             />
           )}
         </div>

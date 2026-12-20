@@ -1,10 +1,7 @@
 name: Release Desktop
 
 # Push an annotated tag like "v0.9.0" (matching apps/desktop-native/src-tauri/tauri.conf.json)
-# to build BOTH the portable executable (siqord-v<version>-windows-portable.exe) and the
-# Windows NSIS installer (siqord-v<version>-windows-setup.exe), generate latest.json, and
-# publish a GitHub Release. Both the web download buttons and the in-app updater pick up
-# the new release automatically.
+# Publish the NSIS installer and update manifest together.
 on:
   push:
     tags:
@@ -60,7 +57,7 @@ jobs:
       - name: Fetch native AI noise suppression assets
         run: node apps/desktop-native/scripts/fetch-ai-models.mjs
 
-      - name: Build SIQ Native Desktop (Portable + NSIS Installer)
+      - name: Build SIQ Native Desktop (NSIS Installer)
         run: pnpm desktop:build
 
       - name: Read release notes from the tag
@@ -92,20 +89,18 @@ jobs:
           set -e
           TAG="${GITHUB_REF_NAME}"
           REPO="${GITHUB_REPOSITORY}"
-          PORTABLE="release/siqord-v${APP_VERSION}-windows-portable.exe"
           INSTALLER="release/siqord-v${APP_VERSION}-windows-setup.exe"
           DF3_DLL="apps/desktop-native/src-tauri/resources/deep_filter_ladspa.dll"
           RNNOISE_BIN="apps/desktop-native/src-tauri/resources/rnnoise_weights.bin"
           prerelease_args=()
-          if [[ "$TAG" == *-* ]]; then prerelease_args+=(--prerelease); fi
+          if [[ "$TAG" == v1.0.0 || "$TAG" == *-* ]]; then prerelease_args+=(--prerelease); fi
 
           if ! gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
             gh release create "$TAG" --repo "$REPO" \
               --draft --title "siqord $TAG" --notes "$RELEASE_NOTES" "${prerelease_args[@]}"
           fi
 
-          assets=("$PORTABLE" "release/latest.json")
-          if [[ -f "$INSTALLER" ]]; then assets+=("$INSTALLER"); fi
+          assets=("$INSTALLER" "release/latest.json")
           if [[ -f "$DF3_DLL" ]]; then assets+=("$DF3_DLL"); fi
           if [[ -f "$RNNOISE_BIN" ]]; then assets+=("$RNNOISE_BIN"); fi
 

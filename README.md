@@ -89,7 +89,7 @@ SIQ normally checks Google's signature against the published keys. If the key en
 
 - `apps/web` contains the Next.js web app, API, and database code. From the repository root, use `pnpm dev` for local development and `pnpm build` for a production build. The root `.env.local` and `.local-uploads` paths still apply.
 - `apps/android` contains the Android activity, call and screen capture services, session storage and APK build. The Android export of the installed UI goes to `apps/desktop-native/build/android-ui`.
-- `apps/desktop-native` contains the native Rust Windows desktop app (WASAPI + LiveKit Rust SDK + native DeepFilterNet 3 & RNNoise v0.2 + WGC screen capture) and Tauri v2 shell. Use `pnpm desktop:ui` to build the static interface, `pnpm desktop:dev` to run the app, or `pnpm desktop:build` to build the Windows portable executable and NSIS installer.
+- `apps/desktop-native` contains the native Rust Windows desktop app (WASAPI + LiveKit Rust SDK + native DeepFilterNet 3 & RNNoise v0.2 + WGC screen capture) and Tauri v2 shell. Use `pnpm desktop:ui` to build the static interface, `pnpm desktop:dev` to run the app, or `pnpm desktop:build` to build the Windows NSIS installer. The website pins Stable to the v0.9.1 setup. Beta and the header download follow the newest published Windows setup, starting at v1.0.0.
 - `packages/shared` contains the interface, fonts, sounds, audio worklets, and shared API types. Each app resolves `@/lib/client-api` and `@/lib/voice-controls` to its own implementation.
 
 The desktop app connects to `https://involved.ir` (the self-hosted Coolify server) by default. Set

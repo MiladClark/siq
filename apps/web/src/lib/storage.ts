@@ -3,7 +3,7 @@ import path from "node:path";
 import { del, put } from "@vercel/blob";
 import type { MessageAttachment } from "@siq/shared/lib/types";
 
-export const MAX_UPLOAD_BYTES = 15 * 1024 * 1024; // 15 MB
+export const MAX_UPLOAD_BYTES = 120 * 1024 * 1024; // 120 MB
 export const LOCAL_UPLOAD_DIR = path.resolve(process.cwd(), "../../.local-uploads");
 
 export function isVercelBlobConfigured(): boolean {
@@ -34,7 +34,7 @@ export async function uploadChatAttachment(
   userId: string
 ): Promise<MessageAttachment> {
   if (file.size > MAX_UPLOAD_BYTES) {
-    throw new Error("File is too large. Maximum size is 15 MB.");
+    throw new Error("File is too large. Maximum size is 120 MB.");
   }
 
   const safeName = sanitizeFilename(file.name);

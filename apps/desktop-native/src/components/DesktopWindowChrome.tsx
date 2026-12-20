@@ -2,7 +2,6 @@
 
 import { AppWindow, Copy, LogOut, Minus, Square, X } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
-import { SiqMark } from "@siq/shared/components/ui/SiqMark";
 import {
   getLaunchOnStartup,
   hideDesktopWindow,
@@ -232,8 +231,7 @@ export function DesktopWindowChrome({ children }: { children: (chrome?: DesktopC
           data-tauri-drag-region="deep"
           onDoubleClick={() => void toggleMaximizeDesktopWindow().then(setMaximized)}
         >
-          <SiqMark className="siq-desktop-titlebar-mark" />
-          <span className="siq-desktop-titlebar-name">siqord</span>
+          <span className="siq-desktop-titlebar-name">Siqord</span>
         </div>
         {topControls}
       </div>

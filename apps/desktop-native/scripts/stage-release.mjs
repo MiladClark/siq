@@ -1,19 +1,15 @@
 #!/usr/bin/env node
 /*
- * Stages a finished Windows build (portable .exe + NSIS installer .exe if built)
- * and writes release/latest.json for the web download buttons and in-app auto-updater.
+ * Stages a finished Windows NSIS installer build (installer-only; portable builds
+ * are retired) and writes release/latest.json for the web download button and
+ * in-app auto-updater.
  *
- *   pnpm desktop:build           # tauri build (portable .exe + NSIS setup .exe)
+ *   pnpm desktop:build           # tauri build (NSIS setup .exe)
  *   pnpm desktop:release:stage   # this script
- *
- * Keeps `latest.json` 100% backward-compatible with the in-app updater (which reads
- * version, fileName, sha256, sizeBytes, required, releaseNotes, releasedAt for the
- * portable executable), and adds installerFileName / installerSha256 / installerSizeBytes
- * when the NSIS installer is present.
  */
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { copyFile, mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -37,10 +33,18 @@ const targetDir = process.env.CARGO_TARGET_DIR
   ? resolve(process.env.CARGO_TARGET_DIR)
   : resolve(desktopDir, "src-tauri", "target");
 const releaseDir = resolve(targetDir, "release");
-const source = flag("--exe") ? resolve(flag("--exe")) : resolve(releaseDir, "siq-desktop-native.exe");
-const built = await stat(source).catch(() => null);
-if (!built) {
-  throw new Error(`No release build at ${source}. Run "pnpm desktop:build" first.`);
+const nsisDir = resolve(releaseDir, "bundle", "nsis");
+const nsisEntries = await readdir(nsisDir).catch(() => []);
+const nsisSourceName =
+  nsisEntries.find((n) => n.endsWith("-setup.exe") && n.includes(version)) ??
+  nsisEntries.find((n) => n.endsWith("-setup.exe"));
+
+const explicitExe = flag("--exe") ? resolve(flag("--exe")) : null;
+const source = explicitExe ?? (nsisSourceName ? resolve(nsisDir, nsisSourceName) : null);
+if (!source || !(await stat(source).catch(() => null))) {
+  throw new Error(
+    `No NSIS installer found at ${nsisDir}. Run "pnpm desktop:build" first (portable builds are discontinued).`
+  );
 }
 
 // Refuse a stale binary: the exe's own version resource must match tauri.conf.json
@@ -50,7 +54,7 @@ if (process.platform === "win32") {
     ["-NoProfile", "-Command", `(Get-Item -LiteralPath '${source.replace(/'/g, "''")}').VersionInfo.ProductVersion`],
     { encoding: "utf8" }
   ).trim();
-  if (embedded.replace(/^v/i, "") !== version) {
+  if (embedded && embedded.replace(/^v/i, "") !== version) {
     throw new Error(`${source} is version "${embedded}", not ${version}. Rebuild before staging.`);
   }
 }
@@ -58,58 +62,36 @@ if (process.platform === "win32") {
 const outDir = resolve(repoRoot, "release");
 await mkdir(outDir, { recursive: true });
 
-// 1. Portable executable (used by both manual portable download & in-app self-updater)
-const fileName = `siqord-v${version}-windows-portable.exe`;
+// Installer-only release artifact
+const fileName = `siqord-v${version}-windows-setup.exe`;
 const destination = resolve(outDir, fileName);
 await copyFile(source, destination);
-const portableBytes = await readFile(destination);
-const portableSha256 = createHash("sha256").update(portableBytes).digest("hex");
+const installerBytes = await readFile(destination);
+const installerSha256 = createHash("sha256").update(installerBytes).digest("hex");
 
-// 2. Optional NSIS Windows Installer (bundled with AI models + Start Menu/Desktop shortcuts)
-let installerFileName = null;
-let installerSha256 = null;
-let installerSizeBytes = null;
-let installerDestination = null;
-
-const nsisDir = resolve(releaseDir, "bundle", "nsis");
-const nsisEntries = await readdir(nsisDir).catch(() => []);
-const nsisSourceName =
-  nsisEntries.find((n) => n.endsWith("-setup.exe") && n.includes(version)) ??
-  nsisEntries.find((n) => n.endsWith("-setup.exe"));
-
-if (nsisSourceName) {
-  installerFileName = `siqord-v${version}-windows-setup.exe`;
-  installerDestination = resolve(outDir, installerFileName);
-  await copyFile(resolve(nsisDir, nsisSourceName), installerDestination);
-  const instBytes = await readFile(installerDestination);
-  installerSha256 = createHash("sha256").update(instBytes).digest("hex");
-  installerSizeBytes = instBytes.length;
-}
+// Prune any leftover portable or stale .exe files in release/
+const existing = await readdir(outDir).catch(() => []);
+await Promise.all(
+  existing
+    .filter((n) => n.endsWith(".exe") && n !== fileName)
+    .map((n) => rm(resolve(outDir, n), { force: true }))
+);
 
 const manifest = {
   version,
   fileName,
-  sha256: portableSha256,
-  sizeBytes: portableBytes.length,
+  sha256: installerSha256,
+  sizeBytes: installerBytes.length,
   required: args.includes("--required"),
   releaseNotes: flag("--notes") || null,
   releasedAt: new Date().toISOString(),
-  ...(installerFileName
-    ? {
-        installerFileName,
-        installerSha256,
-        installerSizeBytes,
-      }
-    : {}),
+  installerFileName: fileName,
+  installerSha256,
+  installerSizeBytes: installerBytes.length,
 };
 await writeFile(resolve(outDir, "latest.json"), `${JSON.stringify(manifest, null, 2)}\n`);
 
-console.log(`Staged siqord v${version}`);
-console.log(`  Portable : ${destination} (${(portableBytes.length / 1_048_576).toFixed(1)} MB)`);
-if (installerDestination && installerSizeBytes != null) {
-  console.log(`  Installer: ${installerDestination} (${(installerSizeBytes / 1_048_576).toFixed(1)} MB)`);
-} else {
-  console.log("  Installer: (not built in this run)");
-}
+console.log(`Staged siqord v${version} (installer-only)`);
+console.log(`  Installer: ${destination} (${(installerBytes.length / 1_048_576).toFixed(1)} MB)`);
 console.log(`  Manifest : ${resolve(outDir, "latest.json")}`);
-console.log(`  sha256   : ${portableSha256}`);
+console.log(`  sha256   : ${installerSha256}`);

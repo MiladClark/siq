@@ -19,7 +19,7 @@ export async function POST(request: Request) {
   }
 
   const declaredLength = Number(request.headers.get("content-length") ?? "0");
-  if (declaredLength > MAX_UPLOAD_BYTES + 64 * 1024) {
+  if (declaredLength > MAX_UPLOAD_BYTES + 2 * 1024 * 1024) {
     return NextResponse.json(
       { error: `File is too large. Maximum size is ${Math.round(MAX_UPLOAD_BYTES / 1024 / 1024)} MB.` },
       { status: 413 }

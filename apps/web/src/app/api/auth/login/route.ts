@@ -8,6 +8,7 @@ import {
   serializePrivateUser,
   verifyPassword,
 } from "@/lib/auth";
+import { ensureSiqotifyProfile } from "@/lib/siqotify";
 import { loginSchema } from "@/lib/validators";
 
 export async function POST(request: Request) {
@@ -59,6 +60,14 @@ export async function POST(request: Request) {
       .set({ lastSeenAt: new Date() })
       .where(eq(users.id, user.id))
       .returning();
+
+    void ensureSiqotifyProfile({
+      id: updated.id,
+      username: updated.username,
+      displayName: updated.displayName,
+      email: updated.email,
+      avatarUrl: updated.avatarUrl,
+    }).catch(() => {});
 
     return await createSignInResponse(request, serializePrivateUser(updated), rememberMe);
   } catch (error) {

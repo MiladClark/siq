@@ -708,15 +708,19 @@ mod imp {
                 Condvar::new(),
             ));
 
-            // Dedicated conversion/encoding & 1 Hz static-screen keepalive thread (keeps WGC callback
-            // sub-millisecond and reuses the immutable VideoFrame without cloning planes on every frame).
+            let target_fps = req.fps.clamp(15, 60);
+            let keepalive_fps = if is_screencast { target_fps.min(15) } else { target_fps };
+            let keepalive_interval = Duration::from_nanos(1_000_000_000u64 / keepalive_fps as u64);
+
+            // Dedicated conversion/encoding & steady-cadence static-screen keepalive thread (keeps
+            // WGC callback sub-millisecond and feeds CBR hardware encoders a smooth frame stream).
             let enc_stop = stop_flag.clone();
             let enc_mailbox = mailbox.clone();
             let enc_resolution = req.resolution.clone();
             let mut sink = FrameSink::new(
                 video_source.clone(),
                 use_hw,
-                req.fps.clamp(15, 60),
+                target_fps,
                 req.bitrate_mbps.clamp(1, 30) * 1_000_000,
             );
             let enc_preview = preview_server.clone();
@@ -749,7 +753,13 @@ mod imp {
                                 && !guard.refresh_preview
                                 && !enc_stop.load(Ordering::Relaxed)
                             {
-                                cvar.wait_for(&mut guard, Duration::from_millis(250));
+                                let wait_dur = match last_sent_at {
+                                    Some(sent) => keepalive_interval
+                                        .saturating_sub(sent.elapsed())
+                                        .min(keepalive_interval),
+                                    None => keepalive_interval,
+                                };
+                                cvar.wait_for(&mut guard, wait_dur);
                             }
                             if enc_stop.load(Ordering::Relaxed) {
                                 break;
@@ -812,10 +822,11 @@ mod imp {
                             continue;
                         }
 
-                        // No new WGC frame arrived; send 1 Hz static keepalive to viewers only (no local preview)
+                        // No new WGC frame arrived; repeat the last frame on steady cadence so
+                        // CBR hardware encoders and viewers never drop to 0-1 fps on static screens.
                         let now = Instant::now();
                         if last_sent_at
-                            .map(|t| now.duration_since(t) >= Duration::from_millis(900))
+                            .map(|t| now.duration_since(t) >= keepalive_interval)
                             .unwrap_or(false)
                         {
                             if let Some(ref mut frame) = last_frame {
@@ -837,7 +848,7 @@ mod imp {
             };
 
             let min_interval = MinimumUpdateIntervalSettings::Custom(Duration::from_nanos(
-                1_000_000_000u64 / fps as u64 * 95 / 100,
+                1_000_000_000u64 / fps as u64 * 85 / 100,
             ));
             let start_capture_with = |draw_border: DrawBorderSettings,
                                       paced: bool|
@@ -1012,14 +1023,24 @@ mod imp {
         }
 
         pub async fn stop(mut self, room: &Room) {
-            self.stop_capture_only();
-            let _ = room
-                .local_participant()
-                .unpublish_track(&self.video_pub_sid)
-                .await;
-            if let Some(ref asid) = self.audio_pub_sid {
-                let _ = room.local_participant().unpublish_track(asid).await;
+            // Halt frame dispatch immediately, then unpublish FIRST so capture thread shutdown
+            // delays/timeouts can never leave a stale LIVE track on the LiveKit server.
+            self.stop_flag.store(true, Ordering::SeqCst);
+            self.mailbox.1.notify_all();
+
+            let local = room.local_participant();
+            if local.unpublish_track(&self.video_pub_sid).await.is_err() {
+                tokio::time::sleep(Duration::from_millis(120)).await;
+                let _ = local.unpublish_track(&self.video_pub_sid).await;
             }
+            if let Some(ref asid) = self.audio_pub_sid {
+                if local.unpublish_track(asid).await.is_err() {
+                    tokio::time::sleep(Duration::from_millis(120)).await;
+                    let _ = local.unpublish_track(asid).await;
+                }
+            }
+
+            self.stop_capture_only();
         }
 
         pub fn stop_capture_only(&mut self) {

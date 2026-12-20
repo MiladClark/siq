@@ -4,7 +4,7 @@ import { apiFetch, mediaUrl } from "@/lib/client-api";
 import { getPlaybackBus, getPlaybackContext } from "@siq/shared/lib/audio-playback";
 import type { NativeVoiceBridge } from "@siq/shared/lib/voice-controls";
 
-export const SOUNDBOARD_MAX_DURATION_SEC = 5;
+export const SOUNDBOARD_MAX_DURATION_SEC = 7;
 export const SOUNDBOARD_SAMPLE_RATE = 24000;
 const MAX_CACHED_CLIPS = 8;
 
@@ -203,11 +203,11 @@ export async function playSoundboardClip(opts: {
 }
 
 export async function decodeSoundForTrim(
-  file: File
-): Promise<{ durationSec: number; peaks: number[] }> {
+  file: File,
+  bars = 96
+): Promise<{ durationSec: number; peaks: number[]; buffer: AudioBuffer }> {
   const raw = await file.arrayBuffer();
   const buffer = await decodeToAudioBuffer(raw);
-  const bars = 48;
   const ch0 = buffer.getChannelData(0);
   const ch1 = buffer.numberOfChannels > 1 ? buffer.getChannelData(1) : null;
   const total = ch0.length;
@@ -231,21 +231,22 @@ export async function decodeSoundForTrim(
   return {
     durationSec: buffer.duration,
     peaks: rawPeaks.map((p) => Math.max(0.08, Math.min(1, p / maxPeak))),
+    buffer,
   };
 }
 
 /**
- * Client-side pre-trimmer & normalizer: slices [startSec, endSec] (capped at 5s),
+ * Client-side pre-trimmer & normalizer: slices [startSec, endSec] (capped at 7s),
  * downmixes to mono 24 kHz, peak-normalizes to -1 dBFS, and encodes compact 16-bit WAV
  * before upload so even servers without ffmpeg receive small, normalized audio.
  */
 export async function encodeTrimmedWav24k(
   file: File,
   startSec: number,
-  endSec: number
+  endSec: number,
+  preDecoded?: AudioBuffer | null
 ): Promise<{ blob: Blob; durationSec: number }> {
-  const raw = await file.arrayBuffer();
-  const buffer = await decodeToAudioBuffer(raw);
+  const buffer = preDecoded ?? (await decodeToAudioBuffer(await file.arrayBuffer()));
   const safeStart = Math.max(0, Math.min(buffer.duration, startSec));
   const safeEnd = Math.max(
     safeStart + 0.1,
@@ -325,10 +326,10 @@ export async function previewAudioSlice(
   file: File,
   startSec: number,
   endSec: number,
-  volumePct: number
+  volumePct: number,
+  preDecoded?: AudioBuffer | null
 ): Promise<() => void> {
-  const raw = await file.arrayBuffer();
-  const buffer = await decodeToAudioBuffer(raw);
+  const buffer = preDecoded ?? (await decodeToAudioBuffer(await file.arrayBuffer()));
   const ctx = getPlaybackContext();
   if (!ctx || ctx.state === "closed") return () => {};
   if (ctx.state !== "running") void ctx.resume().catch(() => {});

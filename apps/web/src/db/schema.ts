@@ -11,6 +11,8 @@ import {
   varchar,
 } from "drizzle-orm/pg-core";
 
+import type { MusicState } from "@siq/shared/lib/channel-music";
+
 export interface MessageAttachment {
   url: string;
   name: string;
@@ -207,6 +209,63 @@ export const channels = pgTable(
   ]
 );
 
+export const channelMusic = pgTable("channel_music", {
+  channelId: uuid("channel_id")
+    .primaryKey()
+    .references(() => channels.id, { onDelete: "cascade" }),
+  roomSid: text("room_sid").notNull(),
+  revision: integer("revision").notNull(),
+  state: jsonb("state").$type<MusicState>().notNull(),
+});
+
+export const siqotifyProfiles = pgTable("siqotify_profiles", {
+  userId: uuid("user_id")
+    .primaryKey()
+    .references(() => users.id, { onDelete: "cascade" }),
+  externalId: text("external_id").notNull().unique(),
+  remoteUserId: text("remote_user_id"),
+  displayName: text("display_name").notNull(),
+  avatarUrl: text("avatar_url"),
+  syncedAt: timestamp("synced_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+});
+
+export const siqotifyPlaylists = pgTable(
+  "siqotify_playlists",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    title: text("title").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [index("siqotify_playlists_user_idx").on(table.userId, table.updatedAt)]
+);
+
+export const siqotifyPlaylistTracks = pgTable(
+  "siqotify_playlist_tracks",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    playlistId: uuid("playlist_id")
+      .notNull()
+      .references(() => siqotifyPlaylists.id, { onDelete: "cascade" }),
+    trackId: integer("track_id").notNull(),
+    title: text("title").notNull(),
+    artist: text("artist").notNull(),
+    artistId: integer("artist_id"),
+    cover: text("cover"),
+    duration: integer("duration").notNull().default(0),
+    position: integer("position").notNull().default(0),
+    addedAt: timestamp("added_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index("siqotify_playlist_tracks_pl_pos_idx").on(table.playlistId, table.position),
+    uniqueIndex("siqotify_playlist_tracks_pl_track_idx").on(table.playlistId, table.trackId),
+  ]
+);
+
 export const friendships = pgTable(
   "friendships",
   {
@@ -363,3 +422,6 @@ export type Friendship = typeof friendships.$inferSelect;
 export type DmConversation = typeof dmConversations.$inferSelect;
 export type Message = typeof messages.$inferSelect;
 export type MessageReaction = typeof messageReactions.$inferSelect;
+export type SiqotifyProfile = typeof siqotifyProfiles.$inferSelect;
+export type SiqotifyPlaylist = typeof siqotifyPlaylists.$inferSelect;
+export type SiqotifyPlaylistTrack = typeof siqotifyPlaylistTracks.$inferSelect;

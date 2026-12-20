@@ -56,11 +56,17 @@ export async function PATCH(request: Request) {
     if (parsed.data.profileStyle !== undefined) {
       const incoming = parsed.data.profileStyle;
       if (incoming) {
-        // Strictly reject any non-preset cosmetic URL that is not in the Super Admin global bank
+        // Strictly reject any non-preset / non-bundled cosmetic URL that is not in the Super Admin global bank
+        const BUNDLED_COSMETIC_PATH =
+          /^\/cosmetics\/[a-z0-9-]+\/[a-z0-9-]+\.(?:svg|png|webp|apng|gif)$/i;
         const refsToCheck: Array<{ slot: "nameplate" | "avatarDecoration" | "profileEffect"; url: string }> = [];
         for (const slot of ["nameplate", "avatarDecoration", "profileEffect"] as const) {
           const ref = incoming[slot];
-          if (ref && !ref.url.startsWith("preset:")) {
+          if (
+            ref &&
+            !ref.url.startsWith("preset:") &&
+            !BUNDLED_COSMETIC_PATH.test(ref.url)
+          ) {
             refsToCheck.push({ slot, url: ref.url });
           }
         }

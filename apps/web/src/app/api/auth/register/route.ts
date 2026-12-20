@@ -22,6 +22,7 @@ import {
   pickAvatarColor,
   serializePrivateUser,
 } from "@/lib/auth";
+import { ensureSiqotifyProfile } from "@/lib/siqotify";
 import { registerSchema } from "@/lib/validators";
 
 const DEFAULT_CHANNELS = [
@@ -241,6 +242,14 @@ export async function POST(request: Request) {
           .onConflictDoNothing();
       }
     }
+
+    void ensureSiqotifyProfile({
+      id: createdUser.id,
+      username: createdUser.username,
+      displayName: createdUser.displayName,
+      email: createdUser.email,
+      avatarUrl: createdUser.avatarUrl,
+    }).catch(() => {});
 
     return await createSignInResponse(request, serializePrivateUser(createdUser), true, 201);
   } catch (error) {

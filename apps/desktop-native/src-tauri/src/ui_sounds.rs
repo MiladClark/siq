@@ -116,7 +116,6 @@ mod imp {
         out
     }
 
-    #[tauri::command]
     pub fn desktop_play_sound(name: String, volume: f32) {
         if volume <= 0.0 {
             return;
@@ -145,7 +144,6 @@ mod imp {
         }
     }
 
-    #[tauri::command]
     pub fn desktop_set_ringtone(mode: String, volume: f32) {
         let target = match mode.as_str() {
             "incoming" => RingMode::Incoming,
@@ -185,13 +183,18 @@ mod imp {
     }
 }
 
-#[cfg(windows)]
-pub use imp::{desktop_play_sound, desktop_set_ringtone};
-
-#[cfg(not(windows))]
 #[tauri::command]
-pub fn desktop_play_sound(_name: String, _volume: f32) {}
+pub fn desktop_play_sound(name: String, volume: f32) {
+    #[cfg(windows)]
+    imp::desktop_play_sound(name, volume);
+    #[cfg(not(windows))]
+    let _ = (name, volume);
+}
 
-#[cfg(not(windows))]
 #[tauri::command]
-pub fn desktop_set_ringtone(_mode: String, _volume: f32) {}
+pub fn desktop_set_ringtone(mode: String, volume: f32) {
+    #[cfg(windows)]
+    imp::desktop_set_ringtone(mode, volume);
+    #[cfg(not(windows))]
+    let _ = (mode, volume);
+}

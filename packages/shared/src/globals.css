@@ -555,6 +555,42 @@ html[data-mode="light"] [class*="bg-black/2"],
 html[data-mode="light"] [class*="bg-black/3"] {
   background-color: var(--siq-fill-1);
 }
+/* Keep crisp light-on-dark contrast on any card/row wearing a cosmetic cover, card theme, or nameplate */
+html[data-mode="light"] .siq-on-dark-cosmetic {
+  --siq-sunken: rgba(0, 0, 0, 0.56);
+  --siq-text-1: #fafafa;
+  --siq-text-2: #d4d4d8;
+  --siq-text-3: #a1a1aa;
+  color: #f4f4f5;
+}
+html[data-mode="light"] .siq-on-dark-cosmetic .text-white,
+html[data-mode="light"] .siq-on-dark-cosmetic .text-zinc-50,
+html[data-mode="light"] .siq-on-dark-cosmetic .text-zinc-100,
+html[data-mode="light"] .siq-on-dark-cosmetic .text-zinc-200 {
+  color: #f4f4f5;
+}
+html[data-mode="light"] .siq-on-dark-cosmetic .text-zinc-300 {
+  color: #e4e4e7;
+}
+html[data-mode="light"] .siq-on-dark-cosmetic .text-zinc-400 {
+  color: #d4d4d8;
+}
+html[data-mode="light"] .siq-on-dark-cosmetic .text-zinc-500 {
+  color: #a1a1aa;
+}
+html[data-mode="light"] .siq-on-dark-cosmetic .text-emerald-300 {
+  color: #6ee7b7;
+}
+html[data-mode="light"] .siq-on-dark-cosmetic [class*="bg-white/["] {
+  background-color: rgba(255, 255, 255, 0.08);
+}
+html[data-mode="light"] .siq-on-dark-cosmetic [class*="hover:bg-white/["]:hover {
+  background-color: rgba(255, 255, 255, 0.14);
+}
+html[data-mode="light"] .siq-on-dark-cosmetic [class*="bg-black/2"],
+html[data-mode="light"] .siq-on-dark-cosmetic [class*="bg-black/3"] {
+  background-color: rgba(0, 0, 0, 0.42);
+}
 html[data-mode="light"] .siq-nav-item[data-selected="true"] {
   color: var(--siq-text-1);
 }
@@ -2376,7 +2412,7 @@ input[type="range"]:not(.siq-color-hue):not(.opacity-0)::-moz-range-thumb,
   }
 }
 
-/* User-controlled performance mode: completely disable CSS animations & transitions */
+/* User-controlled performance mode & OS reduced motion: completely disable CSS animations & transitions */
 html[data-motion="reduced"],
 html[data-motion="reduced"] *,
 html[data-motion="reduced"] *::before,
@@ -2387,6 +2423,19 @@ html[data-motion="reduced"] *::after {
 }
 html[data-motion="reduced"] .siq-press:active {
   transform: none !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  html,
+  html *,
+  html *::before,
+  html *::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+  .siq-press:active {
+    transform: none !important;
+  }
 }
 
 /* ============================================================================
@@ -2446,9 +2495,9 @@ html[data-motion="reduced"] .siq-press:active {
 
 /* Avatar Decorations (ring overlays masked to hollow circle) */
 .siq-deco-layer {
-  padding: 3px;
-  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 3.5px), #000 calc(100% - 2.5px));
-  mask: radial-gradient(farthest-side, transparent calc(100% - 3.5px), #000 calc(100% - 2.5px));
+  padding: 2px;
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 2.6px), #000 calc(100% - 1.8px));
+  mask: radial-gradient(farthest-side, transparent calc(100% - 2.6px), #000 calc(100% - 1.8px));
 }
 .siq-deco-layer[data-animated="true"] {
   animation: siq-deco-spin 3.8s linear infinite;

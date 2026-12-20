@@ -1,0 +1,699 @@
+.vdh-root {
+  display: grid;
+  width: 100%;
+  max-width: 100%;
+  font-family: inherit;
+  container: vdh / inline-size;
+  color: var(--vc-text);
+}
+
+/* Three columns: now playing, transport, extras. */
+.vdh-bar-shell {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr) minmax(0, 1fr);
+  align-items: center;
+  column-gap: 24px;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 88px;
+  padding: calc(12px + var(--vc-pad-y)) calc(16px + var(--vc-pad-x));
+  border: var(--vc-border-width, 1px) solid var(--vc-vdhEdge);
+  border-radius: inherit;
+  background: var(--vc-vdhBar);
+}
+
+/* Left: cover, title over artist, heart. */
+.vdh-left {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+}
+
+.vdh-cover {
+  flex: none;
+  width: 56px;
+  height: 56px;
+  overflow: hidden;
+  border-radius: 12px;
+}
+
+.vdh-art {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.vdh-meta {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+
+.vdh-title,
+.vdh-artist {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.vdh-title {
+  font-size: 15px;
+  font-weight: var(--vc-font-weight);
+  letter-spacing: var(--vc-letter-spacing);
+  line-height: 19px;
+}
+
+.vdh-artist {
+  color: var(--vc-muted);
+  font-size: 12.5px;
+  line-height: 16px;
+}
+
+/* Round icon buttons. */
+.vdh-btn {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--vc-muted);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    color calc(200ms / var(--vc-speed, 1)) ease,
+    background-color calc(200ms / var(--vc-speed, 1)) ease,
+    transform calc(260ms / var(--vc-speed, 1)) cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+/* 44px touch target around the drawn circle. */
+.vdh-btn::before {
+  content: '';
+  position: absolute;
+  inset: -4px;
+  border-radius: 50%;
+}
+
+.vdh-line {
+  width: calc(19px * var(--vc-icon-scale));
+  height: calc(19px * var(--vc-icon-scale));
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.vdh-fill {
+  fill: currentColor;
+}
+
+.vdh-solid {
+  width: calc(20px * var(--vc-icon-scale));
+  height: calc(20px * var(--vc-icon-scale));
+  fill: currentColor;
+}
+
+.vdh-step {
+  color: var(--vc-text);
+}
+
+.vdh-like {
+  margin-inline-start: 2px;
+}
+
+.vdh-heart {
+  width: calc(19px * var(--vc-icon-scale));
+  height: calc(19px * var(--vc-icon-scale));
+  fill: transparent;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linejoin: round;
+  transition:
+    fill calc(200ms / var(--vc-speed, 1)) ease,
+    transform calc(240ms / var(--vc-speed, 1)) cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.vdh-like[aria-pressed='true'] {
+  color: var(--vc-text);
+}
+
+.vdh-like[aria-pressed='true'] .vdh-heart {
+  fill: currentColor;
+}
+
+.vdh-like[aria-pressed='true'] .vdh-heart[data-pop] {
+  animation: vdh-pop calc(440ms / var(--vc-speed, 1))
+    cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+/* Toggles turn ink and show a small dot below when on. */
+.vdh-toggle::after {
+  content: '';
+  position: absolute;
+  inset-block-end: 1px;
+  inset-inline-start: calc(50% - 2px);
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0;
+  transform: scale(0);
+  transition:
+    opacity calc(200ms / var(--vc-speed, 1)) ease,
+    transform calc(300ms / var(--vc-speed, 1)) cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.vdh-toggle[aria-pressed='true'] {
+  color: var(--vc-text);
+}
+
+.vdh-toggle[aria-pressed='true']::after {
+  opacity: 1;
+  transform: none;
+}
+
+/* Repeat one: a small round "1" badge on the icon. */
+.vdh-one {
+  position: absolute;
+  inset-block-start: 4px;
+  inset-inline-end: 3px;
+  display: grid;
+  place-items: center;
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  background: var(--vc-text);
+  color: var(--vc-vdhBar);
+  font-size: 8.5px;
+  font-weight: 700;
+  line-height: 1;
+  opacity: 0;
+  transform: scale(0.3);
+  transition:
+    opacity calc(180ms / var(--vc-speed, 1)) ease,
+    transform calc(300ms / var(--vc-speed, 1)) cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.vdh-repeat[data-mode='one'] .vdh-one {
+  opacity: 1;
+  transform: none;
+}
+
+/* Centre: transport over the scrubber. */
+.vdh-center {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.vdh-controls {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+}
+
+.vdh-play {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  margin-inline: 4px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--vc-vdhPlay);
+  color: var(--vc-vdhPlayIcon);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform calc(300ms / var(--vc-speed, 1))
+    cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.vdh-play::before {
+  content: '';
+  position: absolute;
+  inset: -2px;
+  border-radius: 50%;
+}
+
+.vdh-play-icon {
+  grid-area: 1 / 1;
+  width: calc(16px * var(--vc-icon-scale));
+  height: calc(16px * var(--vc-icon-scale));
+  fill: currentColor;
+  transition:
+    opacity calc(180ms / var(--vc-speed, 1)) ease,
+    transform calc(300ms / var(--vc-speed, 1)) cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.vdh-play-icon-play {
+  translate: 1px 0;
+}
+
+.vdh-play-icon-pause,
+.vdh-root[data-playing] .vdh-play-icon-play {
+  opacity: 0;
+  transform: scale(0.4) rotate(-30deg);
+}
+
+.vdh-root[data-playing] .vdh-play-icon-pause {
+  opacity: 1;
+  transform: none;
+}
+
+.vdh-scrub {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  max-width: 620px;
+  min-width: 0;
+}
+
+.vdh-time {
+  flex: none;
+  min-width: 4ch;
+  color: var(--vc-muted);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  line-height: 14px;
+  text-align: center;
+}
+
+/* Waveform scrubber: a dim copy of the bars and an ink copy clipped to the played share. */
+.vdh-wave {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 18px;
+  border-radius: 4px;
+  cursor: pointer;
+  touch-action: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.vdh-wave::before {
+  content: '';
+  position: absolute;
+  inset: -4px 0 -10px;
+}
+
+.vdh-bars {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  pointer-events: none;
+}
+
+.vdh-bar {
+  flex: none;
+  width: 2px;
+  height: max(2px, calc(var(--vdh-h) * 18px));
+  border-radius: 1px;
+  background: currentColor;
+}
+
+.vdh-bars-dim {
+  color: var(--vc-vdhDim);
+  transition: color calc(200ms / var(--vc-speed, 1)) ease;
+}
+
+.vdh-bars-ink {
+  color: var(--vc-text);
+  clip-path: inset(0 calc((1 - var(--vdh-p, 0)) * 100%) 0 0);
+}
+
+/* Persian runs a little taller than Latin; the clipped title lines get room. */
+.vdh-root:lang(fa) .vdh-title {
+  line-height: 22px;
+}
+
+.vdh-root:lang(fa) .vdh-artist {
+  line-height: 19px;
+}
+
+/* The panel toggle sits at the edge of the panel it controls. */
+.vdh-queue {
+  margin-inline-start: 10px;
+  border-radius: 11px;
+}
+.vdh-queue[aria-pressed='true'] {
+  background: color-mix(in srgb, var(--vc-text) 10%, transparent);
+  color: var(--ul-accent-text, var(--vc-text));
+}
+.vdh-queue:dir(rtl) svg {
+  transform: scaleX(-1);
+}
+
+.vdh-right {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  min-width: 0;
+}
+
+.vdh-volume {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.vdh-mute .vdh-wave-1,
+.vdh-mute .vdh-wave-2,
+.vdh-mute .vdh-cross {
+  transition: opacity calc(160ms / var(--vc-speed, 1)) ease;
+}
+
+.vdh-mute .vdh-cross,
+.vdh-mute[data-level='1'] .vdh-wave-2,
+.vdh-mute[data-level='0'] .vdh-wave-1,
+.vdh-mute[data-level='0'] .vdh-wave-2 {
+  opacity: 0;
+}
+
+.vdh-mute[data-level='0'] .vdh-cross {
+  opacity: 1;
+}
+
+.vdh-slider {
+  position: relative;
+  flex: none;
+  width: 104px;
+  height: 28px;
+  cursor: pointer;
+  touch-action: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.vdh-slider::before {
+  content: '';
+  position: absolute;
+  inset: -8px 0;
+}
+
+.vdh-rail {
+  position: absolute;
+  inset-inline: 0;
+  inset-block-start: calc(50% - 2px);
+  height: 4px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--vc-vdhTrack);
+}
+
+.vdh-rail-fill {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 0;
+  width: calc(var(--vdh-v) * 100%);
+  border-radius: inherit;
+  background: var(--vc-text);
+}
+
+.vdh-knob {
+  position: absolute;
+  inset-block-start: calc(50% - 6px);
+  inset-inline-start: calc(var(--vdh-v) * (100% - 12px));
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--vc-text);
+  opacity: 0;
+  transform: scale(0.4);
+  transition:
+    opacity calc(160ms / var(--vc-speed, 1)) ease,
+    transform calc(280ms / var(--vc-speed, 1)) cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.vdh-slider:focus-visible .vdh-knob,
+.vdh-slider:active .vdh-knob {
+  opacity: 1;
+  transform: none;
+}
+
+.vdh-btn:focus-visible,
+.vdh-play:focus-visible,
+.vdh-wave:focus-visible,
+.vdh-slider:focus-visible {
+  outline: 2px solid var(--vc-focus);
+  outline-offset: 3px;
+}
+
+.vdh-btn:active:not(:disabled) {
+  transform: scale(0.88);
+}
+
+.vdh-play:active:not(:disabled) {
+  transform: scale(0.92);
+}
+
+@media (hover: hover) {
+  .vdh-btn:hover:not(:disabled) {
+    color: var(--vc-text);
+    background: var(--vc-vdhHover);
+  }
+
+  .vdh-btn:hover:active:not(:disabled) {
+    transform: scale(0.9);
+  }
+
+  .vdh-play:hover:not(:disabled) {
+    transform: scale(1.06);
+  }
+
+  .vdh-play:hover:active:not(:disabled) {
+    transform: scale(0.94);
+  }
+
+  .vdh-root:not([data-disabled]) .vdh-wave:hover .vdh-bars-dim {
+    color: color-mix(in srgb, var(--vc-vdhDim) 70%, var(--vc-text));
+  }
+
+  .vdh-root:not([data-disabled]) .vdh-slider:hover .vdh-knob {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.vdh-root[data-disabled] .vdh-bar-shell > * {
+  opacity: 0.5;
+}
+
+.vdh-root[data-disabled] .vdh-btn,
+.vdh-root[data-disabled] .vdh-play,
+.vdh-root[data-disabled] .vdh-wave,
+.vdh-root[data-disabled] .vdh-slider {
+  cursor: not-allowed;
+}
+
+.vdh-lyrics-mobile {
+  display: none;
+  flex-shrink: 0;
+}
+
+/* Medium: lyrics and device step aside. */
+@container vdh (max-width: 999px) {
+  .vdh-bar-shell {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) auto;
+    column-gap: 18px;
+  }
+
+  .vdh-device {
+    display: none;
+  }
+
+  .vdh-slider {
+    width: 80px;
+  }
+}
+
+/* Small: only mute remains on the right. */
+@container vdh (max-width: 759px) {
+  .vdh-bar-shell {
+    column-gap: 14px;
+  }
+
+  .vdh-queue,
+  .vdh-slider {
+    display: none;
+  }
+
+  .vdh-controls {
+    gap: 8px;
+  }
+
+  .vdh-left {
+    gap: 12px;
+  }
+
+  .vdh-cover {
+    width: 48px;
+    height: 48px;
+    border-radius: 11px;
+  }
+}
+
+/* Compact: a mini player. Cover and title with the transport, the scrubber below. */
+@container vdh (max-width: 559px) {
+  .vdh-bar-shell {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      'left controls'
+      'scrub scrub';
+    row-gap: 8px;
+    column-gap: 10px;
+    min-height: 0;
+    padding: calc(10px + var(--vc-pad-y)) calc(12px + var(--vc-pad-x))
+      calc(10px + var(--vc-pad-y) + env(safe-area-inset-bottom, 0px));
+  }
+
+  .vdh-center {
+    display: contents;
+  }
+
+  .vdh-left {
+    grid-area: left;
+    gap: 10px;
+  }
+
+  .vdh-controls {
+    grid-area: controls;
+    gap: 4px;
+  }
+
+  .vdh-scrub {
+    grid-area: scrub;
+    max-width: none;
+  }
+
+  .vdh-right,
+  .vdh-shuffle,
+  .vdh-repeat {
+    display: none;
+  }
+
+  .vdh-cover {
+    width: 44px;
+    height: 44px;
+    border-radius: 10px;
+  }
+
+  .vdh-title {
+    font-size: 14px;
+  }
+
+  .vdh-artist {
+    font-size: 12px;
+  }
+
+  .vdh-btn {
+    width: 40px;
+    height: 40px;
+  }
+
+  .vdh-btn::before {
+    inset: -2px;
+  }
+
+  .vdh-like {
+    margin-inline-start: 0;
+    width: 34px;
+    height: 34px;
+  }
+
+  .vdh-lyrics-mobile {
+    display: grid;
+    width: 34px;
+    height: 34px;
+    margin-inline-start: -4px;
+  }
+
+  .vdh-play {
+    width: 44px;
+    height: 44px;
+    margin-inline: 0;
+  }
+
+  .vdh-wave {
+    height: 16px;
+  }
+}
+
+@container vdh (max-width: 379px) {
+  .vdh-prev {
+    display: none;
+  }
+}
+
+@keyframes vdh-pop {
+  0% {
+    transform: scale(0.6);
+  }
+  55% {
+    transform: scale(1.25);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vdh-btn,
+  .vdh-btn::after,
+  .vdh-heart,
+  .vdh-one,
+  .vdh-play,
+  .vdh-play-icon,
+  .vdh-bars-dim,
+  .vdh-knob,
+  .vdh-mute path {
+    transition-duration: 1ms;
+  }
+
+  .vdh-like[aria-pressed='true'] .vdh-heart[data-pop] {
+    animation: none;
+  }
+}
+
+/* Cover and title as one button that opens the full player (phones). */
+.vdh-open {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 14px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.vdh-open:focus-visible {
+  outline: 2px solid var(--vc-focus);
+  outline-offset: 3px;
+}
+
+.vdh-open:active .vdh-cover {
+  transform: scale(0.95);
+}
+
+.vdh-cover {
+  transition: transform calc(240ms / var(--vc-speed, 1)) ease;
+}

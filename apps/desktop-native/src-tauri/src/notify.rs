@@ -26,6 +26,7 @@ const KEEP_RECENT: usize = 12;
 
 static REGISTERED: OnceLock<bool> = OnceLock::new();
 static RECENT: Mutex<VecDeque<ToastNotification>> = Mutex::new(VecDeque::new());
+static PENDING_ROUTE: Mutex<Option<String>> = Mutex::new(None);
 
 fn wide(s: &str) -> Vec<u16> {
   s.encode_utf16().chain(std::iter::once(0)).collect()
@@ -119,12 +120,14 @@ fn show_toast(app: &AppHandle, title: &str, body: &str, tag: Option<&str>, route
 
   let handle = app.clone();
   toast.Activated(&TypedEventHandler::new(move |_, _| {
-    if let Some(window) = handle.get_webview_window("main") {
-      let _ = window.unminimize();
-      let _ = window.show();
-      let _ = window.set_focus();
+    let route_val = route.clone().unwrap_or_default();
+    if !route_val.is_empty() {
+      if let Ok(mut guard) = PENDING_ROUTE.lock() {
+        *guard = Some(route_val.clone());
+      }
     }
-    let _ = handle.emit("siq://notification-activated", route.clone().unwrap_or_default());
+    crate::reveal_main_window(&handle);
+    let _ = handle.emit("siq://notification-activated", route_val);
     Ok(())
   }))?;
 
@@ -139,6 +142,30 @@ fn show_toast(app: &AppHandle, title: &str, body: &str, tag: Option<&str>, route
   Ok(())
 }
 
+pub fn show_system_toast(
+  app: &AppHandle,
+  title: &str,
+  body: &str,
+  tag: Option<&str>,
+  route: Option<String>,
+) -> Result<(), String> {
+  if let Some(window) = app.get_webview_window("main") {
+    if !window.is_focused().unwrap_or(false) {
+      let _ = window.request_user_attention(Some(UserAttentionType::Informational));
+    }
+  }
+
+  if !ensure_registered(app) {
+    return Err("Could not register the notification identity.".into());
+  }
+  show_toast(app, title, body, tag, route).map_err(|e| e.message().to_string())
+}
+
+#[tauri::command]
+pub fn desktop_take_pending_route() -> Option<String> {
+  PENDING_ROUTE.lock().ok().and_then(|mut guard| guard.take())
+}
+
 /// Shows a Windows toast and flashes the taskbar button. The page calls this
 /// only while the window is hidden or in the background.
 #[tauri::command]
@@ -149,14 +176,5 @@ pub fn desktop_notify(
   tag: Option<String>,
   route: Option<String>,
 ) -> Result<(), String> {
-  if let Some(window) = app.get_webview_window("main") {
-    if !window.is_focused().unwrap_or(false) {
-      let _ = window.request_user_attention(Some(UserAttentionType::Informational));
-    }
-  }
-
-  if !ensure_registered(&app) {
-    return Err("Could not register the notification identity.".into());
-  }
-  show_toast(&app, &title, &body, tag.as_deref(), route).map_err(|e| e.message().to_string())
+  show_system_toast(&app, &title, &body, tag.as_deref(), route)
 }

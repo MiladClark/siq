@@ -1742,8 +1742,8 @@ export function TextChannelView({
         const formData = new FormData();
         formData.append("file", file);
 
-        if (file.size > 15 * 1024 * 1024) {
-          setError(`${file.name} is too large. Maximum size is 15 MB.`);
+        if (file.size > 120 * 1024 * 1024) {
+          setError(`${file.name} is too large. Maximum size is 120 MB.`);
           continue;
         }
 

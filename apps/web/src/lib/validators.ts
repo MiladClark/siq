@@ -62,6 +62,7 @@ const cosmeticUrlSchema = z
     (val) =>
       val.startsWith("preset:") ||
       val.startsWith("/api/uploads/") ||
+      val.startsWith("/cosmetics/") ||
       val.startsWith("https://"),
     "Invalid cosmetic URL."
   );
@@ -177,7 +178,7 @@ export const attachmentSchema = z.object({
   url: attachmentUrlSchema,
   name: z.string().min(1).max(200),
   contentType: z.string().min(1).max(120),
-  size: z.number().int().min(0).max(25 * 1024 * 1024),
+  size: z.number().int().min(0).max(120 * 1024 * 1024),
 });
 
 export const createMessageSchema = z

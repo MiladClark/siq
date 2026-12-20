@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { BUNDLED_ANIMATED_DECORATIONS } from "@siq/shared/lib/bundled-avatar-frames";
+import { BUNDLED_PROFILE_EFFECTS } from "@siq/shared/lib/bundled-profile-effects";
 import { loadAppPreferences, PREFS_UPDATED_EVENT, type AppPreferences } from "@siq/shared/lib/preferences";
 import type {
   CosmeticAssetRef,
@@ -91,76 +93,64 @@ export const BUILTIN_NAMEPLATE_PRESETS: readonly CosmeticPresetMeta[] = [
 ];
 
 export const BUILTIN_AVATAR_DECORATIONS: readonly CosmeticPresetMeta[] = [
+  // Bundled vector SVG avatar frames (auto-synced to web & desktop on every build/deploy)
   {
-    id: "prism-ring",
-    label: "Prism Orbit",
-    palette: "#38bdf8",
-    previewBg: "conic-gradient(from 0deg, #38bdf8, #818cf8, #ec4899, #38bdf8)",
-    asset: { kind: "preset", id: "prism-ring", url: "preset:deco:prism-ring", label: "Prism Orbit", palette: "#38bdf8" },
+    id: "svg-frame-01",
+    label: "Sakura Bloom",
+    palette: "#d973ca",
+    previewBg: "radial-gradient(circle, rgba(217,115,202,0.22), #18181f)",
+    asset: { kind: "preset", id: "svg-frame-01", url: "/cosmetics/avatar-decorations/frame-01.webp", label: "Sakura Bloom", palette: "#d973ca" },
   },
   {
-    id: "emerald-pulse",
-    label: "Neon Pulse",
-    palette: "#10b981",
-    previewBg: "conic-gradient(from 0deg, #10b981, #2dd4bf, transparent, #10b981)",
-    asset: { kind: "preset", id: "emerald-pulse", url: "preset:deco:emerald-pulse", label: "Neon Pulse", palette: "#10b981" },
+    id: "svg-frame-02",
+    label: "Emerald Vine",
+    palette: "#34b057",
+    previewBg: "radial-gradient(circle, rgba(52,176,87,0.22), #18181f)",
+    asset: { kind: "preset", id: "svg-frame-02", url: "/cosmetics/avatar-decorations/frame-02.webp", label: "Emerald Vine", palette: "#34b057" },
   },
   {
-    id: "ember-halo",
-    label: "Solar Ring",
-    palette: "#f59e0b",
-    previewBg: "conic-gradient(from 0deg, #fbbf24, #ef4444, #f59e0b, #fbbf24)",
-    asset: { kind: "preset", id: "ember-halo", url: "preset:deco:ember-halo", label: "Solar Ring", palette: "#f59e0b" },
+    id: "svg-frame-03",
+    label: "Rose Ribbon",
+    palette: "#ff54b4",
+    previewBg: "radial-gradient(circle, rgba(255,84,180,0.22), #18181f)",
+    asset: { kind: "preset", id: "svg-frame-03", url: "/cosmetics/avatar-decorations/frame-03.webp", label: "Rose Ribbon", palette: "#ff54b4" },
   },
   {
-    id: "cyber-hex",
-    label: "Cyber Trace",
-    palette: "#06b6d4",
-    previewBg: "radial-gradient(circle, transparent 58%, #06b6d4 80%, transparent 100%)",
-    asset: { kind: "preset", id: "cyber-hex", url: "preset:deco:cyber-hex", label: "Cyber Trace", palette: "#06b6d4" },
+    id: "svg-frame-04",
+    label: "Solar Flare",
+    palette: "#ff9524",
+    previewBg: "radial-gradient(circle, rgba(255,149,36,0.22), #18181f)",
+    asset: { kind: "preset", id: "svg-frame-04", url: "/cosmetics/avatar-decorations/frame-04.webp", label: "Solar Flare", palette: "#ff9524" },
   },
   {
-    id: "rose-glint",
-    label: "Crimson Arc",
-    palette: "#f43f5e",
-    previewBg: "conic-gradient(from 45deg, #f43f5e, #fb7185, transparent 60%, #f43f5e)",
-    asset: { kind: "preset", id: "rose-glint", url: "preset:deco:rose-glint", label: "Crimson Arc", palette: "#f43f5e" },
+    id: "svg-frame-05",
+    label: "Frost Wing",
+    palette: "#7e84ff",
+    previewBg: "radial-gradient(circle, rgba(126,132,255,0.22), #18181f)",
+    asset: { kind: "preset", id: "svg-frame-05", url: "/cosmetics/avatar-decorations/frame-05.webp", label: "Frost Wing", palette: "#7e84ff" },
   },
   {
-    id: "starlight",
-    label: "Starlight",
-    palette: "#e2e8f0",
-    previewBg: "conic-gradient(from 0deg, #e2e8f0, #64748b, #f8fafc, transparent 70%, #e2e8f0)",
-    asset: { kind: "preset", id: "starlight", url: "preset:deco:starlight", label: "Starlight", palette: "#e2e8f0" },
+    id: "svg-frame-06",
+    label: "Royal Violet",
+    palette: "#7a58d6",
+    previewBg: "radial-gradient(circle, rgba(122,88,214,0.22), #18181f)",
+    asset: { kind: "preset", id: "svg-frame-06", url: "/cosmetics/avatar-decorations/frame-06.webp", label: "Royal Violet", palette: "#7a58d6" },
   },
   {
-    id: "glitch-double",
-    label: "Glitch Duo",
-    palette: "#06b6d4",
-    previewBg: "conic-gradient(from 90deg, #06b6d4, #f43f5e, transparent 45%, #06b6d4, #f43f5e, transparent)",
-    asset: { kind: "preset", id: "glitch-double", url: "preset:deco:glitch-double", label: "Glitch Duo", palette: "#06b6d4" },
+    id: "svg-frame-07",
+    label: "Velvet Dusk",
+    palette: "#d45c9c",
+    previewBg: "radial-gradient(circle, rgba(212,92,156,0.22), #18181f)",
+    asset: { kind: "preset", id: "svg-frame-07", url: "/cosmetics/avatar-decorations/frame-07.webp", label: "Velvet Dusk", palette: "#d45c9c" },
   },
   {
-    id: "golden-crown",
-    label: "Gold Shimmer",
-    palette: "#eab308",
-    previewBg: "conic-gradient(from 0deg, #fef08a, #ca8a04, #fde047, #854d0e, #fef08a)",
-    asset: { kind: "preset", id: "golden-crown", url: "preset:deco:golden-crown", label: "Gold Shimmer", palette: "#eab308" },
+    id: "svg-frame-08",
+    label: "Neon Orchid",
+    palette: "#ff91ee",
+    previewBg: "radial-gradient(circle, rgba(255,145,238,0.22), #18181f)",
+    asset: { kind: "preset", id: "svg-frame-08", url: "/cosmetics/avatar-decorations/frame-08.webp", label: "Neon Orchid", palette: "#ff91ee" },
   },
-  {
-    id: "frost-halo",
-    label: "Frost Halo",
-    palette: "#38bdf8",
-    previewBg: "conic-gradient(from 0deg, #e0f2fe, #38bdf8, #0284c7, #e0f2fe)",
-    asset: { kind: "preset", id: "frost-halo", url: "preset:deco:frost-halo", label: "Frost Halo", palette: "#38bdf8" },
-  },
-  {
-    id: "plasma-wave",
-    label: "Plasma Arc",
-    palette: "#ec4899",
-    previewBg: "conic-gradient(from 180deg, #ec4899, #a855f7, #38bdf8, transparent 72%, #ec4899)",
-    asset: { kind: "preset", id: "plasma-wave", url: "preset:deco:plasma-wave", label: "Plasma Arc", palette: "#ec4899" },
-  },
+  ...BUNDLED_ANIMATED_DECORATIONS,
 ];
 
 export const BUILTIN_PROFILE_EFFECTS: readonly CosmeticPresetMeta[] = [
@@ -220,6 +210,7 @@ export const BUILTIN_PROFILE_EFFECTS: readonly CosmeticPresetMeta[] = [
     previewBg: "radial-gradient(70% 60% at 20% 20%, rgba(236,72,153,0.36), transparent 65%), radial-gradient(70% 60% at 80% 80%, rgba(56,189,248,0.32), transparent 65%), #0c0a18",
     asset: { kind: "preset", id: "nebula-pulse", url: "preset:effect:nebula-pulse", label: "Nebula Pulse", palette: "#ec4899" },
   },
+  ...BUNDLED_PROFILE_EFFECTS,
 ];
 
 export const DISPLAY_NAME_MODES: ReadonlyArray<{
@@ -271,34 +262,44 @@ export const COSMETIC_COLOR_SWATCHES: readonly string[] = [
 ];
 
 /**
- * Tracks the user's "UI Animations" setting live (`!appPrefs.reduceMotion`).
+ * Tracks the user's "UI Animations" setting AND Windows OS reduced-motion preference live.
  * Every cosmetic animation across the app respects this flag.
  */
 export function useUiAnimationsEnabled(): boolean {
-  const [enabled, setEnabled] = useState<boolean>(() => {
+  const readEnabled = () => {
     if (typeof window === "undefined") return true;
-    return !loadAppPreferences().reduceMotion;
-  });
+    const osReduced = Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)").matches);
+    return !loadAppPreferences().reduceMotion && !osReduced;
+  };
+  const [enabled, setEnabled] = useState<boolean>(readEnabled);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
-    setEnabled(!loadAppPreferences().reduceMotion);
-    const onUpdate = (e: Event) => {
-      const detail = (e as CustomEvent<AppPreferences>).detail;
-      setEnabled(!(detail ?? loadAppPreferences()).reduceMotion);
+    const mql = window.matchMedia?.("(prefers-reduced-motion: reduce)");
+    const sync = (detail?: AppPreferences) => {
+      const appReduced = Boolean((detail ?? loadAppPreferences()).reduceMotion);
+      setEnabled(!appReduced && !mql?.matches);
     };
+    sync();
+    const onUpdate = (e: Event) => {
+      sync((e as CustomEvent<AppPreferences>).detail);
+    };
+    const onMediaChange = () => sync();
     window.addEventListener(PREFS_UPDATED_EVENT, onUpdate);
-    return () => window.removeEventListener(PREFS_UPDATED_EVENT, onUpdate);
+    mql?.addEventListener("change", onMediaChange);
+    return () => {
+      window.removeEventListener(PREFS_UPDATED_EVENT, onUpdate);
+      mql?.removeEventListener("change", onMediaChange);
+    };
   }, []);
 
   return enabled;
 }
 
 export function getPresetId(ref: CosmeticAssetRef | null | undefined, prefix: string): string | null {
-  if (!ref || ref.kind !== "preset") return null;
+  if (!ref || ref.kind !== "preset" || !ref.url.startsWith(`${prefix}:`)) return null;
   if (ref.id) return ref.id;
-  if (ref.url.startsWith(`${prefix}:`)) return ref.url.slice(prefix.length + 1);
-  return null;
+  return ref.url.slice(prefix.length + 1);
 }
 
 export interface BankCosmeticItem {

@@ -15,6 +15,7 @@ import {
 import type { AuthBootstrapState, WorkspaceInitialData } from "@siq/shared/lib/workspace-types";
 import { apiFetch, DESKTOP_SESSION_RECHECK, desktopServerOrigin } from "../lib/client-api";
 import {
+  installDesktopPluginBridge,
   loadDesktopPreferencesJson,
   saveDesktopPreferencesJson,
 } from "../lib/desktop";
@@ -47,9 +48,13 @@ function DesktopWorkspaceContent({ chrome }: { chrome?: DesktopChrome }) {
       load: loadDesktopPreferencesJson,
       save: saveDesktopPreferencesJson,
     });
+    const disposePlugins = installDesktopPluginBridge();
     applyAppearancePreferences(loadAppPreferences());
     void hydratePreferencesFromDisk();
-    return () => registerPreferencesDiskBridge(null);
+    return () => {
+      disposePlugins();
+      registerPreferencesDiskBridge(null);
+    };
   }, []);
 
   useEffect(() => {

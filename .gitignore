@@ -26,6 +26,7 @@ next-env.d.ts
 public/uploads/
 /apps/web/public/audio-worklets/
 /apps/web/public/sounds/
+/apps/web/public/cosmetics/
 /apps/web/public/downloads/
 .vercel/
 

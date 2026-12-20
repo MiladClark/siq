@@ -133,7 +133,7 @@ export async function POST(
       ? Math.max(0, Math.min(150, Math.round(volumeRaw)))
       : 100;
     const startSec = Number(formData.get("startSec") ?? 0);
-    const durationSec = Number(formData.get("durationSec") ?? 5);
+    const durationSec = Number(formData.get("durationSec") ?? 7);
 
     const rawBuffer = Buffer.from(await file.arrayBuffer());
     const compressed = await compressSoundboardAudio({

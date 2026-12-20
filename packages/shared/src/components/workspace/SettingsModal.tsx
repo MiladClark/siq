@@ -1185,11 +1185,14 @@ export function SettingsModal({
                             </div>
                           </div>
 
-                          <div className="flex justify-end">
+                          <div className="sticky -bottom-4 z-20 -mx-4 flex items-center justify-between gap-3 border-t border-white/[0.08] bg-[#141418]/95 px-4 py-3 shadow-[0_-8px_24px_rgba(0,0,0,0.45)] backdrop-blur-md md:-bottom-6 md:-mx-7 md:px-7">
+                            <span className="truncate text-[11.5px] text-zinc-400">
+                              Profile changes apply across all servers
+                            </span>
                             <button
                               type="submit"
                               disabled={savingAccount || uploadingMedia !== null}
-                              className="siq-cta !rounded-xl px-5 py-2 text-xs disabled:cursor-not-allowed disabled:opacity-50"
+                              className="siq-cta shrink-0 !rounded-xl px-5 py-2 text-xs disabled:cursor-not-allowed disabled:opacity-50"
                             >
                               {savingAccount ? "Saving..." : "Save Profile"}
                             </button>
@@ -1333,20 +1336,10 @@ export function SettingsModal({
                                 <label htmlFor="s-input-gain" className="text-xs font-semibold text-zinc-200">
                                   Input Volume (Mic Gain)
                                 </label>
-                                <div className="flex items-center gap-1.5">
-                                  <span className={VALUE_CHIP}>
+                                <div className="flex shrink-0 items-center gap-1.5">
+                                  <span className={`${VALUE_CHIP} whitespace-nowrap`}>
                                     {voice.voiceAudio.inputGainPct}% · {formatGainDb(voice.voiceAudio.inputGainPct)}
                                   </span>
-                                  {voice.voiceAudio.inputGainPct !== 100 && (
-                                    <button
-                                      type="button"
-                                      onClick={() => void voice.updateVoiceAudio({ inputGainPct: 100 })}
-                                      className="siq-press rounded-full bg-white/[0.06] px-2 py-0.5 text-[10px] font-semibold text-zinc-400 ring-1 ring-inset ring-white/[0.08] hover:bg-white/[0.1] hover:text-white"
-                                      title="Reset to 100% (0 dB)"
-                                    >
-                                      0 dB
-                                    </button>
-                                  )}
                                 </div>
                               </div>
                               <CapsuleSlider

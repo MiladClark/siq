@@ -9,10 +9,12 @@ use tauri::{
 };
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
 
+mod background;
 mod downloads;
 mod memory;
 #[cfg(windows)]
 mod notify;
+mod plugins;
 mod session;
 #[cfg(windows)]
 mod share_bar;
@@ -332,7 +334,11 @@ fn desktop_set_hotkeys(
   DesktopHotkeysSyncResult { failed }
 }
 
-fn reveal_main_window(app: &AppHandle) {
+pub fn reveal_main_window(app: &AppHandle) {
+  ui_sounds::desktop_set_ringtone("none".to_string(), 0.0);
+  if let Some(bg) = app.try_state::<background::BackgroundState>() {
+    bg.set_window_open(true);
+  }
   if let Some(window) = app.get_webview_window("main") {
     memory::resume_webview(&window);
     let _ = window.unminimize();
@@ -411,14 +417,15 @@ fn desktop_trim_memory() {
 }
 
 #[tauri::command]
-fn desktop_hide_to_tray(app: AppHandle) {
+fn desktop_hide_to_tray(app: AppHandle, bg: State<'_, background::BackgroundState>) {
   if let Some(window) = app.get_webview_window("main") {
     let _ = window.hide();
     memory::trim_app_working_sets(true);
     // Keep WebView2 awake during an active call or update download so hotkeys & progress continue smoothly;
-    // when idle in the tray, formally suspend WebView2 to release renderer/GPU memory & drop CPU to 0%.
+    // when idle in the tray, formally suspend WebView2 and hand presence/notification polling to Rust.
     if !IN_VOICE.load(std::sync::atomic::Ordering::Acquire) && !updater::is_active() {
       memory::suspend_webview(&window);
+      bg.set_window_open(false);
     }
   }
 }
@@ -501,7 +508,9 @@ pub fn run() {
     prev_hook(info);
   }));
 
-  let builder = tauri::Builder::default().manage(HotkeyRegistry::default());
+  let builder = tauri::Builder::default()
+    .manage(HotkeyRegistry::default())
+    .manage(background::BackgroundState::default());
   #[cfg(windows)]
   let builder = builder.manage(voice::engine::NativeVoiceEngine::default());
 
@@ -609,6 +618,7 @@ pub fn run() {
       }
 
       let _ = tray_builder.build(app)?;
+      background::start_watcher(app.handle().clone());
       Ok(())
     })
     .on_window_event(|window, event| {
@@ -648,6 +658,12 @@ pub fn run() {
       downloads::desktop_save_download,
       #[cfg(windows)]
       notify::desktop_notify,
+      #[cfg(windows)]
+      notify::desktop_take_pending_route,
+      background::desktop_sync_presence_context,
+      plugins::desktop_list_plugins,
+      plugins::desktop_install_plugin,
+      plugins::desktop_uninstall_plugin,
       session::desktop_load_session,
       session::desktop_save_session,
       updater::desktop_check_updates,

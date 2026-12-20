@@ -1,0 +1,125 @@
+.scene {
+  pointer-events:none;
+  user-select:none;
+  width:100%;
+  max-width:43rem;
+  container-type:inline-size;
+  font:550 1rem/1.45 var(--font-manrope),sans-serif;
+  text-align:left;
+  color:#edf1ff;
+  --snap:cubic-bezier(.21,.78,.29,1);
+}
+.console,.quality,.popover,.prompt {
+  position:relative;
+  border-radius:1.1em;
+  padding:1.5em;
+  background:linear-gradient(145deg,#25293e,#1e2235 75%);
+  box-shadow:inset 0 1px 1px #bdc3dc47,0 0 0 1px #8c9ede26,0 2em 4em -1em #0a0c1370;
+}
+.scene strong,.scene small,.toggle,.taskbar,.prompt > div,.prompt span,.window > div:first-child,.popover > div:not(.chart),.presets,.gate {
+  display:flex;align-items:center;gap:.75em;
+}
+.scene strong {font-weight:750}
+.scene small {font-size:.84em;color:#bdc3dc}
+.scene svg {width:1.3em;height:1.3em;flex:none}
+.scene :is(.console,.quality,.window) > svg {
+  position:absolute;z-index:5;width:2.1em;height:2.1em;
+  opacity:0;transition:top .92s var(--snap),left .92s var(--snap),opacity .32s;
+}
+.console {font-size:2.38cqw}
+.console > strong,.quality > strong,.prompt strong {font-size:1.14em;margin-bottom:1.2em}
+.console > strong svg,.quality > strong svg {color:#bdc3dc}
+.modes {display:grid;grid-template-columns:repeat(3,1fr);gap:.52em;margin:.55em 0 1em}
+.modes > div,.presets span,.gate span {
+  background:#ffffff09;border-radius:.58em;padding:.82em;font-size:.88em;
+  transition:background .45s,box-shadow .45s,color .45s;
+}
+.modes strong {justify-content:space-between;margin-bottom:.35em}
+.modes strong small {font:500 .8em monospace}
+.presets {gap:.5em;margin:1.4em 0}
+.presets span,.gate span {flex:1;text-align:center;padding:.72em 0}
+.scene [data-selected=true] {background:#8c9ede33;box-shadow:inset 0 0 0 1px #9fa8dab0;color:#c5cae9}
+.level {padding:.4em 0 1.45em;font-size:.93em}
+.level b {margin-left:auto;color:#bdc3dc;font-variant-numeric:tabular-nums}
+.level > div {border-radius:1em;margin-top:1em;background:#ffffff19;height:.57em}
+.level i {display:block;height:100%;background:#9fa8da;border-radius:inherit;transform-origin:left;transition:transform .76s var(--snap)}
+.gate {margin:.32em 0 1.32em;font-size:.93em}
+.gate span {flex:none;padding:.52em 1.1em}
+.gate span:first-of-type {margin-left:auto}
+.toggle {justify-content:space-between;font-size:.93em;font-weight:650}
+.toggle i {display:block;background:#8c9ede;width:2.75em;border-radius:2em;padding:.23em}
+.toggle i::after {content:"";display:block;width:1.08em;height:1.08em;background:white;border-radius:50%;margin-left:auto}
+.console > svg {top:63%;left:19%}
+.scene:is([data-step="1"],[data-step="2"]) .console > svg {opacity:1;top:43%;left:39%}
+.scene:is([data-step="3"],[data-step="4"]) .console > svg {opacity:1;top:43%;left:86%}
+
+.net {position:relative;font-size:2.45cqw;padding:1em 0 5em}
+.quality {width:86%;transition:transform .8s var(--snap)}
+.quality .modes > div {padding:1em}
+.quality b {font-size:.9em;color:#bdc3dc}
+.quality .modes strong {margin:.45em 0 0}
+.quality .toggle {padding-block:1em}
+.quality > svg {left:62%;top:65%}
+.scene:is([data-step="1"],[data-step="2"]) .quality > svg {opacity:1;top:27%;left:20%}
+.popover {
+  width:62%;position:absolute;bottom:0;right:0;font-size:.96em;background:linear-gradient(145deg,#25293e,#141827 90%);
+  opacity:0;transform:translate(3%,10%) scale(.95);transition:opacity .44s,transform .72s var(--snap);
+}
+.scene[data-step="3"] .popover {opacity:1;transform:none}
+.scene[data-step="3"] .quality {transform:perspective(60em) rotateY(10deg) rotateZ(-4deg) translateY(-3%)}
+.popover > strong {color:#bdc3dc}
+.popover svg:nth-child(2) {margin-left:1em}
+.chart {background:repeating-linear-gradient(#0e1019 0 31%,#1e2235 31% 32%);margin-block:1em;padding:.55em;border-radius:.6em}
+.chart svg {width:100%;height:auto}
+.chart path {stroke-dasharray:1;stroke-dashoffset:1;transition:stroke-dashoffset 2.4s ease-out}
+.scene[data-step="3"] .chart path {stroke-dashoffset:0}
+.chart small,.popover > div:not(.chart) {justify-content:space-between}
+.popover > div:not(.chart) {font-size:.87em;color:#c5cae9;margin:.6em 0}
+.popover b {color:white}
+
+.desktop {font-size:2.45cqw;position:relative;padding:0 0 4.6em;perspective:66em}
+.window {
+  position:relative;border-radius:.86em;overflow:hidden;transform-origin:81% 100%;
+  background:#141827;box-shadow:0 1em 3em #0005,0 0 0 1px #8c9ede8a;
+  transform:rotateX(6deg) rotateY(-8deg);transition:transform .82s var(--snap),opacity .46s;
+}
+.window > div:first-child {font-size:.76em;color:#c5cae9;padding:.66em 1.15em}
+.window > div:first-child span,.prompt strong svg {margin-left:auto}
+.window::after {content:"";position:absolute;inset:0;background:#0e1019a6;transition:opacity .45s;opacity:0}
+.prompt {position:absolute;width:72%;left:14%;top:50%;transform:translateY(-39%) scale(.93);opacity:0;transition:transform .52s var(--snap),opacity .36s;z-index:1}
+.prompt > strong {margin-bottom:.5em}
+.prompt p {color:#bdc3dc;font-size:.94em}
+.prompt .toggle {margin-block:1.6em}
+.prompt span {flex:1;justify-content:center;border-radius:.56em;background:#ffffff10;padding:.8em 0;font-size:.95em}
+.prompt span:first-child {background:#8c9ede}
+.window > svg {top:44%;left:55%}
+.scene[data-step="1"] .window > svg {opacity:1;top:4%;left:97%}
+.scene:is([data-step="2"],[data-step="3"]) .window {transform:none}
+.scene:is([data-step="2"],[data-step="3"]) .window::after,
+.scene:is([data-step="2"],[data-step="3"]) .prompt {opacity:1}
+.scene:is([data-step="2"],[data-step="3"]) .prompt {transform:translateY(-50%)}
+.scene[data-step="3"] .window > svg {opacity:1;left:33%;top:69%}
+.scene[data-step="4"] .window {transform:translateY(11%) scale(.02);opacity:0;transition:transform .8s cubic-bezier(.65,.02,.38,1),opacity .25s .54s}
+.taskbar {
+  position:absolute;right:0;bottom:0;border-radius:1em;background:#1e2235;color:white;
+  padding:.8em 1.3em;gap:1.25em;box-shadow:0 .5em 2em #0004,inset 0 1px #c5cae955;
+  transition:transform .8s var(--snap);
+}
+.taskbar i {width:2em;aspect-ratio:1;background:url(/icons/icon-192.png) center/cover}
+.scene[data-step="4"] .taskbar {transform:translate(-77%,-365%) scale(1.72);transition-delay:.54s}
+.scene[data-step="4"] .taskbar i {filter:drop-shadow(0 0 .55em #8c9ede)}
+@container (max-width:420px) {
+  .console {font-size:2.86cqw;padding:1.25em}
+  .console .modes > div {padding:.67em}
+  .console .modes strong {flex-wrap:wrap;gap:.15em}
+  .console .modes > div > small {display:none}
+  .scene .console > svg {display:none}
+  .net {font-size:2.8cqw}
+  .quality {width:95%}
+  .popover {width:73%}
+  .prompt {font-size:1.12em;width:82%;left:9%}
+}
+@media(prefers-reduced-motion:reduce) {
+  .scene * {transition:none!important}
+  .scene :is(.console,.quality,.window) > svg {display:none}
+}

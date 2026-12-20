@@ -6,6 +6,7 @@ import {
   Check,
   Clock,
   Copy,
+  Crown,
   Gamepad2,
   Headphones,
   MessageSquare,
@@ -24,7 +25,6 @@ import { AnimatePresence, motion, type Variants } from "motion/react";
 import { FormEvent, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Avatar, type AvatarStatus } from "@siq/shared/components/ui/Avatar";
 import {
-  NameplateLayer,
   ProfileEffectLayer,
   StyledDisplayName,
 } from "@siq/shared/components/ui/ProfileCosmetics";
@@ -98,6 +98,7 @@ export interface ProfilePopoverTarget {
   customActivity?: string | null;
   createdAt?: string | null;
   role?: "admin" | "member";
+  isServerOwner?: boolean;
   online?: boolean;
   status?: AvatarStatus;
   serverTag?: string | null;
@@ -333,14 +334,19 @@ export function UserProfilePopover({
           }}
           role="dialog"
           aria-label={`${target.displayName} profile`}
-          className="siq-float fixed z-[85] w-[320px] overflow-hidden rounded-[var(--siq-r-lg)]"
+          className={`siq-float fixed z-[85] w-[320px] overflow-hidden rounded-[var(--siq-r-lg)] ${
+            target.profileStyle?.profileEffect || target.profileStyle?.cardTheme
+              ? "siq-on-dark-cosmetic"
+              : ""
+          }`}
         >
           <ProfileEffectLayer effect={target.profileStyle?.profileEffect} animate />
-          {/* Banner Image or Accent Gradient */}
+          {/* Banner Image or Accent Gradient (hidden when a full-card cover effect is active) */}
           <div
             className="relative z-[3] h-24 w-full overflow-hidden rounded-t-[var(--siq-r-lg)] [mask-image:linear-gradient(to_bottom,black_55%,transparent)]"
             style={
-              !target.bannerUrl
+              !target.bannerUrl &&
+              !(target.profileStyle?.profileEffect && !target.profileStyle.profileEffect.url.startsWith("preset:"))
                 ? {
                     background: target.profileStyle?.cardTheme
                       ? `linear-gradient(135deg, ${target.profileStyle.cardTheme.primaryHex} 0%, ${target.profileStyle.cardTheme.accentHex} 100%)`
@@ -443,13 +449,10 @@ export function UserProfilePopover({
 
           {/* Avatar + Identity */}
           <div className="relative z-[3] space-y-3 px-4 pb-4">
-            <div className="-mt-11 flex items-end justify-between">
-              {/* Accent glow ring: gradient halo, then a glass-coloured cut-out gap around the avatar */}
-              <motion.div
-                variants={AVATAR_VARIANTS}
-                className="relative inline-flex rounded-full bg-gradient-to-br from-emerald-300/85 via-emerald-500/30 to-white/[0.06] p-[6px] shadow-[0_12px_32px_-10px_rgb(var(--siq-accent-rgb)/0.75)]"
-              >
-                <div className={`inline-flex rounded-full ring-4 ${CARD_CUTOUT_RING}`}>
+            <div className={`flex items-end justify-between ${target.profileStyle?.avatarDecoration ? "-mt-10 pl-3 pt-1" : "-mt-11"}`}>
+              {/* Accent glow ring (hidden when user wears an avatar frame so it never clashes behind it) */}
+              {target.profileStyle?.avatarDecoration ? (
+                <motion.div variants={AVATAR_VARIANTS} className="relative inline-flex">
                   <Avatar
                     name={target.displayName}
                     color={target.avatarColor}
@@ -460,10 +463,35 @@ export function UserProfilePopover({
                     decoration={target.profileStyle?.avatarDecoration}
                     animateDecoration
                   />
-                </div>
-              </motion.div>
+                </motion.div>
+              ) : (
+                <motion.div
+                  variants={AVATAR_VARIANTS}
+                  className="relative inline-flex rounded-full bg-gradient-to-br from-emerald-300/85 via-emerald-500/30 to-white/[0.06] p-[6px] shadow-[0_12px_32px_-10px_rgb(var(--siq-accent-rgb)/0.75)]"
+                >
+                  <div className={`inline-flex rounded-full ring-4 ${CARD_CUTOUT_RING}`}>
+                    <Avatar
+                      name={target.displayName}
+                      color={target.avatarColor}
+                      avatarUrl={target.avatarUrl}
+                      size="xl"
+                      status={resolvedStatus}
+                      ringClassName={CARD_CUTOUT_RING}
+                    />
+                  </div>
+                </motion.div>
+              )}
 
               <motion.div variants={SECTION_VARIANTS} className="flex items-center gap-1.5 pb-1">
+                {target.isServerOwner && (
+                  <span
+                    title="Server Owner"
+                    className="inline-flex items-center gap-1 rounded-full border border-amber-400/40 bg-gradient-to-r from-amber-400/20 to-amber-500/[0.08] px-2.5 py-0.5 text-[10px] font-bold tracking-wide text-amber-300 shadow-[0_0_16px_-6px_rgba(251,191,36,0.85)]"
+                  >
+                    <Crown className="h-3 w-3 fill-amber-400/25 text-amber-300" />
+                    Owner
+                  </span>
+                )}
                 {target.role === "admin" && (
                   <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/30 bg-gradient-to-r from-emerald-500/20 to-emerald-500/[0.06] px-2.5 py-0.5 text-[10px] font-bold tracking-wide text-emerald-300 shadow-[0_0_16px_-6px_rgb(var(--siq-accent-rgb)/0.8)]">
                     <Shield className="h-3 w-3" />
@@ -474,22 +502,20 @@ export function UserProfilePopover({
             </div>
 
             {/* Name & Handle */}
-            <motion.div
-              variants={SECTION_VARIANTS}
-              className={
-                target.profileStyle?.nameplate
-                  ? "relative overflow-hidden rounded-[var(--siq-r-sm)] px-2.5 py-2"
-                  : ""
-              }
-            >
-              {target.profileStyle?.nameplate && (
-                <NameplateLayer nameplate={target.profileStyle.nameplate} animate />
-              )}
-              <h3 dir="auto" className="relative z-[1] truncate text-[17px] font-bold tracking-tight text-zinc-50">
-                <StyledDisplayName
-                  name={target.displayName}
-                  styleConfig={target.profileStyle?.displayNameStyle}
-                />
+            <motion.div variants={SECTION_VARIANTS}>
+              <h3 dir="auto" className="relative z-[1] flex items-center gap-1.5 text-[17px] font-bold tracking-tight text-zinc-50">
+                <span className="truncate">
+                  <StyledDisplayName
+                    name={target.displayName}
+                    styleConfig={target.profileStyle?.displayNameStyle}
+                  />
+                </span>
+                {target.isServerOwner && (
+                  <Crown
+                    aria-label="Server Owner"
+                    className="h-4 w-4 shrink-0 fill-amber-400/25 text-amber-400"
+                  />
+                )}
               </h3>
               <div className="relative z-[1] mt-1 flex flex-wrap items-center gap-2 text-xs text-zinc-400">
                 {target.username && <span className="font-medium">@{target.username}</span>}

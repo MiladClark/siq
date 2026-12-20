@@ -1,7 +1,12 @@
 "use client";
 
 import type { AppHotkeys } from "@siq/shared/lib/hotkeys";
+import {
+  registerPluginHostBridge,
+  type InstalledPluginInfo,
+} from "@siq/shared/lib/plugins";
 import type { VoiceControls } from "@siq/shared/lib/voice-controls";
+import { desktopServerOrigin } from "./client-api";
 import { createNativeVoiceBridge } from "./native-voice";
 
 export function isTauriDesktop(): boolean {
@@ -195,6 +200,30 @@ const subscribeDesktopSoundboardHotkey: NonNullable<VoiceControls["subscribeSoun
   };
 
 const nativeBridge = createNativeVoiceBridge();
+
+export function installDesktopPluginBridge(): () => void {
+  if (!isTauriDesktop()) return () => {};
+  registerPluginHostBridge({
+    isNative: true,
+    listInstalled: async () => {
+      const { invoke } = await import("@tauri-apps/api/core");
+      return await invoke<InstalledPluginInfo[]>("desktop_list_plugins");
+    },
+    install: async (pluginId: string) => {
+      const { invoke } = await import("@tauri-apps/api/core");
+      const origin = desktopServerOrigin || window.location.origin;
+      return await invoke<InstalledPluginInfo>("desktop_install_plugin", {
+        origin,
+        pluginId,
+      });
+    },
+    uninstall: async (pluginId: string) => {
+      const { invoke } = await import("@tauri-apps/api/core");
+      await invoke("desktop_uninstall_plugin", { pluginId });
+    },
+  });
+  return () => registerPluginHostBridge(null);
+}
 
 export const voiceControls: VoiceControls = {
   syncState: syncDesktopVoiceState,

@@ -150,25 +150,6 @@ export function ProfileStyleTab({
             )}
           </p>
         </div>
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setDraft({})}
-            className="inline-flex h-8 items-center gap-1.5 rounded-[var(--siq-r-sm)] bg-white/[0.05] px-3 text-[12px] font-medium text-zinc-300 transition-colors hover:bg-white/[0.1] hover:text-white"
-          >
-            <RotateCcw className="size-3.5" />
-            Reset
-          </button>
-          <button
-            type="button"
-            disabled={saving}
-            onClick={() => void handleSave()}
-            className="inline-flex h-8 items-center gap-1.5 rounded-[var(--siq-r-sm)] bg-emerald-500 px-3.5 text-[12px] font-semibold text-white transition-colors hover:bg-emerald-400 disabled:opacity-50"
-          >
-            <Check className="size-3.5" />
-            {saving ? "Saving..." : "Save Style"}
-          </button>
-        </div>
       </div>
 
       {/* Sub-navigation */}
@@ -259,38 +240,61 @@ export function ProfileStyleTab({
                   <span className="text-[10.5px] text-zinc-500">Zero download · Instant</span>
                 </div>
 
-                <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                <div className="grid grid-cols-3 gap-2">
                   <button
                     type="button"
                     onClick={() => setDraft((prev) => ({ ...prev, [activeSlot]: null }))}
-                    className={`flex h-14 items-center justify-center gap-1.5 rounded-[var(--siq-r-sm)] text-[12px] font-medium transition-colors ${
+                    title="None"
+                    className={`flex flex-col items-center justify-center gap-1 rounded-[var(--siq-r-sm)] text-[11.5px] font-medium transition-colors ${
+                      activeSlot === "avatarDecoration" ? "aspect-square" : "h-14"
+                    } ${
                       !selectedRef
-                        ? "bg-emerald-500/20 text-emerald-200 ring-1 ring-emerald-500"
-                        : "bg-[var(--siq-sunken)] text-zinc-400 hover:bg-white/[0.06] hover:text-zinc-200"
+                        ? "bg-emerald-500/15 text-emerald-200 ring-1 ring-emerald-500"
+                        : "bg-white/[0.03] text-zinc-400 hover:bg-white/[0.07] hover:text-zinc-200"
                     }`}
                   >
-                    <Ban className="size-3.5" />
+                    <Ban className="size-4" />
                     None
                   </button>
 
                   {builtInList.map((preset) => {
                     const active = isSelected(preset.asset);
+                    const isAssetPreview = !preset.asset.url.startsWith("preset:");
                     return (
                       <button
                         key={preset.id}
                         type="button"
+                        title={preset.label}
+                        aria-label={preset.label}
                         onClick={() =>
                           setDraft((prev) => ({ ...prev, [activeSlot]: preset.asset }))
                         }
-                        className={`relative flex h-14 flex-col items-center justify-center overflow-hidden rounded-[var(--siq-r-sm)] p-2 transition-colors ${
-                          active ? "ring-2 ring-emerald-400" : "hover:brightness-110"
-                        }`}
-                        style={{ background: preset.previewBg }}
+                        className={`group relative flex flex-col items-center justify-center overflow-hidden rounded-[var(--siq-r-sm)] transition-colors ${
+                          isAssetPreview
+                            ? "aspect-square bg-white/[0.03] p-1.5 hover:bg-white/[0.07]"
+                            : "h-14 p-2 hover:brightness-110"
+                        } ${active ? "ring-2 ring-emerald-400" : ""}`}
+                        style={isAssetPreview ? undefined : { background: preset.previewBg }}
                       >
-                        <span className="absolute inset-0 bg-black/30" />
-                        <span className="relative z-[1] truncate text-[11.5px] font-semibold text-white drop-shadow">
-                          {preset.label}
-                        </span>
+                        {isAssetPreview ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img
+                            src={mediaUrl(preset.asset.url)}
+                            alt={preset.label}
+                            loading="lazy"
+                            decoding="async"
+                            className={`h-full w-full transition-transform duration-150 group-hover:scale-105 ${
+                              activeSlot === "avatarDecoration" ? "object-contain" : "object-cover"
+                            }`}
+                          />
+                        ) : (
+                          <>
+                            <span className="absolute inset-0 bg-black/30" />
+                            <span className="relative z-[1] truncate text-[11.5px] font-semibold text-white drop-shadow">
+                              {preset.label}
+                            </span>
+                          </>
+                        )}
                       </button>
                     );
                   })}
@@ -526,10 +530,12 @@ export function ProfileStyleTab({
           )}
         </div>
 
-        {/* Right: Live Preview */}
-        <div className="space-y-3">
+        {/* Right: Live Preview (sticky while browsing large frame libraries) */}
+        <div className="space-y-3 lg:sticky lg:top-0 lg:self-start">
           <div
-            className="relative overflow-hidden rounded-[var(--siq-r-lg)] bg-[var(--siq-raised)] shadow-[0_16px_40px_rgba(0,0,0,0.5)]"
+            className={`relative overflow-hidden rounded-[var(--siq-r-lg)] bg-[var(--siq-raised)] shadow-[0_16px_40px_rgba(0,0,0,0.5)] ${
+              draft.profileEffect || cardTheme ? "siq-on-dark-cosmetic" : ""
+            }`}
             style={
               cardTheme
                 ? {
@@ -542,7 +548,8 @@ export function ProfileStyleTab({
             <div
               className="relative z-[3] h-20 w-full"
               style={
-                !user.bannerUrl
+                !user.bannerUrl &&
+                !(draft.profileEffect && !draft.profileEffect.url.startsWith("preset:"))
                   ? {
                       background: cardTheme
                         ? `linear-gradient(135deg, ${cardTheme.primaryHex}, ${cardTheme.accentHex})`
@@ -560,8 +567,14 @@ export function ProfileStyleTab({
                 />
               )}
             </div>
-            <div className="relative z-[3] space-y-2.5 px-4 pb-4">
-              <div className="-mt-9 inline-flex rounded-full bg-[var(--siq-raised)] p-1">
+            <div className="relative z-[3] space-y-4 px-4 pb-4">
+              <div
+                className={
+                  draft.avatarDecoration
+                    ? "-mt-8 ml-2 inline-flex"
+                    : "-mt-9 inline-flex rounded-full bg-[var(--siq-raised)] p-1"
+                }
+              >
                 <Avatar
                   name={user.displayName}
                   color={user.avatarColor}
@@ -573,14 +586,7 @@ export function ProfileStyleTab({
                 />
               </div>
 
-              <div
-                className={
-                  draft.nameplate
-                    ? "relative overflow-hidden rounded-[var(--siq-r-sm)] px-2.5 py-2"
-                    : ""
-                }
-              >
-                {draft.nameplate && <NameplateLayer nameplate={draft.nameplate} animate />}
+              <div>
                 <p dir="auto" className="relative z-[1] truncate text-[16px] font-bold">
                   <StyledDisplayName
                     name={user.displayName}
@@ -611,8 +617,17 @@ export function ProfileStyleTab({
                 {hoverPreview ? "Hovered (Animated)" : "Idle (Static)"}
               </button>
             </div>
-            <div className="relative flex min-h-[48px] items-center gap-2.5 overflow-hidden rounded-[var(--siq-r-sm)] bg-[var(--siq-sunken)] px-2.5 py-2">
-              <NameplateLayer nameplate={draft.nameplate} animate={hoverPreview} />
+            <div
+              className={`relative flex min-h-[52px] items-center gap-3.5 rounded-[var(--siq-r-sm)] bg-[var(--siq-sunken)] px-3 py-2 ${
+                draft.nameplate || draft.profileEffect ? "siq-on-dark-cosmetic" : ""
+              }`}
+            >
+              <span className="pointer-events-none absolute inset-0 overflow-hidden rounded-[var(--siq-r-sm)]">
+                <NameplateLayer
+                  nameplate={draft.nameplate ?? draft.profileEffect}
+                  animate={hoverPreview}
+                />
+              </span>
               <div className="relative z-[1]">
                 <Avatar
                   name={user.displayName}
@@ -637,6 +652,34 @@ export function ProfileStyleTab({
               </div>
             </div>
           </div>
+        </div>
+      </div>
+
+      {/* Sticky bottom Save / Reset bar */}
+      <div className="sticky -bottom-4 z-20 -mx-4 flex items-center justify-between gap-3 border-t border-white/[0.08] bg-[#141418]/95 px-4 py-3 shadow-[0_-8px_24px_rgba(0,0,0,0.45)] backdrop-blur-md md:-bottom-6 md:-mx-7 md:px-7">
+        <span className="truncate text-[11.5px] text-zinc-400">
+          {activeSlot === "avatarDecoration"
+            ? `${builtInList.length} frames available`
+            : "Changes apply across all servers"}
+        </span>
+        <div className="flex shrink-0 items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setDraft({})}
+            className="inline-flex h-8 items-center gap-1.5 rounded-[var(--siq-r-sm)] bg-white/[0.06] px-3 text-[12px] font-medium text-zinc-300 transition-colors hover:bg-white/[0.12] hover:text-white"
+          >
+            <RotateCcw className="size-3.5" />
+            Reset
+          </button>
+          <button
+            type="button"
+            disabled={saving}
+            onClick={() => void handleSave()}
+            className="inline-flex h-8 items-center gap-1.5 rounded-[var(--siq-r-sm)] bg-emerald-500 px-4 text-[12px] font-semibold text-white transition-colors hover:bg-emerald-400 disabled:opacity-50"
+          >
+            <Check className="size-3.5" />
+            {saving ? "Saving..." : "Save Style"}
+          </button>
         </div>
       </div>
     </div>

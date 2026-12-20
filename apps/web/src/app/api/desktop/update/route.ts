@@ -15,8 +15,9 @@ export async function GET(request: NextRequest) {
   const forceRefresh = request.nextUrl.searchParams.get("refresh") === "1";
 
   try {
-    const latest = await getLatestDesktopRelease(forceRefresh);
-    const updateAvailable = compareSemver(latest.version, currentVersion) > 0;
+    const latest = await getLatestDesktopRelease(currentVersion, forceRefresh);
+    const updateAvailable = compareSemver(currentVersion, "1.0.0") >= 0 &&
+      compareSemver(latest.version, currentVersion) > 0 && /^[a-f0-9]{64}$/i.test(latest.sha256);
     const origin = getPublicOrigin(request);
 
     return NextResponse.json(

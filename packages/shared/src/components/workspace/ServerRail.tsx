@@ -1,7 +1,7 @@
 "use client";
 
 import { mediaUrl } from "@/lib/client-api";
-import { MessageCircle, X } from "lucide-react";
+import { MessageCircle, Puzzle, X } from "lucide-react";
 import { AnimatePresence, motion, Reorder } from "motion/react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -13,13 +13,15 @@ import type { ServerDetail } from "@siq/shared/lib/types";
 
 interface ServerRailProps {
   servers: ServerDetail[];
-  activeTab: "home" | "server";
+  activeTab: "home" | "server" | "plugins";
   activeServerId: string | null;
   homeBadgeCount: number;
   unreadServerIds: Set<string>;
   onSelectHome: () => void;
   onSelectServer: (serverId: string) => void;
   onOpenCreateJoin: () => void;
+  onOpenPlugins?: () => void;
+  pluginsCount?: number;
   onCloseNavigation: () => void;
   windowDrag?: boolean;
   onServerContextMenu?: (e: React.MouseEvent<HTMLElement>, server: ServerDetail) => void;
@@ -69,6 +71,8 @@ export function ServerRail({
   onSelectHome,
   onSelectServer,
   onOpenCreateJoin,
+  onOpenPlugins,
+  pluginsCount = 0,
   onCloseNavigation,
   windowDrag,
   onServerContextMenu,
@@ -208,6 +212,30 @@ export function ServerRail({
           </span>
         )}
       </button>
+      {onOpenPlugins && (
+        <button
+          type="button"
+          onClick={onOpenPlugins}
+          aria-label="Plugins"
+          aria-current={activeTab === "plugins" ? "page" : undefined}
+          onMouseEnter={(e) =>
+            showTip(
+              e,
+              "Plugins",
+              pluginsCount > 0 ? `${pluginsCount} installed` : "Extensions & widgets"
+            )
+          }
+          onMouseLeave={hideTip}
+          onFocus={(e) => showTip(e, "Plugins")}
+          onBlur={hideTip}
+          onPointerDown={hideTip}
+          className="siq-workspace-tab"
+        >
+          <span aria-hidden="true" className="siq-rail-icon">
+            <Puzzle className="h-[19px] w-[19px]" strokeWidth={2.1} />
+          </span>
+        </button>
+      )}
       <span aria-hidden="true" className="siq-rail-divider" />
 
       <motion.div
