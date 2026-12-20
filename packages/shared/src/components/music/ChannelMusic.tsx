@@ -184,8 +184,7 @@ export function MusicPanel({ music: m, open, close, preview, join, userId }: Pan
   const root = useRef<HTMLElement>(null);
   const seek = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const savedKey = "siq.music.favorites." + userId;
-  const outside =
-    m.mode === "channel" && preview && preview.id !== m.channel?.id ? preview : undefined;
+  const outside = preview && preview.id !== m.channel?.id ? preview : undefined;
   const state = outside ? undefined : m.state;
   const current = state?.current;
   const searching = Boolean(query.trim() || artist);
@@ -497,12 +496,12 @@ export function MusicPanel({ music: m, open, close, preview, join, userId }: Pan
       <header className="sqm-head">
         <Mark />
         <strong>Siqotify</strong>
-        <span dir="auto">{m.mode === "channel" ? (outside?.name || m.channel?.name) : "Solo"}</span>
+        <span dir="auto">{outside?.name ?? (m.mode === "channel" ? m.channel?.name : "Solo")}</span>
         <Icon name="Back to members" run={close}>
           <X size={18} />
         </Icon>
       </header>
-      <div className="sqm-mode-bar" role="group" aria-label="Playback mode">
+      {!outside && <div className="sqm-mode-bar" role="group" aria-label="Playback mode">
         <span className="sqm-mode-badge">
           <span className="sqm-mode-dot" data-live={m.mode === "channel"} aria-hidden="true" />
           {m.mode === "channel" ? (
@@ -539,7 +538,7 @@ export function MusicPanel({ music: m, open, close, preview, join, userId }: Pan
             Port to Channel
           </button>
         )}
-      </div>
+      </div>}
       <VdTopBar
         value={query}
         onChange={(value) => {
@@ -883,7 +882,7 @@ export function MusicPanel({ music: m, open, close, preview, join, userId }: Pan
           <p className="sqm-lyrics" dir="auto">
             {lyrics || "Loading lyrics…"}
           </p>
-        ) : current && state ? (
+        ) : outside ? null : current && state ? (
           <div className="sqm-now">
             <TrackCard title={current.title} artist={current.artist} by={current.by}
               cover={current.cover} liked={favorite(current)} onLike={() => save(current)}

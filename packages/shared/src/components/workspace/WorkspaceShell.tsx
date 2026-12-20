@@ -457,7 +457,13 @@ function WorkspaceInner({
     voice.isDeafened,
     voice.selectedAudioOutput
   );
-  const { setSummaries } = music;
+  const { setSummaries, setMode: setMusicMode } = music;
+  // Wait for the requested voice connection, including when installing from the banner.
+  useEffect(() => {
+    if (!musicOpen || !musicPreview || musicPreview.id !== music.channel?.id) return;
+    setMusicMode("channel");
+    setMusicPreview(undefined);
+  }, [musicOpen, musicPreview, music.channel?.id, setMusicMode]);
   const closeMusic = useCallback(() => {
     setMusicOpen(false);
     musicTrigger.current?.focus();
@@ -465,10 +471,7 @@ function WorkspaceInner({
   function openMusic(channel?: ChannelItem) {
     if (!isSiqotifyInstalled) return;
     musicTrigger.current = document.activeElement as HTMLElement;
-    if (channel) {
-      music.setMode("channel");
-    }
-    setMusicPreview(channel?.id === music.channel?.id ? undefined : channel);
+    setMusicPreview(channel);
     setMobileMembersOpen(false);
     setMobileMenuOpen(false);
     setMusicOpen(true);
@@ -5314,9 +5317,7 @@ function WorkspaceInner({
                           message: "Opening channel music player…",
                         });
                         setTimeout(() => {
-                          setMusicPreview(
-                            targetChannel.id === voice.activeChannel?.id ? undefined : targetChannel
-                          );
+                          setMusicPreview(targetChannel);
                           setMusicOpen(true);
                         }, 60);
                       })

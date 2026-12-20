@@ -311,9 +311,12 @@ export function useChannelMusic(channel: ChannelItem | null, deaf: boolean, outp
     return true;
   }, [room, syncChannel, updateSolo]);
 
-  // If the user leaves voice while in channel mode, drop back to solo cleanly.
+  // Follow the voice channel on join unless a personal session is already in use.
   useEffect(() => {
-    if (!room && modeRef.current === "channel") {
+    if (room && !soloRef.current.current && !soloPending.current) {
+      setModeState("channel");
+      modeRef.current = "channel";
+    } else if (!room && modeRef.current === "channel") {
       setModeState("solo");
       modeRef.current = "solo";
       setAttempt(0);
