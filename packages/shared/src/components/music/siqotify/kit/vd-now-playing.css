@@ -1,0 +1,835 @@
+/* Fills a parent with a set height (an app column); otherwise stands `--vdi-height` tall. */
+.vdi-root {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 100%;
+  height: 100%;
+  min-height: var(--vdi-height);
+  font-family: inherit;
+  color: var(--vc-text);
+}
+
+.vdi-panel {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 320px;
+  min-height: 0;
+  overflow: hidden;
+  border: var(--vc-border-width) solid var(--vc-vdiEdge);
+  border-radius: 24px;
+  background: var(--vc-vdiPanel);
+  container: vdi / inline-size;
+}
+
+/* Header stays put while the body scrolls. */
+.vdi-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  padding-block: calc(14px + var(--vc-pad-y)) 8px;
+  padding-inline: calc(18px + var(--vc-pad-x)) calc(10px + var(--vc-pad-x));
+}
+
+.vdi-heading {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 15px;
+  font-weight: var(--vc-font-weight);
+  letter-spacing: var(--vc-letter-spacing);
+  line-height: 20px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.vdi-icon-btn {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--vc-muted);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    color calc(200ms / var(--vc-speed, 1)) ease,
+    background-color calc(200ms / var(--vc-speed, 1)) ease,
+    transform calc(260ms / var(--vc-speed, 1)) cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.vdi-icon-btn::before {
+  content: '';
+  position: absolute;
+  inset: -4px;
+  border-radius: 50%;
+}
+
+.vdi-icon-btn svg {
+  width: calc(19px * var(--vc-icon-scale));
+  height: calc(19px * var(--vc-icon-scale));
+  fill: currentColor;
+  stroke: currentColor;
+  stroke-width: 0;
+}
+
+.vdi-close svg {
+  fill: none;
+  stroke-width: 1.9;
+  stroke-linecap: round;
+}
+
+.vdi-scroll {
+  display: grid;
+  flex: 1 1 0;
+  grid-auto-rows: max-content;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: 16px;
+  min-height: 0;
+  padding: 6px calc(16px + var(--vc-pad-x)) calc(18px + var(--vc-pad-y));
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--vc-vdiDim) transparent;
+}
+
+/* Big square cover; a new track fades in over the old one. */
+.vdi-cover {
+  position: relative;
+  aspect-ratio: 1;
+  overflow: hidden;
+  border-radius: 22px;
+  background: var(--vc-vdiCard);
+}
+
+.vdi-save {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  padding: 0;
+  color: white;
+  background: rgb(15 15 18 / 60%);
+  border: 1px solid rgb(255 255 255 / 28%);
+  border-radius: 50%;
+  backdrop-filter: blur(16px);
+  box-shadow: 0 2px 8px #0002;
+  cursor: pointer;
+  transition: background 180ms, color 180ms, transform 180ms;
+}
+.vdi-save::before {
+  content: '';
+  position: absolute;
+  inset: -6px;
+}
+.vdi-save:is(:hover, :focus-visible) {
+  background: white;
+  color: #111;
+  transform: scale(1.06);
+}
+.vdi-save:active {
+  transform: scale(.94);
+}
+
+.vdi-cover-layer {
+  position: absolute;
+  inset: 0;
+  animation: vdi-in calc(460ms / var(--vc-speed, 1))
+    cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.vdi-art {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.vdi-info {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  margin-block-start: 2px;
+}
+
+.vdi-text {
+  display: grid;
+  flex: 1 1 auto;
+  gap: 3px;
+  min-width: 0;
+}
+
+.vdi-title,
+.vdi-artist {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.vdi-title {
+  font-size: 21px;
+  font-weight: var(--vc-font-weight);
+  letter-spacing: calc(var(--vc-letter-spacing) - 0.3px);
+  line-height: 26px;
+  animation: vdi-rise calc(420ms / var(--vc-speed, 1))
+    cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.vdi-artist {
+  color: var(--vc-muted);
+  font-size: 14px;
+  line-height: 18px;
+}
+
+.vdi-like {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  margin-inline-end: -8px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--vc-muted);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: color calc(200ms / var(--vc-speed, 1)) ease;
+}
+
+.vdi-heart {
+  width: calc(22px * var(--vc-icon-scale));
+  height: calc(22px * var(--vc-icon-scale));
+  fill: transparent;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linejoin: round;
+  transition:
+    fill calc(200ms / var(--vc-speed, 1)) ease,
+    transform calc(240ms / var(--vc-speed, 1)) cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.vdi-like[aria-pressed='true'] {
+  color: var(--vc-text);
+}
+
+.vdi-like[aria-pressed='true'] .vdi-heart {
+  fill: currentColor;
+}
+
+.vdi-like[aria-pressed='true'] .vdi-heart[data-pop] {
+  animation: vdi-pop calc(440ms / var(--vc-speed, 1))
+    cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+/* Live waveform with the round play button, like the voice card. */
+.vdi-live {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.vdi-wave {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  justify-content: space-between;
+  min-width: 0;
+  height: 36px;
+  color: var(--vc-vdiDim);
+  transition: color calc(300ms / var(--vc-speed, 1)) ease;
+}
+
+.vdi-root[data-playing] .vdi-wave {
+  color: var(--vc-text);
+}
+
+.vdi-bar {
+  flex: none;
+  width: 3px;
+  height: max(4px, calc(var(--vdi-h) * 32px));
+  border-radius: 2px;
+  background: currentColor;
+  transform: scaleY(0.72);
+  transition: transform calc(400ms / var(--vc-speed, 1)) ease;
+}
+
+.vdi-root[data-playing] .vdi-bar {
+  animation: vdi-dance calc(var(--vdi-d) * 1000ms / var(--vc-speed, 1))
+    ease-in-out infinite alternate;
+  animation-delay: calc(var(--vdi-i) * -89ms / var(--vc-speed, 1));
+}
+
+.vdi-play {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--vc-vdiPlay);
+  color: var(--vc-vdiPlayIcon);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform calc(300ms / var(--vc-speed, 1))
+    cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.vdi-play-icon {
+  grid-area: 1 / 1;
+  width: calc(17px * var(--vc-icon-scale));
+  height: calc(17px * var(--vc-icon-scale));
+  fill: currentColor;
+  transition:
+    opacity calc(180ms / var(--vc-speed, 1)) ease,
+    transform calc(300ms / var(--vc-speed, 1)) cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.vdi-play-icon-play {
+  translate: 1px 0;
+}
+
+.vdi-play-icon-pause,
+.vdi-play[aria-pressed='true'] .vdi-play-icon-play {
+  opacity: 0;
+  transform: scale(0.4) rotate(-30deg);
+}
+
+.vdi-play[aria-pressed='true'] .vdi-play-icon-pause {
+  opacity: 1;
+  transform: none;
+}
+
+/* Phones: shuffle, previous, next, repeat. A mode that is on sits on a soft filled disc (no rims). */
+.vdi-transport {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 14px;
+  padding-inline: 4px;
+}
+
+.vdi-mode,
+.vdi-step {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--vc-muted);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    background-color calc(200ms / var(--vc-speed, 1)) ease,
+    color calc(200ms / var(--vc-speed, 1)) ease,
+    transform calc(300ms / var(--vc-speed, 1)) cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.vdi-step {
+  color: var(--vc-text);
+}
+
+.vdi-mode svg,
+.vdi-step svg {
+  width: 24px;
+  height: 24px;
+}
+
+.vdi-step svg {
+  fill: currentColor;
+}
+
+.vdi-line {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.vdi-mode[aria-pressed='true'] {
+  background: color-mix(in srgb, var(--vc-text) 12%, transparent);
+  color: var(--vc-text);
+}
+
+.vdi-mode:active:not(:disabled),
+.vdi-step:active:not(:disabled) {
+  transform: scale(0.88);
+}
+
+.vdi-mode:focus-visible,
+.vdi-step:focus-visible {
+  outline: none;
+  background: color-mix(in srgb, var(--vc-text) 16%, transparent);
+}
+
+.vdi-mode:disabled,
+.vdi-step:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+/* Repeat one: a small round "1" on the icon. */
+.vdi-one {
+  position: absolute;
+  inset-block-start: 7px;
+  inset-inline-end: 7px;
+  display: grid;
+  place-items: center;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--vc-text);
+  color: var(--vc-vdiPanel);
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 1;
+  opacity: 0;
+  transform: scale(0.3);
+  transition:
+    opacity calc(180ms / var(--vc-speed, 1)) ease,
+    transform calc(300ms / var(--vc-speed, 1)) cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.vdi-mode[data-mode='one'] .vdi-one {
+  opacity: 1;
+  transform: none;
+}
+
+/* Cards. */
+.vdi-card {
+  overflow: hidden;
+  border: var(--vc-border-width) solid var(--vc-vdiEdge);
+  border-radius: 22px;
+  background: var(--vc-vdiCard);
+}
+
+.vdi-banner {
+  position: relative;
+  height: 112px;
+  overflow: hidden;
+}
+
+.vdi-banner-label {
+  position: absolute;
+  inset-block-start: 12px;
+  inset-inline-start: 12px;
+  max-width: calc(100% - 24px);
+  box-sizing: border-box;
+  height: 26px;
+  padding: 0 11px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--vc-vdiPanel);
+  color: var(--vc-text);
+  font-size: 12px;
+  font-weight: var(--vc-font-weight);
+  line-height: 26px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.vdi-about-body {
+  display: grid;
+  justify-items: start;
+  gap: 4px;
+  padding: calc(14px + var(--vc-pad-y)) calc(16px + var(--vc-pad-x))
+    calc(16px + var(--vc-pad-y));
+}
+
+.vdi-about-name {
+  max-width: 100%;
+  overflow: hidden;
+  font-size: 16px;
+  font-weight: var(--vc-font-weight);
+  letter-spacing: var(--vc-letter-spacing);
+  line-height: 21px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.vdi-about-meta {
+  color: var(--vc-muted);
+  font-size: 12.5px;
+  line-height: 16px;
+}
+
+.vdi-about-bio {
+  margin: 6px 0 8px;
+  color: var(--vc-muted);
+  font-size: 13px;
+  line-height: 19px;
+}
+
+.vdi-follow {
+  position: relative;
+  min-width: 96px;
+  height: 34px;
+  padding: 0 16px;
+  border: 1px solid var(--vc-vdiLine);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--vc-text);
+  font: inherit;
+  font-size: 13px;
+  font-weight: var(--vc-font-weight);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    background-color calc(220ms / var(--vc-speed, 1)) ease,
+    border-color calc(220ms / var(--vc-speed, 1)) ease,
+    color calc(220ms / var(--vc-speed, 1)) ease,
+    transform calc(260ms / var(--vc-speed, 1)) cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.vdi-follow::before {
+  content: '';
+  position: absolute;
+  inset: -5px -2px;
+}
+
+.vdi-follow[aria-pressed='true'] {
+  border-color: var(--vc-vdiPlay);
+  background: var(--vc-vdiPlay);
+  color: var(--vc-vdiPlayIcon);
+}
+
+/* Up next. */
+.vdi-next {
+  padding: calc(8px + var(--vc-pad-y)) 6px calc(8px + var(--vc-pad-y));
+}
+
+.vdi-next-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-block: 4px;
+  padding-inline: 10px 4px;
+}
+
+.vdi-next-title {
+  min-width: 0;
+  overflow: hidden;
+  font-size: 14px;
+  font-weight: var(--vc-font-weight);
+  letter-spacing: var(--vc-letter-spacing);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.vdi-link {
+  flex: none;
+  min-height: 36px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  color: var(--vc-muted);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    color calc(200ms / var(--vc-speed, 1)) ease,
+    background-color calc(200ms / var(--vc-speed, 1)) ease;
+}
+
+.vdi-list {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.vdi-row {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 12px;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 56px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 16px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    background-color calc(200ms / var(--vc-speed, 1)) ease,
+    transform calc(260ms / var(--vc-speed, 1)) cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.vdi-row-cover {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  overflow: hidden;
+  border-radius: 10px;
+}
+
+.vdi-row-cover .vdi-art {
+  grid-area: 1 / 1;
+}
+
+/* Play glyph on a dark veil over the cover, shown on hover or focus. */
+.vdi-row-play {
+  grid-area: 1 / 1;
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  padding: 12px;
+  background: color-mix(in srgb, var(--vc-vdiVeil) 52%, transparent);
+  fill: var(--vc-vdiVeilIcon);
+  opacity: 0;
+  transition: opacity calc(180ms / var(--vc-speed, 1)) ease;
+}
+
+.vdi-row-text {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.vdi-row-title,
+.vdi-row-artist {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.vdi-row-title {
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 18px;
+}
+
+.vdi-row-artist {
+  color: var(--vc-muted);
+  font-size: 12.5px;
+  line-height: 16px;
+}
+
+.vdi-row:focus-visible .vdi-row-play {
+  opacity: 1;
+}
+
+.vdi-icon-btn:focus-visible,
+.vdi-like:focus-visible,
+.vdi-play:focus-visible,
+.vdi-follow:focus-visible,
+.vdi-link:focus-visible,
+.vdi-row:focus-visible {
+  outline: 2px solid var(--vc-focus);
+  outline-offset: 2px;
+}
+
+.vdi-icon-btn:active:not(:disabled),
+.vdi-play:active:not(:disabled),
+.vdi-follow:active:not(:disabled) {
+  transform: scale(0.92);
+}
+
+.vdi-like:active:not(:disabled) .vdi-heart {
+  transform: scale(0.84);
+}
+
+.vdi-row:active:not(:disabled) {
+  transform: scale(0.985);
+}
+
+@media (hover: hover) {
+  .vdi-icon-btn:hover:not(:disabled),
+  .vdi-link:hover:not(:disabled) {
+    color: var(--vc-text);
+    background: var(--vc-vdiHover);
+  }
+
+  .vdi-like:hover:not(:disabled) {
+    color: var(--vc-text);
+  }
+
+  .vdi-like:hover:not(:disabled) .vdi-heart {
+    transform: scale(1.1);
+  }
+
+  .vdi-play:hover:not(:disabled) {
+    transform: scale(1.06);
+  }
+
+  .vdi-follow:hover:not(:disabled) {
+    transform: scale(1.04);
+  }
+
+  .vdi-follow[aria-pressed='false']:hover:not(:disabled) {
+    border-color: var(--vc-text);
+  }
+
+  .vdi-row:hover:not(:disabled) {
+    background: var(--vc-vdiHover);
+  }
+
+  .vdi-row:hover:not(:disabled) .vdi-row-play {
+    opacity: 1;
+  }
+}
+
+.vdi-root[data-disabled] .vdi-scroll,
+.vdi-root[data-disabled] .vdi-head button {
+  opacity: 0.5;
+}
+
+.vdi-root[data-disabled] button {
+  cursor: not-allowed;
+}
+
+/* Narrow panels: smaller title and tighter cards. */
+@container vdi (max-width: 299px) {
+  .vdi-scroll {
+    gap: 14px;
+    padding-inline: calc(12px + var(--vc-pad-x));
+  }
+
+  .vdi-title {
+    font-size: 19px;
+    line-height: 24px;
+  }
+
+  .vdi-bar {
+    width: 2.5px;
+  }
+
+  .vdi-banner {
+    height: 96px;
+  }
+}
+
+/* Persian runs a little taller than Latin; the clipped single lines get room. */
+.vdi-root:lang(fa) .vdi-heading {
+  line-height: 24px;
+}
+
+.vdi-root:lang(fa) .vdi-title {
+  line-height: 30px;
+}
+
+.vdi-root:lang(fa) .vdi-artist,
+.vdi-root:lang(fa) .vdi-row-title {
+  line-height: 21px;
+}
+
+.vdi-root:lang(fa) .vdi-about-name {
+  line-height: 25px;
+}
+
+.vdi-root:lang(fa) .vdi-row-artist,
+.vdi-root:lang(fa) .vdi-about-meta {
+  line-height: 19px;
+}
+
+.vdi-root:lang(fa) .vdi-about-bio {
+  line-height: 22px;
+}
+
+@keyframes vdi-in {
+  from {
+    opacity: 0;
+    transform: scale(1.04);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes vdi-rise {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes vdi-dance {
+  from {
+    transform: scaleY(1);
+  }
+  to {
+    transform: scaleY(0.38);
+  }
+}
+
+@keyframes vdi-pop {
+  0% {
+    transform: scale(0.6);
+  }
+  55% {
+    transform: scale(1.25);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vdi-icon-btn,
+  .vdi-like,
+  .vdi-heart,
+  .vdi-wave,
+  .vdi-bar,
+  .vdi-play,
+  .vdi-play-icon,
+  .vdi-follow,
+  .vdi-link,
+  .vdi-row,
+  .vdi-row-play {
+    transition-duration: 1ms;
+  }
+
+  .vdi-cover-layer,
+  .vdi-title,
+  .vdi-root[data-playing] .vdi-bar,
+  .vdi-like[aria-pressed='true'] .vdi-heart[data-pop] {
+    animation: none;
+  }
+}

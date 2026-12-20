@@ -1,0 +1,592 @@
+/* Top Bar: history buttons, the springy search pill in the middle, account actions at the end. */
+
+.vdb-root {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  max-width: 100%;
+  font-family: inherit;
+  container: vdb / inline-size;
+}
+
+.vdb-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 64px;
+  padding: 8px 4px;
+  color: var(--vc-text);
+}
+
+.vdb-start,
+.vdb-end-side {
+  display: flex;
+  flex: 1 1 0;
+  align-items: center;
+  gap: 8px;
+}
+
+.vdb-end-side {
+  justify-content: flex-end;
+}
+
+/* ---------- Round buttons ---------- */
+
+.vdb-round {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  box-sizing: border-box;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: var(--vc-border-width) solid var(--vc-vdbEdge);
+  border-radius: 50%;
+  background: var(--vc-vdbButton);
+  color: var(--vc-text);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    background-color calc(200ms / var(--vc-speed, 1)) ease,
+    opacity calc(200ms / var(--vc-speed, 1)) ease,
+    transform calc(320ms / var(--vc-speed, 1)) cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.vdb-history {
+  width: 36px;
+  height: 36px;
+}
+
+/* 44px touch target around the smaller circles. */
+.vdb-round::before {
+  content: '';
+  position: absolute;
+  inset: -4px;
+  border-radius: 50%;
+}
+
+.vdb-round svg {
+  width: calc(20px * var(--vc-icon-scale));
+  height: calc(20px * var(--vc-icon-scale));
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* Theme switch: the moon and the sun swap with a quarter turn. */
+.vdb-theme svg {
+  grid-area: 1 / 1;
+  transition:
+    opacity calc(220ms / var(--vc-speed, 1)) ease,
+    transform calc(420ms / var(--vc-speed, 1)) cubic-bezier(0.34, 1.4, 0.64, 1);
+}
+.vdb-moon {
+  fill: currentColor;
+  stroke-width: 0;
+}
+.vdb-sun,
+.vdb-theme[data-dark] .vdb-moon {
+  opacity: 0;
+  transform: rotate(-90deg) scale(0.5);
+}
+.vdb-theme[data-dark] .vdb-sun {
+  opacity: 1;
+  transform: none;
+}
+.vdb-sun circle {
+  fill: currentColor;
+  stroke: none;
+}
+
+.vdb-history svg {
+  width: calc(18px * var(--vc-icon-scale));
+  height: calc(18px * var(--vc-icon-scale));
+  stroke-width: 2.3;
+}
+
+/* Right to left: back points right and forward points left. */
+.vdb-history:dir(rtl) svg {
+  transform: scaleX(-1);
+}
+
+.vdb-round:active:not(:disabled),
+.vdb-avatar:active:not(:disabled),
+.vdb-pro:active:not(:disabled) {
+  transform: scale(0.92);
+}
+
+.vdb-history:disabled {
+  opacity: 0.38;
+}
+
+/* ---------- Search pill ---------- */
+
+.vdb-search-row {
+  display: contents;
+}
+
+.vdb-field {
+  position: relative;
+  display: flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 10px;
+  box-sizing: border-box;
+  width: calc(360px + var(--vc-pad-x) * 2);
+  min-width: 0;
+  height: calc(48px + var(--vc-pad-y) * 2);
+  margin: 0;
+  padding-block: 0;
+  padding-inline: calc(16px + var(--vc-pad-x)) calc(6px + var(--vc-pad-y));
+  border: var(--vc-border-width) solid var(--vc-vdbEdge);
+  border-radius: 999px;
+  background: var(--vc-vdbField);
+  cursor: text;
+  transition:
+    width calc(560ms / var(--vc-speed, 1)) cubic-bezier(0.34, 1.32, 0.64, 1),
+    border-color calc(220ms / var(--vc-speed, 1)) ease,
+    box-shadow calc(260ms / var(--vc-speed, 1)) ease,
+    background-color calc(220ms / var(--vc-speed, 1)) ease;
+}
+
+/* Focused or holding text: stays wide, with a soft ring. */
+.vdb-field[data-expanded] {
+  width: calc(520px + var(--vc-pad-x) * 2);
+}
+
+.vdb-field[data-focused] {
+  border-color: var(--vc-text);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--vc-text) 9%, transparent);
+}
+
+.vdb-glass {
+  flex: none;
+  width: calc(21px * var(--vc-icon-scale));
+  height: calc(21px * var(--vc-icon-scale));
+  fill: none;
+  stroke: var(--vc-muted);
+  stroke-width: 2;
+  stroke-linecap: round;
+  transition:
+    stroke calc(220ms / var(--vc-speed, 1)) ease,
+    transform calc(420ms / var(--vc-speed, 1)) cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.vdb-field[data-focused] .vdb-glass {
+  stroke: var(--vc-text);
+  transform: rotate(-10deg) scale(1.06);
+}
+
+.vdb-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  outline: none;
+  background: none;
+  color: var(--vc-text);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 500;
+  letter-spacing: var(--vc-letter-spacing);
+  text-overflow: ellipsis;
+  appearance: none;
+}
+
+.vdb-input::placeholder {
+  color: var(--vc-muted);
+  font-weight: 400;
+  opacity: 1;
+}
+
+.vdb-input::-webkit-search-cancel-button,
+.vdb-input::-webkit-search-decoration {
+  appearance: none;
+}
+
+.vdb-end {
+  display: grid;
+  flex: none;
+  align-items: center;
+  justify-items: end;
+}
+
+.vdb-end > * {
+  grid-area: 1 / 1;
+}
+
+.vdb-clear {
+  position: relative;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--vc-text) 7%, transparent);
+  color: var(--vc-text);
+  cursor: pointer;
+  opacity: 0;
+  pointer-events: none;
+  transform: scale(0.5) rotate(-60deg);
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    opacity calc(180ms / var(--vc-speed, 1)) ease,
+    transform calc(380ms / var(--vc-speed, 1)) cubic-bezier(0.34, 1.56, 0.64, 1),
+    background-color calc(180ms / var(--vc-speed, 1)) ease;
+}
+
+.vdb-clear::before {
+  content: '';
+  position: absolute;
+  inset: -5px;
+  border-radius: 50%;
+}
+
+.vdb-clear svg {
+  width: calc(16px * var(--vc-icon-scale));
+  height: calc(16px * var(--vc-icon-scale));
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+}
+
+.vdb-field[data-filled] .vdb-clear {
+  opacity: 1;
+  pointer-events: auto;
+  transform: none;
+}
+
+.vdb-kbd {
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  height: 26px;
+  margin-inline-end: 4px;
+  padding: 0 9px;
+  border: 1px solid var(--vc-vdbEdge);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--vc-text) 4%, transparent);
+  color: var(--vc-muted);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  pointer-events: none;
+  transition:
+    opacity calc(180ms / var(--vc-speed, 1)) ease,
+    color calc(200ms / var(--vc-speed, 1)) ease,
+    transform calc(380ms / var(--vc-speed, 1)) cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.vdb-field[data-filled] .vdb-kbd,
+.vdb-field[data-focused] .vdb-kbd {
+  opacity: 0;
+  transform: scale(0.7);
+}
+
+/* ---------- End side ---------- */
+
+.vdb-pro {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 7px;
+  height: 40px;
+  padding-block: 0;
+  padding-inline: calc(14px + var(--vc-pad-x)) calc(16px + var(--vc-pad-x));
+  border: 0;
+  border-radius: 999px;
+  background: var(--vc-action);
+  color: var(--vc-actionText);
+  font: inherit;
+  font-size: 14px;
+  font-weight: var(--vc-font-weight);
+  letter-spacing: var(--vc-letter-spacing);
+  white-space: nowrap;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform calc(320ms / var(--vc-speed, 1))
+    cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.vdb-spark {
+  width: calc(15px * var(--vc-icon-scale));
+  height: calc(15px * var(--vc-icon-scale));
+  fill: currentColor;
+  transition: transform calc(520ms / var(--vc-speed, 1))
+    cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.vdb-bell svg {
+  transform-origin: 50% 20%;
+}
+
+.vdb-badge {
+  position: absolute;
+  inset-block-start: -5px;
+  inset-inline-end: -5px;
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
+  border: 2px solid var(--vc-surface);
+  border-radius: 999px;
+  background: var(--vc-action);
+  color: var(--vc-actionText);
+  font-size: 10.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  animation: vdb-pop calc(460ms / var(--vc-speed, 1))
+    cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.vdb-avatar {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  box-sizing: border-box;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: var(--vc-border-width) solid var(--vc-vdbEdge);
+  border-radius: 50%;
+  background: var(--vc-vdbButton);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform calc(320ms / var(--vc-speed, 1))
+    cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.vdb-avatar::before {
+  content: '';
+  position: absolute;
+  inset: -3px;
+  border-radius: 50%;
+}
+
+.vdb-letter {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: var(--vc-action);
+  color: var(--vc-actionText);
+  font-size: 13.5px;
+  font-weight: 700;
+  line-height: 1;
+  text-transform: uppercase;
+}
+
+/* ---------- Focus, hover, disabled ---------- */
+
+.vdb-round:focus-visible,
+.vdb-avatar:focus-visible,
+.vdb-pro:focus-visible,
+.vdb-clear:focus-visible {
+  outline: 2px solid var(--vc-focus);
+  outline-offset: 3px;
+}
+
+@media (hover: hover) {
+  .vdb-round:hover:not(:disabled),
+  .vdb-avatar:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--vc-vdbButton) 92%, var(--vc-text));
+  }
+
+  .vdb-root:not([data-disabled]) .vdb-field:hover {
+    width: calc(520px + var(--vc-pad-x) * 2);
+    border-color: color-mix(in srgb, var(--vc-text) 22%, var(--vc-vdbEdge));
+  }
+
+  .vdb-root:not([data-disabled]) .vdb-field:hover .vdb-glass {
+    stroke: var(--vc-text);
+    transform: rotate(-10deg) scale(1.1);
+  }
+
+  .vdb-root:not([data-disabled]) .vdb-field:hover:not([data-focused]) .vdb-kbd {
+    color: var(--vc-text);
+    transform: translateX(-2px);
+  }
+
+  .vdb-root:not([data-disabled])
+    .vdb-field:hover:not([data-focused])
+    .vdb-kbd:dir(rtl) {
+    transform: translateX(2px);
+  }
+
+  .vdb-clear:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--vc-text) 13%, transparent);
+  }
+
+  .vdb-pro:hover:not(:disabled) {
+    transform: scale(1.04);
+  }
+
+  .vdb-pro:hover:not(:disabled) .vdb-spark {
+    transform: rotate(90deg) scale(1.1);
+  }
+
+  .vdb-bell:hover:not(:disabled) svg {
+    animation: vdb-ring calc(620ms / var(--vc-speed, 1)) ease;
+  }
+}
+
+.vdb-root[data-disabled] .vdb-bar {
+  opacity: 0.5;
+}
+
+.vdb-root[data-disabled] button,
+.vdb-root[data-disabled] .vdb-field,
+.vdb-root[data-disabled] .vdb-input {
+  cursor: not-allowed;
+}
+
+@keyframes vdb-pop {
+  0% {
+    transform: scale(0.4);
+  }
+  60% {
+    transform: scale(1.18);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes vdb-ring {
+  0%,
+  100% {
+    transform: rotate(0);
+  }
+  25% {
+    transform: rotate(14deg);
+  }
+  50% {
+    transform: rotate(-11deg);
+  }
+  75% {
+    transform: rotate(6deg);
+  }
+}
+
+/* ---------- Narrow ---------- */
+
+@container vdb (max-width: 759px) {
+  .vdb-pro {
+    justify-content: center;
+    width: 40px;
+    padding: 0;
+  }
+
+  .vdb-pro-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .vdb-spark {
+    width: calc(17px * var(--vc-icon-scale));
+    height: calc(17px * var(--vc-icon-scale));
+  }
+}
+
+@container vdb (max-width: 599px) {
+  .vdb-bar {
+    gap: 10px;
+  }
+
+  .vdb-start {
+    display: none;
+  }
+
+  .vdb-end-side {
+    flex: none;
+  }
+
+  .vdb-field,
+  .vdb-field[data-expanded] {
+    flex: 1 1 auto;
+    width: auto;
+  }
+
+  .vdb-kbd {
+    display: none;
+  }
+}
+
+@container vdb (max-width: 479px) {
+  .vdb-pro {
+    display: none;
+  }
+
+  /* 16px keeps mobile browsers from zooming into the field. */
+  .vdb-input {
+    font-size: 16px;
+  }
+
+  .vdb-field {
+    padding-inline-start: calc(14px + var(--vc-pad-x));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vdb-round,
+  .vdb-field,
+  .vdb-glass,
+  .vdb-clear,
+  .vdb-kbd,
+  .vdb-pro,
+  .vdb-spark,
+  .vdb-avatar {
+    transition-duration: 1ms;
+  }
+
+  .vdb-badge,
+  .vdb-bell svg {
+    animation: none !important;
+  }
+}
+
+/* Profile photo and the signed-out person icon, in the avatar's ring. */
+.vdb-photo {
+  display: block;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  object-fit: cover;
+}
+
+.vdb-person {
+  width: calc(20px * var(--vc-icon-scale));
+  height: calc(20px * var(--vc-icon-scale));
+  fill: none;
+  stroke: var(--vc-text);
+  stroke-width: 1.9;
+  stroke-linecap: round;
+}
+
+.vdb-avatar[aria-expanded='true'] {
+  box-shadow: 0 0 0 2px var(--vc-text);
+}
