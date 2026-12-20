@@ -11,6 +11,8 @@ import {
   varchar,
 } from "drizzle-orm/pg-core";
 
+import type { MusicState } from "@siq/shared/lib/channel-music";
+
 export interface MessageAttachment {
   url: string;
   name: string;
@@ -206,6 +208,13 @@ export const channels = pgTable(
     index("channels_server_idx").on(table.serverId),
   ]
 );
+
+export const channelMusic = pgTable("channel_music", {
+  channelId: uuid("channel_id").primaryKey().references(() => channels.id, { onDelete: "cascade" }),
+  roomSid: text("room_sid").notNull(),
+  revision: integer("revision").notNull(),
+  state: jsonb("state").$type<MusicState>().notNull(),
+});
 
 export const friendships = pgTable(
   "friendships",
