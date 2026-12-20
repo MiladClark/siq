@@ -103,6 +103,8 @@ import { ScreenShareModal } from "@siq/shared/components/voice/ScreenShareModal"
 import { SoundboardAddModal } from "@siq/shared/components/voice/SoundboardAddModal";
 import { SoundboardHoverBar, SoundboardPanel } from "@siq/shared/components/voice/SoundboardPanel";
 import { useVoice, VoiceProvider } from "@siq/shared/components/voice/VoiceProvider";
+import { ChannelNowPlaying, MusicButton, MusicPanel } from "../music/ChannelMusic";
+import { useChannelMusic } from "../music/useChannelMusic";
 import { VoiceStage } from "@siq/shared/components/voice/VoiceStage";
 import { CategoryModal } from "@siq/shared/components/workspace/CategoryModal";
 import { ChannelModal } from "@siq/shared/components/workspace/ChannelModal";
@@ -428,6 +430,30 @@ function WorkspaceInner({
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const platform = useAppPlatform();
   const [mobileMembersOpen, setMobileMembersOpen] = useState(false);
+  const [musicOpen, setMusicOpen] = useState(false);
+  const [musicPreview, setMusicPreview] = useState<ChannelItem>();
+  const musicTrigger = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    if (viewMode !== "server" || isStageMaximized) setMusicOpen(false);
+  }, [viewMode, isStageMaximized]);
+  const music = useChannelMusic(
+    voice.connectionState === ConnectionState.Connected && voice.activeChannel?.serverId
+      ? voice.activeChannel : null, voice.isDeafened, voice.selectedAudioOutput
+  );
+  const { setSummaries } = music;
+  const closeMusic = useCallback(() => {
+    setMusicOpen(false);
+    musicTrigger.current?.focus();
+  }, []);
+  function openMusic(channel?: ChannelItem) {
+    musicTrigger.current = document.activeElement as HTMLElement;
+    setMusicPreview(channel?.id === music.channel?.id ? undefined : channel);
+    setMobileMembersOpen(false);
+    setMobileMenuOpen(false);
+    setMusicOpen(true);
+  }
+  const musicButton = <MusicButton open={musicOpen} toggle={() => musicOpen ? closeMusic() : openMusic()}
+    playing={!!music.state?.current && !music.state.paused} />;
 
   useEffect(() => {
     if (!mobileMenuOpen && !mobileMembersOpen) return;
@@ -959,6 +985,7 @@ function WorkspaceInner({
       occupancyFailCountRef.current = 0;
       const data = await res.json();
       applyVoiceOccupancy(data.voiceOccupancy);
+      if (data.music) setSummaries(data.music);
       if (data.voiceRoomCreatedAt) setVoiceRoomCreatedAt(data.voiceRoomCreatedAt);
       if (Array.isArray(data.incomingCalls)) {
         setIncomingCalls(data.incomingCalls);
@@ -995,7 +1022,7 @@ function WorkspaceInner({
         });
       }
     }
-  }, [applyVoiceOccupancy, user.id]);
+  }, [applyVoiceOccupancy, user.id, setSummaries]);
 
   const pushSystemNotification = useCallback((payload: SystemNotifyPayload) => {
     const cleanMsg = payload.message.trim();
@@ -3452,6 +3479,7 @@ function WorkspaceInner({
             })}
           </ul>
         )}
+        {occupants.length > 0 && <ChannelNowPlaying channel={channel} music={music} open={() => openMusic(channel)} />}
       </li>
     );
   }
@@ -4054,7 +4082,7 @@ function WorkspaceInner({
     >
       {/* Mobile Backdrop */}
       <AnimatePresence>
-        {(mobileMenuOpen || mobileMembersOpen) && !isStageMaximized && (
+        {(mobileMenuOpen || mobileMembersOpen || musicOpen) && !isStageMaximized && (
           <motion.button
             type="button"
             initial={{ opacity: 0 }}
@@ -4062,8 +4090,9 @@ function WorkspaceInner({
             exit={{ opacity: 0 }}
             transition={{ duration: 0.18 }}
             aria-label="Close sidebar"
-            className={`fixed inset-0 z-30 bg-black/65 ${mobileMembersOpen ? "lg:hidden" : "md:hidden"}`}
+            className={`fixed inset-0 z-30 bg-black/65 ${mobileMembersOpen || musicOpen ? "lg:hidden" : "md:hidden"}`}
             onClick={() => {
+              if (musicOpen) closeMusic();
               setMobileMenuOpen(false);
               setMobileMembersOpen(false);
             }}
@@ -4827,6 +4856,7 @@ function WorkspaceInner({
               </button>
 
               <div className="relative z-[1] flex shrink-0 items-center gap-0.5">
+                {viewMode === "server" && musicButton}
                 <button
                   type="button"
                   onClick={() => void voice.toggleMute()}
@@ -5164,7 +5194,7 @@ function WorkspaceInner({
                 {renderDesktopDownload()}
                 {renderHeaderSmartSearch()}
 
-                {showMembersRail && (
+                {showMembersRail && !musicOpen && (
                   <button type="button" aria-label="Show server members" aria-controls="server-members" aria-expanded={mobileMembersOpen} onClick={() => { closeHeaderPanel(); setMobileMembersOpen((open) => !open); }} className="siq-icon-btn lg:!hidden">
                     <Users className="size-4" />
                   </button>
@@ -5180,6 +5210,7 @@ function WorkspaceInner({
         {(platform === "mobile" || platform === "installed") && voice.activeChannel && !isStageMaximized && (
           <div className="siq-call-bar" role="group" aria-label="Voice controls">
             <span dir="auto">{voice.activeChannel.name}</span>
+            {viewMode === "server" && musicButton}
             <button type="button" aria-label={voice.isMuted ? "Unmute" : "Mute"}
               aria-pressed={voice.isMuted} onClick={() => void voice.toggleMute()}>
               {voice.isMuted ? <MicOff size={19} /> : <Mic size={19} />}
@@ -5330,8 +5361,11 @@ function WorkspaceInner({
             </div>
           )}
 
+          <MusicPanel music={music} open={musicOpen && viewMode === "server" && !isStageMaximized}
+            close={closeMusic} userId={user.id} preview={musicPreview}
+            join={ch => handleJoinVoiceChannel(ch)} />
           {/* Right Server Members Rail */}
-          {showMembersRail && (
+          {showMembersRail && !musicOpen && (
             <aside id="server-members" data-open={mobileMembersOpen} className="siq-members-rail hidden w-60 shrink-0 flex-col p-3 select-none lg:flex">
               <div className="mb-3 flex h-7 items-center justify-between pl-2">
                 <div className="flex items-center gap-2 text-[12.5px] font-semibold text-zinc-300">

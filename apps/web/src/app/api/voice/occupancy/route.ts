@@ -1,5 +1,6 @@
 import { and, eq, inArray, or } from "drizzle-orm";
 import { NextResponse } from "next/server";
+import { musicSummaries } from "@/lib/music-summaries";
 import { getDb, isDatabaseConfigured } from "@/db";
 import { dmConversations, users } from "@/db/schema";
 import { getCurrentUser, serializeUser } from "@/lib/auth";
@@ -111,9 +112,13 @@ export async function GET() {
   }
 
   const filtered = filterVoiceSnapshotForRooms(snap, allowedRooms);
+  const rooms = Object.fromEntries(Object.entries(snap?.roomSids ?? {})
+    .filter(([slug]) => filtered?.occupancy[slug]?.length && !slug.startsWith("dm-")));
+  const music = await musicSummaries(rooms).catch(() => null);
 
   return NextResponse.json(
     {
+      music,
       voiceOccupancy: filtered ? filtered.occupancy : null,
       voiceRoomCreatedAt: filtered ? filtered.roomCreatedAt : null,
       incomingCalls,

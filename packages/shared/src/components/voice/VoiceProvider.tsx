@@ -1105,6 +1105,10 @@ export function VoiceProvider({
               serverId?: string;
               channelName?: string;
             };
+            if (msg.type === "siq-music") {
+              window.dispatchEvent(new CustomEvent("siq:music-sync", { detail: msg.channelId }));
+              return;
+            }
             if (msg.type === "siq-soundboard") {
               handleIncomingSoundboardRef.current(msg as Partial<SoundboardPlayEvent>);
               return;
@@ -2520,6 +2524,10 @@ export function VoiceProvider({
                 serverId?: string;
                 channelName?: string;
               };
+              if (msg.type === "siq-music") {
+                window.dispatchEvent(new CustomEvent("siq:music-sync", { detail: msg.channelId }));
+                return;
+              }
               if (msg.type === "siq-soundboard") {
                 handleIncomingSoundboardRef.current(msg as Partial<SoundboardPlayEvent>);
                 return;
