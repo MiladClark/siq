@@ -7,22 +7,9 @@ import { useVoice } from "@siq/shared/components/voice/VoiceProvider";
 import { CapsuleSlider } from "@siq/shared/components/ui/CapsuleSlider";
 import { SelectDropdown } from "@siq/shared/components/ui/SelectDropdown";
 import { SIQ_DSP_PRESETS } from "@siq/shared/lib/siq-audio-worklet";
+import { audioDeviceOptions } from "@siq/shared/lib/audio-device-options";
 
-function options(devices: MediaDeviceInfo[], label: string) {
-  return [
-    { value: "", label: "System Default", badge: "Auto" },
-    ...devices
-      .filter((d) => d.deviceId)
-      .map((d) => ({ value: d.deviceId, label: d.label || label + " " + d.deviceId.slice(0, 6) })),
-  ];
-}
-export default function QuickAudio({
-  settings,
-  section = "both",
-}: {
-  settings: () => void;
-  section?: "input" | "output" | "both";
-}) {
+export default function QuickAudio({ settings }: { settings: () => void }) {
   const voice = useVoice(),
     trigger = useRef<HTMLButtonElement>(null),
     menu = useRef<HTMLDivElement>(null);
@@ -34,12 +21,7 @@ export default function QuickAudio({
     ),
   );
   const open = !!pos;
-  const title =
-    section === "input"
-      ? "Microphone options"
-      : section === "output"
-        ? "Headphone options"
-        : "Audio controls";
+  const title = "Audio controls";
   function align() {
     if (!trigger.current) return;
     const r = trigger.current.getBoundingClientRect();
@@ -117,67 +99,57 @@ export default function QuickAudio({
       {open &&
         createPortal(
           <div ref={menu} className="studioAudio" role="dialog" aria-label={title} style={pos}>
-            {section !== "output" && (
-              <>
-                <div>
-                  Input device
-                  <SelectDropdown
-                    ariaLabel="Input device"
-                    value={voice.selectedAudioInput}
-                    onChange={voice.setAudioInput}
-                    icon={<Mic size={15} />}
-                    options={options(devices.audioInputs, "Mic")}
-                  />
-                </div>
-                <div>
-                  Input profile
-                  <SelectDropdown
-                    ariaLabel="Input profile"
-                    value={preset?.id || ""}
-                    placeholder="Custom"
-                    icon={<SlidersHorizontal size={15} />}
-                    options={SIQ_DSP_PRESETS.map((p) => ({
-                      value: p.id,
-                      label: p.label,
-                      description: p.desc,
-                    }))}
-                    onChange={(id) => {
-                      const selected = SIQ_DSP_PRESETS.find((p) => p.id === id);
-                      if (selected) voice.applySiqPreset(selected.id);
-                    }}
-                  />
-                </div>
-                {volume("inputGainPct", "Input gain", 250)}
-              </>
-            )}
-            {section !== "input" && (
-              <>
-                <div>
-                  Output device
-                  <SelectDropdown
-                    ariaLabel="Output device"
-                    value={voice.selectedAudioOutput}
-                    onChange={voice.setAudioOutput}
-                    icon={<Headphones size={15} />}
-                    options={options(devices.audioOutputs, "Speaker")}
-                  />
-                </div>
-                {volume("outputVolumePct", "Output volume", 200)}
-              </>
-            )}
-            {section === "both" && (
-              <button
-                type="button"
-                className="siq-switch"
-                role="switch"
-                aria-checked={voice.isDeafened}
-                onClick={() => void voice.toggleDeafen()}
-              >
-                <Headphones size={16} />
-                Deafen
-                <span className="siq-switch-track" />
-              </button>
-            )}
+            <div>
+              Input device
+              <SelectDropdown
+                ariaLabel="Input device"
+                value={voice.selectedAudioInput}
+                onChange={voice.setAudioInput}
+                icon={<Mic size={15} />}
+                options={audioDeviceOptions(devices.audioInputs, "Mic")}
+              />
+            </div>
+            <div>
+              Input profile
+              <SelectDropdown
+                ariaLabel="Input profile"
+                value={preset?.id || ""}
+                placeholder="Custom"
+                icon={<SlidersHorizontal size={15} />}
+                options={SIQ_DSP_PRESETS.map((p) => ({
+                  value: p.id,
+                  label: p.label,
+                  description: p.desc,
+                }))}
+                onChange={(id) => {
+                  const selected = SIQ_DSP_PRESETS.find((p) => p.id === id);
+                  if (selected) voice.applySiqPreset(selected.id);
+                }}
+              />
+            </div>
+            {volume("inputGainPct", "Input gain", 250)}
+            <div>
+              Output device
+              <SelectDropdown
+                ariaLabel="Output device"
+                value={voice.selectedAudioOutput}
+                onChange={voice.setAudioOutput}
+                icon={<Headphones size={15} />}
+                options={audioDeviceOptions(devices.audioOutputs, "Speaker")}
+              />
+            </div>
+            {volume("outputVolumePct", "Output volume", 200)}
+            <button
+              type="button"
+              className="siq-switch"
+              role="switch"
+              aria-checked={voice.isDeafened}
+              onClick={() => void voice.toggleDeafen()}
+            >
+              <Headphones size={16} />
+              Deafen
+              <span className="siq-switch-track" />
+            </button>
             <button
               type="button"
               className="siq-menu-item"

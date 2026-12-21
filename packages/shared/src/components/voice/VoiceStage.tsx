@@ -1,15 +1,16 @@
 "use client";
 
+import { CallTools, initialCallView, useCallReactions } from "./CallTools";
 import QuickAudio from "./QuickAudio";
 
 import {
-  Copy,
   Expand,
   Eye,
   EyeOff,
   Fullscreen,
   HeadphoneOff,
   Headphones,
+  LayoutGrid,
   Maximize2,
   Mic,
   MicOff,
@@ -20,13 +21,10 @@ import {
   Play,
   ScreenShare,
   ScreenShareOff,
-  Settings,
   Shrink,
   SlidersHorizontal,
   SwitchCamera,
-  User,
   Users,
-  UserX,
   Video,
   VideoOff,
   Volume2,
@@ -48,15 +46,12 @@ import {
 import { Avatar } from "@siq/shared/components/ui/Avatar";
 import { CapsuleSlider } from "@siq/shared/components/ui/CapsuleSlider";
 import { BarVisualizer } from "@siq/shared/components/ui/BarVisualizer";
-import { type ContextMenuEntry, useContextMenu } from "@siq/shared/components/ui/ContextMenu";
-import { useConfirm } from "@siq/shared/components/ui/ConfirmDialog";
 import { DockItem, FloatingDock } from "@siq/shared/components/ui/MotionPrimitives";
 import type { ProfilePopoverTarget } from "@siq/shared/components/ui/UserProfilePopover";
 import {
   useVoice,
   type VoiceParticipantView,
 } from "@siq/shared/components/voice/VoiceProvider";
-import { playSound } from "@siq/shared/lib/sounds";
 import type { ChannelItem, PublicUser, VoiceParticipantSummary } from "@siq/shared/lib/types";
 
 function VideoTrackCanvas({
@@ -111,8 +106,13 @@ interface VoiceStageProps {
   onOpenUserProfile: (target: ProfilePopoverTarget) => void;
   onJoinVoiceChannel: (channel: ChannelItem, watchIdentity?: string) => void;
   onLeaveVoiceChannel: () => void;
-  /** other voice channels of this server, given only when the viewer may move members */
-  moveTargets?: Array<{ id: string; name: string }>;
+  onParticipantMenu: (e: React.MouseEvent<HTMLElement>, p: VoiceParticipantView) => void;
+  onParticipantDrag: (e: React.PointerEvent<HTMLElement>, p: VoiceParticipantView) => void;
+  suppressClick: () => boolean;
+  onInvite?: () => void;
+  onChat: () => void;
+  previews: boolean;
+  togglePreviews: () => void;
 }
 
 function clampZoom(val: number): number {
@@ -132,10 +132,16 @@ export function VoiceStage({
   onOpenUserProfile,
   onJoinVoiceChannel,
   onLeaveVoiceChannel,
-  moveTargets,
+  onParticipantMenu,
+  onParticipantDrag,
+  suppressClick,
+  onInvite,
+  onChat,
+  previews,
+  togglePreviews,
 }: VoiceStageProps) {
-  const { openMenu } = useContextMenu();
-  const confirm = useConfirm();
+  const [view, updateView] = useState(initialCallView);
+  const { react, overlay } = useCallReactions(channel.id);
   const {
     activeChannel,
     connectionState,
@@ -151,12 +157,8 @@ export function VoiceStage({
     stopScreenShare,
     userVolumes,
     setUserVolume,
-    kickParticipant,
-    moveParticipant,
-    serverMuteParticipant,
     watchTargetIdentity,
     setWatchTargetIdentity,
-    setPreviewTargetIdentity,
     toggleMute,
     toggleDeafen,
     toggleCamera,
@@ -225,11 +227,10 @@ export function VoiceStage({
 
   // Only clear watch target if the watched stream ends (never during an in-place settings update)
   useEffect(() => {
-    if (!watchTargetIdentity || isUpdatingScreenShare) return;
+    if (!watchTargetIdentity || isUpdatingScreenShare || !isInThisChannel || isConnecting) return;
     const stillLive = screenSharers.some((s) => s.identity === watchTargetIdentity);
     if (!stillLive) {
       setWatchTargetIdentity(null);
-      setPreviewTargetIdentity(null);
       setStreamZoom(1);
       setStreamPan({ x: 0, y: 0 });
       if (document.fullscreenElement) {
@@ -238,8 +239,9 @@ export function VoiceStage({
     }
   }, [
     isUpdatingScreenShare,
+    isInThisChannel,
+    isConnecting,
     screenSharers,
-    setPreviewTargetIdentity,
     setWatchTargetIdentity,
     watchTargetIdentity,
   ]);
@@ -257,8 +259,12 @@ export function VoiceStage({
         (p) => !p.isLocal && p.watchingStreamIdentity === currentUser.id
       )
     : [];
-  // Self-preview is disabled so sharing your screen uses zero WebView2/GPU video memory
-  const pauseLocalPreview = Boolean(focusedSharer?.isLocal);
+  const pauseLocalPreview = Boolean(focusedSharer?.isLocal && !focusedSharer.screenTrack);
+  const [speakerId, setSpeakerId] = useState("");
+  const speakingId = participants.find(p => p.isSpeaking && !p.isMuted)?.identity;
+  useEffect(() => {
+    if (!view.grid && speakingId) setSpeakerId(speakingId);
+  }, [speakingId, view.grid]);
 
   useEffect(() => {
     setViewersOpen(false);
@@ -285,7 +291,7 @@ export function VoiceStage({
       el.removeEventListener("enterpictureinpicture", onEnter);
       el.removeEventListener("leavepictureinpicture", onLeave);
     };
-  }, [focusedSharer?.screenTrack]);
+  }, [focusedSharer?.screenTrack, pauseLocalPreview]);
 
   // Stable identity of the focused stream: participant objects are rebuilt every ~45 ms by the
   // speaking detector, so effects must not depend on the object itself.
@@ -432,7 +438,6 @@ export function VoiceStage({
 
   function handleCloseStream() {
     setWatchTargetIdentity(null);
-    setPreviewTargetIdentity(null);
     resetZoomAndPan();
     if (document.fullscreenElement) {
       void document.exitFullscreen().catch(() => {});
@@ -585,122 +590,6 @@ export function VoiceStage({
     });
   }
 
-  function handleParticipantContextMenu(
-    e: React.MouseEvent<HTMLElement>,
-    p: VoiceParticipantView
-  ) {
-    const rect = e.currentTarget.getBoundingClientRect();
-    const fresh = resolveMemberVisuals(p.identity, p);
-
-    const entries: ContextMenuEntry[] = [
-      { type: "header", id: "hdr", label: fresh.name },
-    ];
-
-    if (p.isScreenSharing && !p.isLocal) {
-      entries.push({
-        type: "item",
-        id: "watch-stream",
-        label: "Watch Stream",
-        icon: <Play className="h-3.5 w-3.5 text-emerald-400" />,
-        onSelect: () => {
-          setWatchTargetIdentity(p.identity);
-        },
-      });
-    }
-
-    entries.push({
-      type: "item",
-      id: "profile",
-      label: "View Profile",
-      icon: <User className="h-3.5 w-3.5" />,
-      onSelect: () => {
-        onOpenUserProfile({
-          id: p.identity,
-          displayName: fresh.name,
-          username: fresh.username,
-          avatarColor: fresh.avatarColor,
-          avatarUrl: fresh.avatarUrl,
-          bannerUrl: fresh.bannerUrl,
-          role: fresh.role,
-          online: true,
-          inVoiceChannelName: channel.name,
-          isScreenSharing: p.isScreenSharing,
-          voiceChannelId: channel.id,
-          anchorRect: {
-            top: rect.top,
-            left: rect.left,
-            right: rect.right,
-            bottom: rect.bottom,
-            width: rect.width,
-            height: rect.height,
-          },
-        });
-      },
-    });
-
-    if (fresh.username) {
-      entries.push({
-        type: "item",
-        id: "copy-user",
-        label: "Copy Username",
-        icon: <Copy className="h-3.5 w-3.5" />,
-        onSelect: () => {
-          void navigator.clipboard.writeText(`@${fresh.username}`);
-          playSound("copy");
-        },
-      });
-    }
-
-    if (!p.isLocal && currentUser.role === "admin") {
-      entries.push(
-        { type: "divider", id: "d-admin" },
-        {
-          type: "item",
-          id: "server-mute",
-          label: "Mute their mic",
-          icon: <MicOff className="h-3.5 w-3.5" />,
-          onSelect: () => void serverMuteParticipant(p.identity, channel.slug),
-        },
-        {
-          type: "item",
-          id: "kick",
-          label: "Disconnect from voice",
-          icon: <UserX className="h-3.5 w-3.5" />,
-          danger: true,
-          onSelect: () => {
-            void (async () => {
-              const ok = await confirm({
-                title: `Disconnect ${fresh.name} from voice?`,
-                message: "They can rejoin the channel afterwards.",
-                confirmLabel: "Disconnect",
-                danger: true,
-              });
-              if (ok) await kickParticipant(p.identity, channel.slug);
-            })();
-          },
-        }
-      );
-    }
-
-    if (moveTargets && moveTargets.length > 0) {
-      entries.push(
-        { type: "divider", id: "d-move" },
-        { type: "header", id: "h-move", label: p.isLocal ? "Move yourself to" : "Move to" }
-      );
-      for (const target of moveTargets) {
-        entries.push({
-          type: "item",
-          id: `move-${target.id}`,
-          label: target.name,
-          icon: <Volume2 className="size-4" />,
-          onSelect: () => void moveParticipant(p.identity, target.id, channel.slug),
-        });
-      }
-    }
-
-    openMenu(e, entries);
-  }
-
   // Pre-join lobby
   if (!isInThisChannel) {
     const liveLobbyStreamer = previewOccupants.find((o) => o.isScreenSharing);
@@ -816,7 +705,7 @@ export function VoiceStage({
   const isStreamAudioMuted = streamAudioVol === 0;
   const isCinemaLayout = Boolean(focusedSharer && (isStageMaximized || isBrowserFullscreen));
   const focusedVisual = focusedSharer ? resolveMemberVisuals(focusedSharer.identity, focusedSharer) : null;
-  const toolbarVisible = hudVisible || isPanning;
+  const toolbarVisible = !isCinemaLayout || hudVisible || isPanning;
 
   function handleToggleStreamAudioMute() {
     if (!streamAudioKey) return;
@@ -834,19 +723,43 @@ export function VoiceStage({
     const speaking = p.isSpeaking && !p.isMuted;
     const sbEvent = activeSoundboardByUser[p.identity];
 
+    const canWatch = p.isScreenSharing && !isBeingWatched;
+    const actions = {
+      "data-stage-action": "",
+      "data-popover-trigger": "user-profile",
+      "data-stream-preview": canWatch && !p.isLocal ? p.identity : undefined,
+      onPointerDown: (e: React.PointerEvent<HTMLElement>) => onParticipantDrag(e, p),
+      onContextMenu: (e: React.MouseEvent<HTMLElement>) => onParticipantMenu(e, p),
+      onClick: (e: React.MouseEvent<HTMLElement>) => {
+        if (suppressClick()) return;
+        openParticipantProfile(e, p);
+      },
+    };
+    const profileAction = (
+      <button
+        type="button"
+        className="studioTileAction absolute inset-0 rounded-[inherit]"
+        aria-label={"View profile of " + fresh.name}
+        {...actions}
+      />
+    );
+    const watchLabel = p.isLocal ? "View your stream" : "Watch " + fresh.name;
+    const watchAction = canWatch && (
+      <button
+        type="button"
+        className={"siq-chip siq-chip-live absolute right-2.5 top-2.5 " + (compact ? "!h-4 !px-1 !text-[8.5px]" : "")}
+        title={watchLabel}
+        aria-label={watchLabel}
+        onClick={() => setWatchTargetIdentity(p.identity)}
+      >
+        LIVE
+      </button>
+    );
     if (compact) {
       return (
-        <button
+        <div
           key={p.identity}
-          type="button"
-          data-popover-trigger="user-profile"
-          onClick={(e) =>
-            p.isScreenSharing && !p.isLocal && !isBeingWatched
-              ? setWatchTargetIdentity(p.identity)
-              : openParticipantProfile(e, p)
-          }
-          onContextMenu={(e) => handleParticipantContextMenu(e, p)}
-          title={p.isScreenSharing && !p.isLocal && !isBeingWatched ? `Watch ${fresh.name}` : fresh.name}
+          onContextMenu={(e) => { if (!e.defaultPrevented) onParticipantMenu(e, p); }}
           data-studio-strip="" data-watching={isBeingWatched} data-speaking={speaking}
           style={{ "--speaker": fresh.avatarColor } as React.CSSProperties} className={`flex h-10 shrink-0 items-center gap-2 rounded-full py-1 pl-1 pr-3 transition-colors ${
             isBeingWatched ? "bg-white/[0.1]" : "bg-white/[0.04] hover:bg-white/[0.08]"
@@ -866,23 +779,21 @@ export function VoiceStage({
               <span className="leading-none">{sbEvent.emoji}</span>
             </span>
           )}
-          {p.isScreenSharing && !isBeingWatched && (
-            <span className="siq-chip siq-chip-live !h-4 !px-1 !text-[8.5px]">LIVE</span>
-          )}
           {p.isDeafened ? (
             <HeadphoneOff aria-label="Deafened" className="size-3.5 text-rose-400" />
           ) : p.isMuted ? (
             <MicOff aria-label="Muted" className="size-3.5 text-rose-400" />
           ) : null}
-        </button>
+          {profileAction}
+          {watchAction}
+        </div>
       );
     }
 
     return (
       <div
         key={p.identity}
-        // the big tile is a view, not a control: no profile card and no menu on click/right-click
-        onContextMenu={(e) => e.preventDefault()}
+        onContextMenu={(e) => { if (!e.defaultPrevented) onParticipantMenu(e, p); }}
         data-studio-tile=""
         style={{ "--speaker": fresh.avatarColor } as React.CSSProperties} className={`relative isolate flex min-h-[180px] cursor-default select-none overflow-hidden rounded-[var(--siq-r-lg)] bg-white/[0.035] ${
           speaking
@@ -891,7 +802,7 @@ export function VoiceStage({
         }`}
       >
         <div className="flex h-full w-full flex-col items-center justify-center">
-          {p.isCameraOn && p.cameraTrack ? (
+          {p.isCameraOn && p.cameraTrack && (!p.isLocal || view.self) ? (
             <VideoTrackCanvas
               track={p.cameraTrack}
               mirror={p.isLocal && cameraFacingMode === "user"}
@@ -909,29 +820,8 @@ export function VoiceStage({
           )}
         </div>
 
-        {p.isScreenSharing && (
-          p.isLocal ? (
-            <span className="siq-chip siq-chip-live absolute right-2.5 top-2.5">
-              LIVE
-            </span>
-          ) : (
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                if (isBeingWatched) handleCloseStream();
-                else setWatchTargetIdentity(p.identity);
-              }}
-              aria-label={isBeingWatched ? "Stop watching" : "Watch " + fresh.name}
-              title={isBeingWatched ? "Stop watching" : "Watch stream"}
-              className={`absolute right-2.5 top-2.5 ${
-                isBeingWatched ? "siq-chip !bg-white/[0.12] !text-zinc-100" : "siq-chip siq-chip-live"
-              }`}
-            >
-              {isBeingWatched ? "Watching" : "LIVE"}
-            </button>
-          )
-        )}
+        {profileAction}
+        {watchAction}
 
         {p.isLocal && p.isCameraOn && canSwitchCamera && (
           <button
@@ -986,14 +876,11 @@ export function VoiceStage({
     );
   }
 
-  const gridCols =
-    participants.length <= 1
-      ? "grid-cols-1 max-w-xl"
-      : participants.length === 2
-        ? "grid-cols-2 max-w-4xl"
-        : participants.length <= 4
-          ? "grid-cols-2 max-w-4xl"
-          : "grid-cols-3 max-w-6xl";
+  const visible = participants.filter(p => view.nonVideo ||
+    (p.isCameraOn && (!p.isLocal || view.self)) || (p.isScreenSharing && !focusedSharer));
+  const lead = visible.find(p => p.identity === speakerId) ?? visible[0];
+  const tiles = view.grid || !lead ? visible : [lead, ...visible.filter(p => p !== lead)];
+  const gridCols = tiles.length < 2 ? "grid-cols-1" : tiles.length <= 4 ? "grid-cols-2" : "grid-cols-3";
 
   return (
     <div
@@ -1002,8 +889,9 @@ export function VoiceStage({
       onMouseMove={wakeHud}
       className="relative flex min-h-0 min-w-0 flex-1 flex-col bg-[var(--siq-sunken)]"
     >
+      {overlay}
       <div
-        className={`flex min-h-0 flex-1 flex-col ${
+        className={`studioStageBody flex min-h-0 flex-1 flex-col ${
           isCinemaLayout ? "gap-0 p-0" : "gap-3 p-3"
         }`}
       >
@@ -1021,24 +909,25 @@ export function VoiceStage({
                 const v = resolveMemberVisuals(sharer.identity, sharer);
                 if (sharer.isLocal) {
                   return (
-                    <div
+                    <button type="button" onClick={() => setWatchTargetIdentity(sharer.identity)}
                       key={sharer.identity}
                       className="flex h-9 items-center gap-2 rounded-full bg-white/[0.05] py-1 pl-1 pr-3.5 text-[12.5px] font-medium text-zinc-200"
                     >
                       <Avatar name={v.name} color={v.avatarColor} avatarUrl={v.avatarUrl} size="xs" />
                       <span className="siq-chip siq-chip-live !h-4 !px-1 !text-[8.5px]">LIVE</span>
-                      <span>Sharing your screen</span>
+                      <span>Show my stream</span>
                       {myStreamViewers.length > 0 && (
                         <span className="inline-flex items-center gap-1 rounded-full bg-white/[0.08] px-1.5 py-0.5 font-mono text-[10.5px] tabular-nums text-zinc-300">
                           <Eye className="size-3 text-emerald-400" />
                           {myStreamViewers.length}
                         </span>
                       )}
-                    </div>
+                    </button>
                   );
                 }
                 return (
                   <button
+                    data-stream-preview={sharer.identity}
                     key={sharer.identity}
                     type="button"
                     onClick={() => setWatchTargetIdentity(sharer.identity)}
@@ -1060,11 +949,12 @@ export function VoiceStage({
             onMouseLeave={() => {
               if (!isPanning) setHudVisible(false);
             }}
-            className={`group/theater relative flex min-h-0 flex-1 overflow-hidden bg-black ${
+            className={`studioTheater group/theater relative flex min-h-0 flex-1 overflow-hidden bg-black ${
               isCinemaLayout ? "rounded-none" : "rounded-[var(--siq-r-lg)]"
             }`}
           >
             <div
+              data-video-surface=""
               ref={videoSurfaceRef}
               onPointerDown={handleVideoPointerDown}
               onPointerMove={handleVideoPointerMove}
@@ -1093,7 +983,7 @@ export function VoiceStage({
                     Your stream is live
                   </p>
                   <p className="max-w-xs text-[12px] text-zinc-400">
-                    Local preview is disabled to save RAM and GPU. Viewers still see your full-quality stream.
+                    Waiting for the local preview…
                   </p>
                 </div>
               ) : focusedSharer.screenTrack ? (
@@ -1122,15 +1012,15 @@ export function VoiceStage({
               )}
             </div>
 
-            {/* Top overlay: who + quality, close */}
+            {/* Top overlay: who + quality, return to participants */}
             <div
-              className={`pointer-events-none absolute inset-x-0 top-0 flex items-start justify-between gap-3 bg-gradient-to-b from-black/60 to-transparent p-3 pb-10 transition-opacity duration-200 ${
+              className={`studioStreamHead pointer-events-none absolute inset-x-0 top-0 flex items-start justify-between gap-3 bg-gradient-to-b from-black/60 to-transparent p-3 pb-10 transition-opacity duration-200 ${
                 toolbarVisible ? "opacity-100" : "opacity-0"
               }`}
             >
-              <div className="pointer-events-auto flex min-w-0 items-center gap-2">
+              <div className="studioStreamInfo pointer-events-auto flex min-w-0 flex-wrap items-center gap-2">
                 <span className="siq-chip siq-chip-live">LIVE</span>
-                <span className="siq-glass-thin inline-flex h-7 min-w-0 items-center gap-2 rounded-full pl-1 pr-3">
+                <span className="siq-glass-thin inline-flex h-7 min-w-0 max-w-48 items-center gap-2 rounded-full pl-1 pr-3">
                   <Avatar
                     name={focusedVisual.name}
                     color={focusedVisual.avatarColor}
@@ -1221,7 +1111,7 @@ export function VoiceStage({
                   </div>
                 )}
                 {screenSharers.length > 1 && (
-                  <span className="siq-glass-thin inline-flex h-7 items-center gap-0.5 rounded-full p-0.5">
+                  <span className="siq-glass-thin inline-flex h-7 min-w-0 max-w-full items-center gap-1 overflow-x-auto rounded-full p-0.5 [scrollbar-width:none]">
                     {screenSharers.map((s) => {
                       const active = s.identity === focusedSharer.identity;
                       const sv = resolveMemberVisuals(s.identity, s);
@@ -1230,7 +1120,9 @@ export function VoiceStage({
                           key={s.identity}
                           type="button"
                           onClick={() => setWatchTargetIdentity(s.identity)}
-                          className={`h-6 rounded-full px-2.5 text-[11.5px] font-medium transition-colors ${
+                          aria-pressed={active}
+                          title={s.isLocal ? "You" : sv.name}
+                          className={`h-6 max-w-36 shrink-0 truncate rounded-full px-2.5 text-[11.5px] font-medium transition-colors ${
                             active ? "bg-white/[0.16] text-white" : "text-zinc-300 hover:text-white"
                           }`}
                         >
@@ -1241,26 +1133,22 @@ export function VoiceStage({
                   </span>
                 )}
               </div>
-              <button
-                type="button"
-                onClick={handleStopOrCloseLive}
-                title={focusedSharer.isLocal ? "Stop sharing" : "Leave stream"}
-                aria-label={focusedSharer.isLocal ? "Stop sharing" : "Leave stream"}
-                className="pointer-events-auto grid size-8 shrink-0 place-items-center rounded-full bg-rose-500/90 text-white shadow-sm transition-colors hover:bg-rose-500"
-              >
-                {focusedSharer.isLocal ? <ScreenShareOff className="size-4" /> : <X className="size-4" />}
-              </button>
+              <div className="pointer-events-auto shrink-0">
+                <StageToolButton label={focusedSharer.isLocal ? "Hide preview" : "Participant grid"} onClick={handleCloseStream}>
+                  {focusedSharer.isLocal ? <EyeOff className="size-4" /> : <LayoutGrid className="size-4" />}
+                </StageToolButton>
+              </div>
             </div>
 
             {/* Bottom toolbar: icon only */}
             <div
-              className={`pointer-events-none absolute inset-x-0 bottom-0 flex justify-center bg-gradient-to-t from-black/55 to-transparent px-3 pb-3 pt-12 transition-opacity duration-200 ${
+              className={`studioStreamFooter pointer-events-none absolute inset-x-0 bottom-0 flex justify-center bg-gradient-to-t from-black/55 to-transparent px-3 pb-3 pt-12 transition-opacity duration-200 ${
                 toolbarVisible ? "opacity-100" : "opacity-0"
               }`}
             >
               <div
                 onMouseEnter={wakeHud}
-                className="siq-float pointer-events-auto flex items-center gap-0.5 rounded-[var(--siq-r-lg)] p-1"
+                className="studioStreamTools siq-float pointer-events-auto flex items-center gap-0.5 rounded-[var(--siq-r-lg)] p-1"
               >
                 {focusedSharer.isLocal ? (
                   <StageToolButton label="Stream settings" onClick={onOpenScreenShareModal}>
@@ -1379,19 +1267,29 @@ export function VoiceStage({
 
         {/* Participants */}
         {focusedSharer ? (
-          showParticipantsStrip &&
+          showParticipantsStrip && tiles.length > 0 &&
           !isCinemaLayout && (
-            <div className="flex shrink-0 items-center gap-2 overflow-x-auto [scrollbar-width:none]">
-              {participants.map((p) => renderParticipantTile(p, true))}
+            <div className="studioPeopleStrip flex shrink-0 items-center gap-2 overflow-x-auto [scrollbar-width:none]">
+              {tiles.map((p) => renderParticipantTile(p, true))}
             </div>
           )
         ) : (
-          <div className="flex min-h-0 flex-1 items-center justify-center overflow-y-auto">
-            <div className={`grid w-full gap-3 ${gridCols}`}>
-              {participants.map((p) => renderParticipantTile(p, false))}
+          tiles.length === 0 ? (
+            <div className="m-auto flex flex-col items-center gap-3 text-sm text-zinc-400">
+              <VideoOff />No cameras are on
+              <button className="siq-cta px-3 py-2" onClick={() => updateView({ ...view, nonVideo: true })}>Show all participants</button>
+            </div>
+          ) : (
+          <div className="flex min-h-0 flex-1 items-start justify-center overflow-y-auto">
+            <div
+              data-focus={!view.grid && tiles.length > 1}
+              className={"studioCallGrid grid w-full gap-3 " + gridCols}
+              style={{ "--other-members": Math.max(1, tiles.length - 1) } as React.CSSProperties}
+            >
+              {tiles.map((p) => renderParticipantTile(p, false))}
             </div>
           </div>
-        )}
+        ))}
       </div>
 
       {/* Call dock */}
@@ -1443,11 +1341,10 @@ export function VoiceStage({
             <ScreenShare className="size-[18px]" />
           </DockItem>
 
-          <span aria-hidden="true" className="mx-1 h-6 w-px bg-white/[0.08]" />
-
-          <DockItem label="Voice settings" onClick={onOpenVoiceSettings}>
-            <Settings className="size-[18px]" />
-          </DockItem>
+          <CallTools view={view} update={updateView} watching={!!focusedSharer}
+            showGrid={handleCloseStream} invite={onInvite} settings={onOpenVoiceSettings}
+            chat={isCinemaLayout ? undefined : onChat} react={react}
+            previews={previews} togglePreviews={togglePreviews} />
           <DockItem
             label="Leave"
             onClick={() => {

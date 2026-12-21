@@ -159,11 +159,8 @@ pub async fn native_voice_set_volumes(
 pub async fn native_voice_set_watch_targets(
     engine: State<'_, NativeVoiceEngine>,
     watch_identity: Option<String>,
-    preview_identity: Option<String>,
 ) -> Result<(), String> {
-    engine
-        .set_watch_targets(watch_identity, preview_identity)
-        .await;
+    engine.set_watch_targets(watch_identity).await;
     Ok(())
 }
 

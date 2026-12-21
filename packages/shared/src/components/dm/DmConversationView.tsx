@@ -162,38 +162,15 @@ export function DmConversationView({
     voice.activeChannel?.slug === dmRoomSlug &&
     voice.connectionState !== ConnectionState.Disconnected;
 
-  // Auto-subscribe to the remote peer's screen share during an active 1-on-1 DM call.
-  // This happens once per share: afterwards the user's own choice (stop watching, or
-  // previewing their own stream) is respected instead of being forced back every render.
-  const remoteDmSharerIdentity = isInThisDmCall
-    ? (voice.participants.find((p) => !p.isLocal && p.isScreenSharing)?.identity ?? null)
-    : null;
-  const dmAutoWatchedRef = useRef<string | null>(null);
-
+  // A direct call does not imply consent to watch the peer's screen.
+  const peerSharing = voice.participants.some(p => p.identity === livePeer.id && p.isScreenSharing);
   useEffect(() => {
-    if (!isInThisDmCall) {
-      dmAutoWatchedRef.current = null;
-      return;
-    }
-    if (remoteDmSharerIdentity) {
-      if (dmAutoWatchedRef.current === remoteDmSharerIdentity) return;
-      dmAutoWatchedRef.current = remoteDmSharerIdentity;
-      if (voice.watchTargetIdentity !== remoteDmSharerIdentity) {
-        voice.setWatchTargetIdentity(remoteDmSharerIdentity);
-      }
-      return;
-    }
-    dmAutoWatchedRef.current = null;
-    if (voice.watchTargetIdentity === livePeer.id) {
+    if (isInThisDmCall && voice.connectionState === ConnectionState.Connected &&
+        !peerSharing && voice.watchTargetIdentity === livePeer.id) {
       voice.setWatchTargetIdentity(null);
     }
-  }, [
-    isInThisDmCall,
-    livePeer.id,
-    remoteDmSharerIdentity,
-    voice.setWatchTargetIdentity,
-    voice.watchTargetIdentity,
-  ]);
+  }, [isInThisDmCall, livePeer.id, peerSharing, voice.connectionState,
+    voice.setWatchTargetIdentity, voice.watchTargetIdentity]);
   const waitingCallOccupants = voiceOccupancy[dmRoomSlug] ?? [];
   const peerWaitingInCall =
     !isInThisDmCall && waitingCallOccupants.some((o) => o.identity === livePeer.id);
@@ -330,7 +307,8 @@ export function DmConversationView({
                         </p>
                       </div>
                     ) : !isWatchingDmStream ? (
-                      <div className="flex flex-col items-center justify-center gap-2.5 px-4 py-6 text-center">
+                      <div className="flex flex-col items-center justify-center gap-2.5 px-4 text-center">
+                        <span className="text-4xl font-black tracking-[0.12em] text-rose-400">LIVE</span>
                         <p className="text-xs font-medium text-zinc-100">
                           {livePeer.displayName} is sharing their screen
                         </p>

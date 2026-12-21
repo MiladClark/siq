@@ -16,13 +16,13 @@ import { AnimatePresence, motion } from "motion/react";
 import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { useVoice } from "@siq/shared/components/voice/VoiceProvider";
+import { SelectDropdown } from "../ui/SelectDropdown";
 import { CapsuleSlider } from "@siq/shared/components/ui/CapsuleSlider";
 import { useDialogEscape } from "@siq/shared/lib/use-dialog-escape";
 import { usePortalRoot } from "@siq/shared/lib/use-portal-root";
 import type {
   ScreenCodecOption,
   ScreenFpsOption,
-  ScreenModeOption,
   ScreenResolutionOption,
   ScreenShareConfig,
 } from "@siq/shared/lib/preferences";
@@ -293,7 +293,9 @@ export function ScreenShareModal({ open, onClose, onStarted }: ScreenShareModalP
     (p) =>
       p.config.resolution === draft.resolution &&
       p.config.fps === draft.fps &&
-      p.config.mode === draft.mode
+      p.config.mode === draft.mode &&
+      p.config.codec === draft.codec &&
+      p.config.bitrateMbps === draft.bitrateMbps
   )?.id;
 
   function setSize(resolution: ScreenResolutionOption) {
@@ -392,13 +394,14 @@ export function ScreenShareModal({ open, onClose, onStarted }: ScreenShareModalP
             exit={{ y: 10, scale: 0.985 }}
             transition={{ type: "spring", stiffness: 460, damping: 36 }}
             onClick={(e) => e.stopPropagation()}
-            className={`siq-float relative flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-[var(--siq-r-xl)] sm:rounded-[var(--siq-r-xl)] ${
-              hasNativeScreenPicker ? "sm:max-w-[680px]" : "sm:max-w-[560px]"
+            className={`studioBroadcast siq-float relative flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-[var(--siq-r-xl)] sm:rounded-[var(--siq-r-xl)] ${
+              hasNativeScreenPicker ? "sm:max-w-[680px]" : "sm:max-w-[650px]"
             }`}
           >
             {/* Header */}
-            <div className="flex shrink-0 items-center justify-between gap-3 px-5 pt-4 pb-3">
+            <div className="flex min-h-16 shrink-0 items-center justify-between gap-3 px-5 py-4">
               <div className="flex min-w-0 items-center gap-2.5">
+                <span className="broadcastGlyph"><ScreenShare size={18}/></span>
                 <h2 id="screenshare-modal-title" className="truncate text-[15px] font-semibold text-zinc-50">
                   {isScreenSharing ? "Your stream" : "Share your screen"}
                 </h2>
@@ -409,7 +412,7 @@ export function ScreenShareModal({ open, onClose, onStarted }: ScreenShareModalP
               </button>
             </div>
 
-            <div className="min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain px-5 pb-5">
+            <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-5 pb-5">
               {window.SiqAndroid ? (
                 <div className="space-y-2 text-sm leading-6 text-zinc-300">
                   <p>{isScreenSharing ? "Your screen is live." : "Choose what to share in the Android prompt."}</p>
@@ -612,39 +615,22 @@ export function ScreenShareModal({ open, onClose, onStarted }: ScreenShareModalP
                       )}
                     </div>
                   ) : (
-                    <Field label={isScreenSharing ? "Switch source" : "What to share"}>
-                      <div className="grid grid-cols-2 gap-2">
-                        {(
-                          [
-                            { id: "monitor", label: "Entire screen", icon: <Monitor className="size-5" /> },
-                            { id: "window", label: "A window", icon: <AppWindow className="size-5" /> },
-                          ] as const
-                        ).map((opt) => {
-                          const active = surface === opt.id;
-                          return (
-                            <button
-                              key={opt.id}
-                              type="button"
-                              aria-pressed={active}
-                              onClick={() => setSurface(opt.id)}
-                              className={`flex h-[68px] items-center gap-3 rounded-[var(--siq-r-md)] px-4 text-left transition-colors ${
-                                active
-                                  ? "siq-keep-shadow bg-white/[0.1] text-zinc-50 shadow-[inset_0_0_0_1.5px_rgb(var(--siq-accent-rgb)/0.8)]"
-                                  : "bg-white/[0.04] text-zinc-300 hover:bg-white/[0.07]"
-                              }`}
-                            >
-                              <span className={active ? "text-emerald-300" : "text-zinc-500"}>{opt.icon}</span>
-                              <span className="text-[13px] font-medium">{opt.label}</span>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </Field>
+                    <div className="space-y-2">
+                      <Segmented<Surface> label="Source type" layoutId="ss-source" value={surface}
+                        onChange={setSurface}
+                        options={[
+                          { id: "window", label: <span><AppWindow size={16}/>A window</span> },
+                          { id: "monitor", label: <span><Monitor size={16}/>Entire screen</span> },
+                        ]} />
+                      <p className="text-xs text-zinc-400">
+                        Choose the {surface === "window" ? "window" : "screen"} and confirm audio access in your browser.
+                      </p>
+                    </div>
                   )}
 
                   {/* Presets */}
                   <Field label="Quality">
-                    <div className="grid grid-cols-5 gap-1.5">
+                    <div className="broadcastPresets grid grid-cols-3 gap-2 sm:grid-cols-5">
                       {PRESETS.map((p) => {
                         const active = activePreset === p.id;
                         return (
@@ -669,48 +655,26 @@ export function ScreenShareModal({ open, onClose, onStarted }: ScreenShareModalP
                     </div>
                   </Field>
 
-                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-[1.6fr_1fr]">
+                  <div className="broadcastChoices grid grid-cols-2 gap-2 sm:grid-cols-4">
                     <Field label="Resolution">
-                      <Segmented
-                        label="Resolution"
-                        layoutId="ss-res"
-                        value={draft.resolution}
-                        options={RESOLUTIONS}
-                        onChange={setSize}
-                      />
+                      <SelectDropdown ariaLabel="Resolution" value={draft.resolution}
+                        options={RESOLUTIONS.map(({ id, label }) => ({ value: id, label }))}
+                        onChange={id => setSize(id as ScreenResolutionOption)} />
                     </Field>
                     <Field label="Frame rate">
-                      <Segmented
-                        label="Frame rate"
-                        layoutId="ss-fps"
-                        value={draft.fps}
-                        options={FRAME_RATES.map((f) => ({ id: f, label: f }))}
-                        onChange={setFps}
-                      />
+                      <SelectDropdown ariaLabel="Frame rate" value={String(draft.fps)}
+                        options={FRAME_RATES.map(f => ({ value: String(f), label: f + " FPS" }))}
+                        onChange={id => setFps(Number(id) as ScreenFpsOption)} />
                     </Field>
-                  </div>
-
-                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                    <Field label="Optimise for">
-                      <Segmented<ScreenModeOption>
-                        label="Optimise for"
-                        layoutId="ss-mode"
-                        value={draft.mode}
-                        options={[
-                          { id: "motion", label: "Motion" },
-                          { id: "detail", label: "Sharp text" },
-                        ]}
-                        onChange={(mode) => setDraft((d) => ({ ...d, mode }))}
-                      />
+                    <Field label="Optimization">
+                      <SelectDropdown ariaLabel="Optimization" value={draft.mode}
+                        options={[{ value: "motion", label: "Motion" }, { value: "detail", label: "Sharp text" }]}
+                        onChange={mode => setDraft(d => ({ ...d, mode: mode === "motion" ? "motion" : "detail" }))} />
                     </Field>
                     <Field label="Codec">
-                      <Segmented
-                        label="Codec"
-                        layoutId="ss-codec"
-                        value={draft.codec}
-                        options={CODECS}
-                        onChange={(codec) => setDraft((d) => ({ ...d, codec }))}
-                      />
+                      <SelectDropdown ariaLabel="Codec" value={draft.codec}
+                        options={CODECS.map(({ id, label }) => ({ value: id, label }))}
+                        onChange={id => setDraft(d => ({ ...d, codec: id as ScreenCodecOption }))} />
                     </Field>
                   </div>
 
@@ -852,7 +816,7 @@ export function ScreenShareModal({ open, onClose, onStarted }: ScreenShareModalP
                           : qualityChanged
                             ? "Apply"
                             : "Switch source"
-                        : "Go live"}
+                        : hasNativeScreenPicker || window.SiqAndroid ? "Go live" : "Choose source"}
                   </button>}
                 </div>
               </div>

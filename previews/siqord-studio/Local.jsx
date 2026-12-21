@@ -76,13 +76,11 @@ export function useLink(room, name, mute, notify, receive, settings) {
   const current = useRef({}),
     port = useRef();
   current.current = { name, receive, devices, room, settings, mute };
-  const viewing = useRef(null),
-    previewing = useRef(null);
+  const viewing = useRef(null);
   const send = (message) =>
     port.current?.postMessage({
       ...message,
       view: viewing.current,
-      preview: previewing.current,
       muted: current.current.mute,
       sharing: !!current.current.devices.screen,
       from: me,
@@ -385,7 +383,7 @@ export function useLink(room, name, mute, notify, receive, settings) {
       p.time = Date.now();
       const watching = p.view === me;
       for (const slot of p.screenSenders) {
-        const wanted = watching || (d.preview === me && d.view == null && slot.track.kind === "video");
+        const wanted = watching;
         if (slot.wanted === wanted) continue;
         slot.wanted = wanted;
         slot.sender
@@ -441,9 +439,8 @@ export function useLink(room, name, mute, notify, receive, settings) {
   }, [room, devices]);
   return {
     ...devices,
-    watchStream: (id, preview) => {
+    watchStream: (id) => {
       viewing.current = id;
-      previewing.current = preview;
       send({});
     },
     peers,

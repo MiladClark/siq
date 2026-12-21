@@ -82,6 +82,7 @@ import {
   UsersIcon,
 } from "@siq/shared/components/ui/animated-icons";
 import { Avatar, resolveDisplayStatus } from "@siq/shared/components/ui/Avatar";
+import { ProfileDock } from "./ProfileDock";
 import { NameplateLayer, StyledDisplayName } from "@siq/shared/components/ui/ProfileCosmetics";
 import { BarVisualizer } from "@siq/shared/components/ui/BarVisualizer";
 import {
@@ -101,7 +102,6 @@ import {
   type ProfilePopoverTarget,
   UserProfilePopover,
 } from "@siq/shared/components/ui/UserProfilePopover";
-import QuickAudio from "../voice/QuickAudio";
 import { ConnectionStatusButton } from "@siq/shared/components/voice/ConnectionStatusPopover";
 import { FloatingScreenShareMini } from "@siq/shared/components/voice/FloatingScreenShareMini";
 import { ScreenShareModal } from "@siq/shared/components/voice/ScreenShareModal";
@@ -112,6 +112,7 @@ import { ChannelNowPlaying, MusicButton, MusicDock, MusicPanel } from "../music/
 import { useChannelMusic } from "../music/useChannelMusic";
 import { PluginsHubView } from "@siq/shared/components/plugins/PluginsHubView";
 import { installPlugin, useInstalledPlugins } from "@siq/shared/lib/plugins";
+import { StreamHoverPreview } from "../voice/StreamPreviewPopover";
 import { VoiceStage } from "@siq/shared/components/voice/VoiceStage";
 import { CategoryModal } from "@siq/shared/components/workspace/CategoryModal";
 import { ChannelModal } from "@siq/shared/components/workspace/ChannelModal";
@@ -444,6 +445,9 @@ function WorkspaceInner({
   const isSiqotifyInstalled = isPluginInstalled("siqotify");
   const [installingSiqotify, setInstallingSiqotify] = useState(false);
   const [dismissedMusicBannerSlug, setDismissedMusicBannerSlug] = useState<string | null>(null);
+  const [chatId, setChatId] = useState<string | null>(null);
+  const [callPreviews, setCallPreviews] = useState(true);
+  const [callNotice, setCallNotice] = useState<NotificationItem | null>(null);
   const [musicOpen, setMusicOpen] = useState(false);
   const [musicPreview, setMusicPreview] = useState<ChannelItem>();
   const musicTrigger = useRef<HTMLElement | null>(null);
@@ -472,6 +476,7 @@ function WorkspaceInner({
   }, []);
   function openMusic(channel?: ChannelItem) {
     if (!isSiqotifyInstalled) return;
+    setChatId(null);
     musicTrigger.current = document.activeElement as HTMLElement;
     setMusicPreview(channel);
     setMobileMembersOpen(false);
@@ -654,7 +659,7 @@ function WorkspaceInner({
     if (!isVoiceConnected || isViewingActiveVoiceStage) return null;
     if (voice.watchTargetIdentity) {
       const watched = voice.participants.find(
-        (p) => !p.isLocal && p.identity === voice.watchTargetIdentity && p.isScreenSharing
+        (p) => p.identity === voice.watchTargetIdentity && p.isScreenSharing
       );
       if (watched) return watched;
     }
@@ -919,6 +924,10 @@ function WorkspaceInner({
           const seenKey = n.mentioned ? `mention:${n.id}` : n.id;
           if (seenNotificationIdsRef.current.has(seenKey)) return false;
           seenNotificationIdsRef.current.add(seenKey);
+          if (!n.dmConversationId && n.channelId === nav.selectedChannelId &&
+              nav.viewMode === "server" && presenceStatusRef.current !== "dnd" && !n.mentioned) {
+            setCallNotice(n);
+          }
           if (n.mentioned) return true;
 
           const feedKey = n.dmConversationId || n.channelId;
@@ -2588,11 +2597,6 @@ function WorkspaceInner({
       isSelf ? user.presenceStatus : matchedMember?.presenceStatus
     );
 
-    const liveParticipant =
-      voiceInfo.channel && voice.activeChannel?.id === voiceInfo.channel.id
-        ? voice.participants.find((p) => p.identity === rawTarget.id)
-        : undefined;
-
     const voicePeers = voiceInfo.channel
       ? (voice.activeChannel?.id === voiceInfo.channel.id
           ? voice.participants.map((p) => {
@@ -2673,7 +2677,6 @@ function WorkspaceInner({
       voiceChannelId: voiceInfo.channel?.id ?? rawTarget.voiceChannelId ?? null,
       voicePeers,
       isScreenSharing: voiceInfo.isScreenSharing || Boolean(rawTarget.isScreenSharing),
-      liveScreenTrack: liveParticipant?.screenTrack ?? null,
     });
   }
 
@@ -3113,8 +3116,27 @@ function WorkspaceInner({
     myServerPermissions.createInvites;
   const isPluginsOpen = viewMode === "plugins";
   const baseViewMode: "home" | "server" = isPluginsOpen ? prevViewModeRef.current : viewMode;
+  const voiceChat = baseViewMode === "server" && activeChannel?.type === "voice" && !isStageMaximized;
+  const chatOpen = voiceChat && chatId === activeChannel?.id && !musicOpen;
+  useEffect(() => {
+    setChatId(null);
+    setCallNotice(null);
+  }, [selectedChannelId, activeServerId, viewMode]);
+  useEffect(() => {
+    if (!callNotice) return;
+    if (chatOpen || !callPreviews) { setCallNotice(null); return; }
+    const timer = window.setTimeout(() => setCallNotice(null), 5200);
+    return () => window.clearTimeout(timer);
+  }, [callNotice, chatOpen, callPreviews]);
+  const toggleChat = () => {
+    if (!activeChannel || !voiceChat) return;
+    closeHeaderPanel();
+    if (musicOpen) closeMusic();
+    setMobileMembersOpen(false);
+    setChatId(chatOpen ? null : activeChannel.id);
+  };
   const showMembersRail =
-    baseViewMode === "server" && appPrefs.showMembersSidebar && !isStageMaximized;
+    baseViewMode === "server" && appPrefs.showMembersSidebar && !isStageMaximized && !chatOpen;
   useEffect(() => {
     if (!showMembersRail) setMobileMembersOpen(false);
   }, [showMembersRail]);
@@ -3161,6 +3183,125 @@ function WorkspaceInner({
     serverSettingsOpen,
     settingsOpen,
   ]);
+
+  function startVoiceOccupantDrag(
+    e: React.PointerEvent<HTMLElement>,
+    channel: ChannelItem,
+    occ: {
+      identity: string;
+      name: string;
+      avatarColor: string;
+      avatarUrl: string | null;
+    }
+  ) {
+    const canMoveMembers = myServerPermissions.administrator || myServerPermissions.moveMembers;
+    if (e.button !== 0 || (e.pointerType === "touch" && e.currentTarget.hasAttribute("data-stage-action"))) return;
+    if ((e.target as HTMLElement).closest('[role="button"]')) return;
+    if (!canMoveMembers && occ.identity !== user.id) return;
+
+    voiceDragCleanupRef.current?.();
+
+    const startX = e.clientX;
+    const startY = e.clientY;
+    let active = false;
+    let currentTargetId: string | null = null;
+
+    const cleanup = () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onCancel);
+      window.removeEventListener("keydown", onKeyDown);
+      document.body.style.userSelect = "";
+      voiceDragCleanupRef.current = null;
+    };
+
+    const onMove = (ev: PointerEvent) => {
+      if (!active) {
+        if (Math.hypot(ev.clientX - startX, ev.clientY - startY) < 5) return;
+        active = true;
+        document.body.style.userSelect = "none";
+      }
+      setDraggingVoiceUser({
+        identity: occ.identity,
+        name: occ.name,
+        avatarColor: occ.avatarColor,
+        avatarUrl: occ.avatarUrl,
+        fromChannelId: channel.id,
+        fromChannelSlug: channel.slug,
+        x: ev.clientX,
+        y: ev.clientY,
+      });
+      const hit = document.elementFromPoint(ev.clientX, ev.clientY) as HTMLElement | null;
+      const dropHost = hit?.closest<HTMLElement>("[data-voice-drop-channel-id]");
+      const targetId = dropHost?.dataset.voiceDropChannelId ?? null;
+      const validTargetId = targetId && targetId !== channel.id ? targetId : null;
+      currentTargetId = validTargetId;
+      setDropVoiceChannelId(validTargetId);
+    };
+
+    const onUp = () => {
+      cleanup();
+      if (!active) return;
+      suppressNextVoiceUserClickRef.current = true;
+      window.setTimeout(() => {
+        suppressNextVoiceUserClickRef.current = false;
+      }, 0);
+      setDraggingVoiceUser(null);
+      setDropVoiceChannelId(null);
+
+      if (!currentTargetId) return;
+      const targetChannel = accessibleServerChannels.find(
+        (c) => c.id === currentTargetId && c.type === "voice"
+      );
+      if (!targetChannel) return;
+
+      if (occ.identity === user.id) {
+        selectChannel(targetChannel.id);
+        handleJoinVoiceChannel(targetChannel);
+      } else if (canMoveMembers) {
+        void voice.moveParticipant(occ.identity, targetChannel.id, channel.slug);
+      }
+    };
+
+    const onCancel = () => {
+      cleanup();
+      if (active) {
+        setDraggingVoiceUser(null);
+        setDropVoiceChannelId(null);
+      }
+    };
+
+    const onKeyDown = (ev: KeyboardEvent) => {
+      if (ev.key === "Escape") onCancel();
+    };
+
+    voiceDragCleanupRef.current = cleanup;
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onCancel);
+    window.addEventListener("keydown", onKeyDown);
+  }
+
+  function renderMessages(channel: ChannelItem) {
+    return (
+      <TextChannelView
+        key={channel.id}
+        channel={channel}
+        currentUser={user}
+        members={members}
+        mentionMembers={channelMentionMembers}
+        blobReady={capabilities.blobReady}
+        canSendMessages={myServerPermissions.administrator || myServerPermissions.sendMessages}
+        canManageMessages={myServerPermissions.administrator || myServerPermissions.manageMessages}
+        density={appPrefs.messageDensity}
+        textScale={appPrefs.textScale}
+        jumpTarget={jumpTarget}
+        unpinnedEvent={unpinnedEvent}
+        onOpenUserProfile={openEnrichedProfilePopover}
+        onMessagesSeen={handleMessagesSeen}
+      />
+    );
+  }
 
   // Render helper for a single channel row (Text or Voice)
   function renderChannelItem(channel: ChannelItem) {
@@ -3263,102 +3404,6 @@ function WorkspaceInner({
       myServerPermissions.administrator || myServerPermissions.moveMembers;
     const isDropTarget = dropVoiceChannelId === channel.id;
 
-    function startVoiceOccupantDrag(
-      e: React.PointerEvent<HTMLButtonElement>,
-      occ: {
-        identity: string;
-        name: string;
-        avatarColor: string;
-        avatarUrl: string | null;
-      }
-    ) {
-      if (e.button !== 0) return;
-      if ((e.target as HTMLElement).closest('[role="button"]')) return;
-      if (!canMoveMembers && occ.identity !== user.id) return;
-
-      voiceDragCleanupRef.current?.();
-
-      const startX = e.clientX;
-      const startY = e.clientY;
-      let active = false;
-      let currentTargetId: string | null = null;
-
-      const cleanup = () => {
-        window.removeEventListener("pointermove", onMove);
-        window.removeEventListener("pointerup", onUp);
-        window.removeEventListener("pointercancel", onCancel);
-        window.removeEventListener("keydown", onKeyDown);
-        document.body.style.userSelect = "";
-        voiceDragCleanupRef.current = null;
-      };
-
-      const onMove = (ev: PointerEvent) => {
-        if (!active) {
-          if (Math.hypot(ev.clientX - startX, ev.clientY - startY) < 5) return;
-          active = true;
-          voice.setPreviewTargetIdentity(null);
-          document.body.style.userSelect = "none";
-        }
-        setDraggingVoiceUser({
-          identity: occ.identity,
-          name: occ.name,
-          avatarColor: occ.avatarColor,
-          avatarUrl: occ.avatarUrl,
-          fromChannelId: channel.id,
-          fromChannelSlug: channel.slug,
-          x: ev.clientX,
-          y: ev.clientY,
-        });
-        const hit = document.elementFromPoint(ev.clientX, ev.clientY) as HTMLElement | null;
-        const dropHost = hit?.closest<HTMLElement>("[data-voice-drop-channel-id]");
-        const targetId = dropHost?.dataset.voiceDropChannelId ?? null;
-        const validTargetId = targetId && targetId !== channel.id ? targetId : null;
-        currentTargetId = validTargetId;
-        setDropVoiceChannelId(validTargetId);
-      };
-
-      const onUp = () => {
-        cleanup();
-        if (!active) return;
-        suppressNextVoiceUserClickRef.current = true;
-        window.setTimeout(() => {
-          suppressNextVoiceUserClickRef.current = false;
-        }, 0);
-        setDraggingVoiceUser(null);
-        setDropVoiceChannelId(null);
-
-        if (!currentTargetId) return;
-        const targetChannel = accessibleServerChannels.find(
-          (c) => c.id === currentTargetId && c.type === "voice"
-        );
-        if (!targetChannel) return;
-
-        if (occ.identity === user.id) {
-          selectChannel(targetChannel.id);
-          handleJoinVoiceChannel(targetChannel);
-        } else if (canMoveMembers) {
-          void voice.moveParticipant(occ.identity, targetChannel.id, channel.slug);
-        }
-      };
-
-      const onCancel = () => {
-        cleanup();
-        if (active) {
-          setDraggingVoiceUser(null);
-          setDropVoiceChannelId(null);
-        }
-      };
-
-      const onKeyDown = (ev: KeyboardEvent) => {
-        if (ev.key === "Escape") onCancel();
-      };
-
-      voiceDragCleanupRef.current = cleanup;
-      window.addEventListener("pointermove", onMove);
-      window.addEventListener("pointerup", onUp);
-      window.addEventListener("pointercancel", onCancel);
-      window.addEventListener("keydown", onKeyDown);
-    }
 
     return (
       <li
@@ -3433,8 +3478,9 @@ function WorkspaceInner({
                 <button
                   type="button"
                   data-popover-trigger="user-profile"
+                  data-stream-preview={isLiveHere && occ.isScreenSharing && occ.identity !== user.id ? occ.identity : undefined}
                   onPointerDown={
-                    canDragOccupant ? (e) => startVoiceOccupantDrag(e, occ) : undefined
+                    canDragOccupant ? (e) => startVoiceOccupantDrag(e, channel, occ) : undefined
                   }
                   onClick={(e) => {
                     if (suppressNextVoiceUserClickRef.current) {
@@ -4446,7 +4492,7 @@ function WorkspaceInner({
                     </div>
                   </div>
                 ) : (
-                  <div className="relative flex h-12 w-full items-center justify-between border-b border-white/[0.07] px-3.5 text-left transition-colors hover:bg-white/[0.03]">
+                  <div className="siq-server-heading relative flex w-full items-center justify-between border-b border-white/[0.07] px-3.5 text-left transition-colors hover:bg-white/[0.03]">
                     <button
                       type="button"
                       aria-expanded={serverDropdownOpen}
@@ -4846,118 +4892,12 @@ function WorkspaceInner({
             )}
           </AnimatePresence>
 
-          {/* Persistent Full-Width Bottom Profile Dock (edge-to-edge nameplate, zero outer padding gap) */}
           <div className="siq-profile-dock">
-            <div
-              className={`siq-profile-card relative flex min-h-[58px] items-center justify-between gap-1 px-2.5 py-2 ${
-                user.profileStyle?.nameplate || user.profileStyle?.profileEffect
-                  ? "siq-on-dark-cosmetic"
-                  : ""
-              }`}
-            >
-              {(user.profileStyle?.nameplate || user.profileStyle?.profileEffect) && (
-                <span className="pointer-events-none absolute inset-0 overflow-hidden rounded-[inherit]">
-                  <NameplateLayer
-                    nameplate={user.profileStyle?.nameplate ?? user.profileStyle?.profileEffect}
-                    animate
-                  />
-                </span>
-              )}
-              <button
-                type="button"
-                data-popover-trigger="status-picker"
-                onClick={() => setStatusPickerOpen((v) => !v)}
-                title="Set status & custom activity"
-                className="siq-press relative z-[1] flex min-w-0 flex-1 items-center gap-2.5 rounded-[var(--siq-r-sm)] px-1.5 py-1 text-left hover:bg-white/[0.06]"
-              >
-                <span className="inline-flex shrink-0 items-center justify-center leading-none">
-                  <Avatar
-                    name={user.displayName}
-                    color={user.avatarColor}
-                    avatarUrl={user.avatarUrl}
-                    size="md"
-                    status={
-                      user.presenceStatus === "invisible" ? "offline" : user.presenceStatus
-                    }
-                    ringClassName="ring-[#141519]"
-                    decoration={user.profileStyle?.avatarDecoration}
-                    animateDecoration
-                  />
-                </span>
-                <div className="min-w-0">
-                  <p dir="auto" className="truncate text-[13px] font-semibold text-zinc-100">
-                    <StyledDisplayName
-                      name={user.displayName}
-                      styleConfig={user.profileStyle?.displayNameStyle}
-                    />
-                  </p>
-                  <p dir="auto" className="truncate text-[11px] font-medium text-zinc-400">
-                    {user.customActivity ||
-                      (user.presenceStatus === "idle"
-                        ? "Idle"
-                        : user.presenceStatus === "dnd"
-                          ? "Do Not Disturb"
-                          : user.presenceStatus === "invisible"
-                            ? "Invisible"
-                            : `@${user.username}`)}
-                  </p>
-                </div>
-              </button>
-
-              <div className="relative z-[1] flex shrink-0 items-center gap-1">
-                <button
-                  type="button"
-                  onClick={() => void voice.toggleMute()}
-                  title={voice.isMuted ? "Unmute" : "Mute"}
-                  aria-label={voice.isMuted ? "Unmute microphone" : "Mute microphone"}
-                  aria-pressed={voice.isMuted}
-                  className={`siq-icon-btn siq-icon-btn-sm ${
-                    voice.isMuted
-                      ? "!bg-rose-500/30 !text-rose-300 hover:!bg-rose-500/45"
-                      : user.profileStyle?.nameplate || user.profileStyle?.profileEffect
-                        ? "!bg-black/35 !text-zinc-100 hover:!bg-black/55"
-                        : "hover:!bg-white/[0.1]"
-                  }`}
-                >
-                  {voice.isMuted ? <MicOff className="size-4" /> : <Mic className="size-4" />}
-                </button>
-                <QuickAudio section="input" settings={() => openSettings("voice")} />
-                <button
-                  type="button"
-                  onClick={() => void voice.toggleDeafen()}
-                  title={voice.isDeafened ? "Undeafen" : "Deafen"}
-                  aria-label={voice.isDeafened ? "Undeafen" : "Deafen"}
-                  aria-pressed={voice.isDeafened}
-                  className={`siq-icon-btn siq-icon-btn-sm ${
-                    voice.isDeafened
-                      ? "!bg-rose-500/30 !text-rose-300 hover:!bg-rose-500/45"
-                      : user.profileStyle?.nameplate || user.profileStyle?.profileEffect
-                        ? "!bg-black/35 !text-zinc-100 hover:!bg-black/55"
-                        : "hover:!bg-white/[0.1]"
-                  }`}
-                >
-                  {voice.isDeafened ? (
-                    <HeadphoneOff className="size-4" />
-                  ) : (
-                    <Headphones className="size-4" />
-                  )}
-                </button>
-                <QuickAudio section="output" settings={() => openSettings("voice")} />
-                <button
-                  type="button"
-                  onClick={() => openSettings("account")}
-                  title="Settings"
-                  aria-label="Settings"
-                  className={`siq-icon-btn siq-icon-btn-sm ${
-                    user.profileStyle?.nameplate || user.profileStyle?.profileEffect
-                      ? "!bg-black/35 !text-zinc-100 hover:!bg-black/55"
-                      : "hover:!bg-white/[0.1]"
-                  }`}
-                >
-                  <Settings aria-hidden="true" className="size-4" />
-                </button>
-              </div>
-            </div>
+            <ProfileDock
+              user={user}
+              onStatus={() => setStatusPickerOpen((v) => !v)}
+              onSettings={() => openSettings("account")}
+            />
           </div>
           </div>
           </motion.div>
@@ -5261,12 +5201,19 @@ function WorkspaceInner({
                     <UserPlus size={17} />
                   </button>
                 )}
+                {voiceChat && (
+                  <button type="button" className="siq-icon-btn" title="Channel chat" aria-label="Channel chat"
+                    aria-pressed={chatOpen} aria-controls="voice-channel-chat" onClick={toggleChat}>
+                    <MessageSquare size={17} />
+                  </button>
+                )}
                 <button type="button" className="siq-icon-btn !hidden lg:!flex" aria-label="Members"
                   title={showMembersRail && !musicOpen ? "Hide members" : "Show members"}
                   aria-pressed={showMembersRail && !musicOpen}
                   onClick={() => {
                     closeHeaderPanel();
                     if (musicOpen) closeMusic();
+                    setChatId(null);
                     updateAppPrefs({ showMembersSidebar: musicOpen || !showMembersRail });
                   }}>
                   <Users size={17} />
@@ -5449,25 +5396,7 @@ function WorkspaceInner({
             />
           ) : activeChannel ? (
             activeChannel.type === "text" ? (
-              <TextChannelView
-                channel={activeChannel}
-                currentUser={user}
-                members={members}
-                mentionMembers={channelMentionMembers}
-                blobReady={capabilities.blobReady}
-                canSendMessages={
-                  myServerPermissions.administrator || myServerPermissions.sendMessages
-                }
-                canManageMessages={
-                  myServerPermissions.administrator || myServerPermissions.manageMessages
-                }
-                density={appPrefs.messageDensity}
-                textScale={appPrefs.textScale}
-                jumpTarget={jumpTarget}
-                unpinnedEvent={unpinnedEvent}
-                onOpenUserProfile={openEnrichedProfilePopover}
-                onMessagesSeen={handleMessagesSeen}
-              />
+              renderMessages(activeChannel)
             ) : (
               <VoiceStage
                 channel={activeChannel}
@@ -5484,13 +5413,16 @@ function WorkspaceInner({
                   handleJoinVoiceChannel(ch, watchIdentity)
                 }
                 onLeaveVoiceChannel={handleLeaveVoiceChannel}
-                moveTargets={
-                  myServerPermissions.administrator || myServerPermissions.moveMembers
-                    ? accessibleServerChannels
-                        .filter((c) => c.type === "voice" && c.id !== activeChannel.id)
-                        .map((c) => ({ id: c.id, name: c.name }))
-                    : undefined
-                }
+                onParticipantDrag={(event, p) => startVoiceOccupantDrag(event, activeChannel, p)}
+                suppressClick={() => suppressNextVoiceUserClickRef.current}
+                onParticipantMenu={(event, p) => handleUserContextMenu(event, {
+                  id: p.identity, displayName: p.name, avatarUrl: p.avatarUrl,
+                  avatarColor: p.avatarColor, role: p.role, username: p.username,
+                }, { voiceRoomSlug: activeChannel.slug, allowVolumeControl: true })}
+                onInvite={activeServer && canCreateInvites ? () => openServerInvites(activeServer) : undefined}
+                onChat={toggleChat}
+                previews={callPreviews}
+                togglePreviews={() => setCallPreviews(v => !v)}
               />
             )
           ) : (
@@ -5531,6 +5463,28 @@ function WorkspaceInner({
                 preview={musicPreview}
                 join={(ch) => handleJoinVoiceChannel(ch)}
               />
+            ) : chatOpen && activeChannel ? (
+              <motion.aside id="voice-channel-chat" key={"chat-" + activeChannel.id}
+                aria-label="Voice channel chat" className="studioChannelChat"
+                initial={{ opacity: 0, x: 18 }} animate={{ opacity: 1, x: 0 }}
+                exit={{ opacity: 0, x: 18 }} transition={{ duration: 0.16 }}>
+                <div className="studioChatHead">
+                  <MessageSquare size={16} /><strong className="min-w-0 flex-1 truncate">{activeChannel.name}</strong>
+                  <ChannelHeaderTools
+                    open={headerPanel === "pins"}
+                    onToggle={() => toggleHeaderPanel("pins")}
+                    onClose={closeHeaderPanel}
+                    channelId={activeChannel.id}
+                    channelName={activeChannel.name}
+                    currentUser={user}
+                    members={members}
+                    onJumpToMessage={(messageId) => setJumpTarget({ messageId, nonce: Date.now() })}
+                    onMessageUnpinned={(messageId) => setUnpinnedEvent({ messageId, nonce: Date.now() })}
+                  />
+                  <button className="siq-icon-btn" onClick={toggleChat} aria-label="Close channel chat"><X size={16}/></button>
+                </div>
+                {renderMessages(activeChannel)}
+              </motion.aside>
             ) : showMembersRail ? (
               <motion.aside
                 key="server-members"
@@ -6043,14 +5997,20 @@ function WorkspaceInner({
         onOpenDm={(uid) => void handleStartDm(uid)}
       />
 
-      {/* Hover stream preview popover removed to keep RAM & GPU usage minimal */}
+      <StreamHoverPreview watch={(id, channelId) => void handleWatchUserStream(id, channelId)} />
+      {voiceChat && isViewingActiveVoiceStage && !chatOpen && callPreviews && callNotice && callNotice.channelId === activeChannel?.id && (
+        <button type="button" className="studioCallNotice siq-float" onClick={toggleChat}>
+          <MessageSquare size={16}/><strong>{callNotice.authorDisplayName}</strong>
+          <span dir="auto" className="truncate">{callNotice.content || "Sent an attachment"}</span>
+        </button>
+      )}
 
       {floatingMiniSharer && voice.activeChannel && (
         <FloatingScreenShareMini
           sharer={floatingMiniSharer}
           channelName={voice.activeChannel.name}
           members={members}
-          onDismissLocal={() => {}}
+          onDismissLocal={() => voice.setWatchTargetIdentity(null)}
           onReturnToVoice={() => {
             const ch = voice.activeChannel;
             if (!ch) return;

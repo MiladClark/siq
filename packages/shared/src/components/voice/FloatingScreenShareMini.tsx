@@ -17,6 +17,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { CapsuleSlider } from "../ui/CapsuleSlider";
 import { Avatar } from "@siq/shared/components/ui/Avatar";
 import { BarVisualizer } from "@siq/shared/components/ui/BarVisualizer";
 import {
@@ -169,7 +170,7 @@ export function FloatingScreenShareMini({
 
   function startDrag(e: ReactPointerEvent<HTMLDivElement>) {
     if (e.button !== 0) return;
-    if ((e.target as HTMLElement).closest("button, [data-resize-handle]")) return;
+    if ((e.target as HTMLElement).closest("button, [role=slider], [data-resize-handle]")) return;
     e.preventDefault();
     e.currentTarget.setPointerCapture(e.pointerId);
     gestureRef.current = {
@@ -277,7 +278,7 @@ export function FloatingScreenShareMini({
         if ((e.target as HTMLElement).closest("button, [data-resize-handle]")) return;
         onReturnToVoice();
       }}
-      className={`siq-float fixed z-[85] select-none overflow-visible rounded-[var(--siq-r-lg)] border border-white/[0.12] bg-black shadow-[0_24px_64px_-16px_rgba(0,0,0,0.88)] ${
+      className={`studioMini siq-float fixed z-[85] select-none overflow-visible rounded-[var(--siq-r-lg)] border border-white/[0.12] bg-black shadow-[0_24px_64px_-16px_rgba(0,0,0,0.88)] ${
         interacting === "drag" ? "cursor-grabbing" : "cursor-grab"
       }`}
     >
@@ -323,6 +324,23 @@ export function FloatingScreenShareMini({
             </span>
           </div>
 
+        </div>
+
+        {/* Bottom bar: channel hint + viewer count */}
+        <div
+          className={`studioMiniFoot pointer-events-none absolute inset-x-0 bottom-0 flex items-center justify-between gap-2 bg-gradient-to-t from-black/75 via-black/30 to-transparent px-2.5 pb-2 pt-6 transition-opacity duration-150 ${
+            showOverlay ? "opacity-100" : "opacity-0"
+          }`}
+        >
+          <button type="button" className="pointer-events-auto min-w-0 flex-1 truncate text-left text-xs" onClick={onReturnToVoice}>
+            {channelName}
+          </button>
+          {!sharer.isLocal && sharer.screenAudioTrack && (
+            <div className="pointer-events-auto w-16">
+              <CapsuleSlider aria-label="Stream volume" min={0} max={2} step={0.05} value={streamAudioVol}
+                onChange={v => { if (v > 0) prevVolRef.current = v; setUserVolume(streamAudioKey, v); }} />
+            </div>
+          )}
           <div className="pointer-events-auto flex shrink-0 items-center gap-1">
             {!sharer.isLocal && sharer.screenAudioTrack && (
               <button
@@ -369,17 +387,7 @@ export function FloatingScreenShareMini({
               <X className="size-3.5" />
             </button>
           </div>
-        </div>
 
-        {/* Bottom bar: channel hint + viewer count */}
-        <div
-          className={`pointer-events-none absolute inset-x-0 bottom-0 flex items-end justify-between gap-2 bg-gradient-to-t from-black/75 via-black/30 to-transparent px-2.5 pb-2 pt-6 transition-opacity duration-150 ${
-            showOverlay ? "opacity-100" : "opacity-0"
-          }`}
-        >
-          <span dir="auto" className="truncate text-[10.5px] font-medium text-zinc-300/90">
-            {channelName}
-          </span>
           {sharer.isLocal && (
             <button
               type="button"

@@ -200,8 +200,7 @@ interface VoiceContextValue {
   serverMuteParticipant: (targetIdentity: string, roomName?: string) => Promise<void>;
   watchTargetIdentity: string | null;
   setWatchTargetIdentity: (identity: string | null) => void;
-  previewTargetIdentity: string | null;
-  setPreviewTargetIdentity: (identity: string | null) => void;
+  sendCallReaction: (emoji: string) => Promise<void>;
   joinVoiceChannel: (channel: ChannelItem, options?: JoinVoiceOptions) => Promise<void>;
   leaveVoiceChannel: (options?: { silent?: boolean }) => Promise<void>;
   toggleMute: () => Promise<void>;
@@ -297,7 +296,7 @@ function buildNativeParticipantView(
         ? (native.getVideoTrack(p.cameraTrackKey) as unknown as Track | null)
         : null,
     screenTrack:
-      !p.isLocal && p.isScreenSharing && p.screenTrackKey
+      p.isScreenSharing && p.screenTrackKey
         ? (native.getVideoTrack(p.screenTrackKey) as unknown as Track | null)
         : null,
     micAudioTrack: null,
@@ -435,6 +434,11 @@ function getAudioPublishOptions(voiceAudio: VoiceAudioSettings) {
   };
 }
 
+function receiveCallReaction(channelId?: string, sender?: string, emoji?: string) {
+  if (!channelId || !sender || typeof emoji !== "string" || emoji.length > 32) return;
+  window.dispatchEvent(new CustomEvent("siq:reaction", { detail: { channelId, sender, emoji } }));
+}
+
 export function VoiceProvider({
   children,
   onOccupancyChanged,
@@ -507,18 +511,16 @@ export function VoiceProvider({
   const [participants, setParticipants] = useState<VoiceParticipantView[]>([]);
   const [activeSpeakerIds, setActiveSpeakerIds] = useState<Set<string>>(new Set());
   const [networkStats, setNetworkStats] = useState<VoiceNetworkStats>(EMPTY_NETWORK_STATS);
-  const [watchTargetIdentity, setWatchTargetIdentity] = useState<string | null>(null);
+  const [watchTargetIdentity, setWatchState] = useState<string | null>(null);
   const watchTargetIdentityRef = useRef<string | null>(null);
-  watchTargetIdentityRef.current = watchTargetIdentity;
+  // Track events can arrive between an action and the next React render.
+  const setWatchTargetIdentity = useCallback((identity: string | null) => {
+    watchTargetIdentityRef.current = identity;
+    setWatchState(identity);
+  }, []);
   const localIdentityRef = useRef<string | null>(null);
   const localIsScreenSharingRef = useRef(false);
   const pendingAutoWatchLocalRef = useRef(false);
-  const [previewTargetIdentity] = useState<string | null>(null);
-  const setPreviewTargetIdentity = useCallback(() => {
-    // Screen share hover/self previews are disabled to keep RAM & GPU usage minimal.
-  }, []);
-  const previewTargetIdentityRef = useRef<string | null>(null);
-  previewTargetIdentityRef.current = previewTargetIdentity;
   const activeChannelRef = useRef<ChannelItem | null>(null);
   activeChannelRef.current = activeChannel;
   const leaveVoiceChannelRef = useRef<(options?: { silent?: boolean }) => Promise<void>>(
@@ -775,14 +777,28 @@ export function VoiceProvider({
   const activeSpeakerIdsRef = useRef<Set<string>>(activeSpeakerIds);
   activeSpeakerIdsRef.current = activeSpeakerIds;
 
+  const sendCallReaction = useCallback(async (emoji: string) => {
+    const channelId = activeChannelRef.current?.id;
+    if (!channelId) return;
+    const payload = JSON.stringify({ type: "siq-reaction", emoji, channelId });
+    const native = voiceControls?.nativeEngine;
+    if (native && nativeActiveRef.current) await native.publishData(payload, true);
+    else if (roomRef.current) {
+      await roomRef.current.localParticipant.publishData(new TextEncoder().encode(payload), { reliable: true });
+    } else throw new Error("Voice disconnected");
+  }, []);
+
   /** On-demand screen share subscription: always subscribe to Mic & Camera,
    *  and ONLY subscribe to remote ScreenShare video/audio when the user explicitly
-   *  watches (or hovers to preview) that stream — guaranteeing 0 background video bandwidth. */
+   *  chooses to watch that stream. */
   const syncTrackSubscriptions = useCallback(
-    (room: Room | null, watchIdentity: string | null, previewIdentity: string | null = null) => {
+    (room: Room | null, watchIdentity: string | null) => {
       if (!room || room.state !== ConnectionState.Connected) return;
 
-      room.remoteParticipants.forEach((rp: RemoteParticipant) => {
+      // Release the outgoing screen before requesting its replacement, regardless of join order.
+      const peers = Array.from(room.remoteParticipants.values());
+      peers.sort((a, b) => Number(a.identity === watchIdentity) - Number(b.identity === watchIdentity));
+      peers.forEach((rp: RemoteParticipant) => {
         rp.trackPublications.forEach((pub) => {
           const remotePub = pub as RemoteTrackPublication;
           const isScreenVideo = remotePub.source === Track.Source.ScreenShare;
@@ -790,17 +806,13 @@ export function VoiceProvider({
           const isScreen = isScreenVideo || isScreenAudio;
 
           if (isScreen) {
-            const isWatching = watchIdentity === rp.identity;
-            const isPreviewing = !isWatching && isScreenVideo && previewIdentity === rp.identity;
-            const shouldSubscribe = isWatching || isPreviewing;
-
-            if (shouldSubscribe) {
+            if (watchIdentity === rp.identity) {
               if (!remotePub.isDesired) {
                 remotePub.setSubscribed(true);
               }
               if (remotePub.isSubscribed && isScreenVideo) {
                 try {
-                  remotePub.setVideoQuality(isWatching ? VideoQuality.HIGH : VideoQuality.LOW);
+                  remotePub.setVideoQuality(VideoQuality.HIGH);
                 } catch {
                   // ignore if track isn't simulcast
                 }
@@ -823,10 +835,10 @@ export function VoiceProvider({
     if (connectionState === ConnectionState.Connected) {
       const native = voiceControls?.nativeEngine;
       if (native && nativeActiveRef.current) {
-        void native.setWatchTargets(watchTargetIdentity, previewTargetIdentity);
+        void native.setWatchTargets(watchTargetIdentity);
         return;
       }
-      syncTrackSubscriptions(roomRef.current, watchTargetIdentity, previewTargetIdentity);
+      syncTrackSubscriptions(roomRef.current, watchTargetIdentity);
       const room = roomRef.current;
       if (room) {
         const watchingRemote =
@@ -838,7 +850,7 @@ export function VoiceProvider({
           .catch(() => {});
       }
     }
-  }, [connectionState, previewTargetIdentity, syncTrackSubscriptions, watchTargetIdentity]);
+  }, [connectionState, syncTrackSubscriptions, watchTargetIdentity]);
 
   const syncParticipants = useCallback(() => {
     const room = roomRef.current;
@@ -905,6 +917,7 @@ export function VoiceProvider({
     });
 
     if (pendingAutoWatchLocalRef.current && localView.isScreenSharing) {
+      setWatchTargetIdentity(localView.identity);
       pendingAutoWatchLocalRef.current = false;
     }
 
@@ -997,6 +1010,13 @@ export function VoiceProvider({
         setActiveNativeScreenTarget(null);
         return;
       }
+      const selected = watchTargetIdentityRef.current;
+      if (mappedState === ConnectionState.Connected && selected &&
+          selected !== localIdentityRef.current && !snap.participants.some(
+            p => p.identity === selected && p.isScreenSharing
+          )) {
+        setWatchTargetIdentity(null);
+      }
       const speakers = activeSpeakerIdsRef.current;
       const liveMap = new Map<string, VoiceParticipantView>();
       let localParticipantView: VoiceParticipantView | null = null;
@@ -1025,6 +1045,7 @@ export function VoiceProvider({
         return ordered;
       });
       if (pendingAutoWatchLocalRef.current && localParticipantView?.isScreenSharing) {
+        setWatchTargetIdentity(localParticipantView.identity);
         pendingAutoWatchLocalRef.current = false;
       }
       setIsMuted(snap.isMuted);
@@ -1099,12 +1120,18 @@ export function VoiceProvider({
           if (!active) return;
           try {
             const msg = JSON.parse(payloadJson) as {
+              emoji?: string;
+              sender?: string;
               type?: string;
               byDisplayName?: string;
               channelId?: string;
               serverId?: string;
               channelName?: string;
             };
+            if (msg.type === "siq-reaction") {
+              receiveCallReaction(msg.channelId, msg.sender, msg.emoji);
+              return;
+            }
             if (msg.type === "siq-music") {
               window.dispatchEvent(new CustomEvent("siq:music-sync", { detail: msg.channelId }));
               return;
@@ -2204,8 +2231,9 @@ export function VoiceProvider({
 
   const joinVoiceChannel = useCallback(
     async (channel: ChannelItem, options?: JoinVoiceOptions) => {
-      if (options?.watchIdentity !== undefined) {
-        setWatchTargetIdentity(options.watchIdentity);
+      // Joining another room never carries a previous room's screen subscription.
+      if (channel.id !== activeChannelRef.current?.id || options?.watchIdentity !== undefined) {
+        setWatchTargetIdentity(options?.watchIdentity ?? null);
       }
 
       if (joinRequestRef.current?.channelId === channel.id) return;
@@ -2394,11 +2422,8 @@ export function VoiceProvider({
           );
           switchingRef.current = false;
           playSound("join");
-          if (watchTargetIdentityRef.current || previewTargetIdentityRef.current) {
-            void native.setWatchTargets(
-              watchTargetIdentityRef.current,
-              previewTargetIdentityRef.current
-            );
+          if (watchTargetIdentityRef.current) {
+            void native.setWatchTargets(watchTargetIdentityRef.current);
           }
           await refreshDevices();
           if (attemptId !== joinAttemptIdRef.current) return;
@@ -2446,27 +2471,20 @@ export function VoiceProvider({
             setConnectionState(state);
             if (state === ConnectionState.Connected) {
               switchingRef.current = false;
-              syncTrackSubscriptions(
-                room,
-                watchTargetIdentityRef.current,
-                previewTargetIdentityRef.current
-              );
+              syncTrackSubscriptions(room, watchTargetIdentityRef.current);
               syncParticipants();
             }
           })
           .on(RoomEvent.ParticipantConnected, () => {
             if (roomRef.current !== room) return;
             playSound("peer-join");
-            syncTrackSubscriptions(
-              room,
-              watchTargetIdentityRef.current,
-              previewTargetIdentityRef.current
-            );
+            syncTrackSubscriptions(room, watchTargetIdentityRef.current);
             syncParticipants();
             onOccupancyChanged?.();
           })
-          .on(RoomEvent.ParticipantDisconnected, () => {
+          .on(RoomEvent.ParticipantDisconnected, (peer) => {
             if (roomRef.current !== room) return;
+            if (watchTargetIdentityRef.current === peer.identity) setWatchTargetIdentity(null);
             playSound("peer-leave");
             syncParticipants();
             onOccupancyChanged?.();
@@ -2479,23 +2497,29 @@ export function VoiceProvider({
             if (pub.source === Track.Source.ScreenShare) {
               playSound("stream-start");
             }
-            syncTrackSubscriptions(
-              room,
-              watchTargetIdentityRef.current,
-              previewTargetIdentityRef.current
-            );
+            syncTrackSubscriptions(room, watchTargetIdentityRef.current);
             syncParticipants();
             onOccupancyChanged?.();
           })
-          .on(RoomEvent.TrackUnpublished, (pub) => {
+          .on(RoomEvent.TrackUnpublished, (pub, peer) => {
             if (roomRef.current !== room) return;
             if (pub.source === Track.Source.ScreenShare) {
+              if (watchTargetIdentityRef.current === peer.identity) setWatchTargetIdentity(null);
               playSound("stream-stop");
             }
             syncParticipants();
             onOccupancyChanged?.();
           })
-          .on(RoomEvent.TrackSubscribed, handleRoomUpdate)
+          .on(RoomEvent.TrackSubscribed, (_track, pub, peer) => {
+            if (roomRef.current !== room) return;
+            // A previous Watch request may finish after a switch or Stop.
+            if ((pub.source === Track.Source.ScreenShare || pub.source === Track.Source.ScreenShareAudio)
+                && peer.identity !== watchTargetIdentityRef.current) {
+              pub.setSubscribed(false);
+              return;
+            }
+            handleRoomUpdate();
+          })
           .on(RoomEvent.TrackUnsubscribed, handleRoomUpdate)
           .on(RoomEvent.TrackMuted, handleRoomUpdate)
           .on(RoomEvent.ParticipantAttributesChanged, handleRoomUpdate)
@@ -2513,17 +2537,22 @@ export function VoiceProvider({
             syncParticipants();
             onOccupancyChanged?.();
           })
-          .on(RoomEvent.DataReceived, (payload: Uint8Array) => {
+          .on(RoomEvent.DataReceived, (payload: Uint8Array, sender?: RemoteParticipant) => {
             if (roomRef.current !== room) return;
             try {
               const decoded = new TextDecoder().decode(payload);
               const msg = JSON.parse(decoded) as {
+                emoji?: string;
                 type?: string;
                 byDisplayName?: string;
                 channelId?: string;
                 serverId?: string;
                 channelName?: string;
               };
+              if (msg.type === "siq-reaction") {
+                receiveCallReaction(msg.channelId, sender?.identity, msg.emoji);
+                return;
+              }
               if (msg.type === "siq-music") {
                 window.dispatchEvent(new CustomEvent("siq:music-sync", { detail: msg.channelId }));
                 return;
@@ -2665,6 +2694,7 @@ export function VoiceProvider({
         if (attemptId !== joinAttemptIdRef.current) return;
         request.controller.abort();
         switchingRef.current = false;
+        setWatchTargetIdentity(null);
         const msg = err instanceof Error ? err.message : "Failed to join voice channel.";
         setError(msg);
         const disconnect = disconnectCurrentRoom();
@@ -3192,7 +3222,7 @@ export function VoiceProvider({
         const enableSimulcast = supportsLowLayer && cfg.mode === "detail" && cfg.fps <= 30;
 
         const publishOpts = {
-          // A 360p layer lets hover previews and small tiles avoid pulling the full stream
+          // A lower simulcast layer is available for viewers who already chose Watch.
           simulcast: enableSimulcast,
           screenShareSimulcastLayers: enableSimulcast ? [ScreenSharePresets.h360fps15] : [],
           videoCodec,
@@ -3577,8 +3607,7 @@ export function VoiceProvider({
       serverMuteParticipant,
       watchTargetIdentity,
       setWatchTargetIdentity,
-      previewTargetIdentity,
-      setPreviewTargetIdentity,
+      sendCallReaction,
       joinVoiceChannel,
       leaveVoiceChannel,
       toggleMute,
@@ -3646,8 +3675,7 @@ export function VoiceProvider({
       moveParticipant,
       serverMuteParticipant,
       watchTargetIdentity,
-      previewTargetIdentity,
-      setPreviewTargetIdentity,
+      sendCallReaction,
       joinVoiceChannel,
       leaveVoiceChannel,
       toggleMute,
@@ -3679,7 +3707,7 @@ export function VoiceProvider({
                   outputDeviceId={selectedAudioOutput || undefined}
                 />
               )}
-              {p.screenAudioTrack && (
+              {!p.isLocal && p.identity === watchTargetIdentity && p.screenAudioTrack && (
                 <RemoteAudioPlayer
                   track={p.screenAudioTrack}
                   volume={

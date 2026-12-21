@@ -12,6 +12,7 @@ import {
   Wand2,
 } from "lucide-react";
 import { ColorPicker } from "../ui/ColorPicker";
+import { ProfileDock } from "./ProfileDock";
 import { useCallback, useEffect, useState } from "react";
 import { Avatar } from "@siq/shared/components/ui/Avatar";
 import {
@@ -506,7 +507,15 @@ export function ProfileStyleTab({
         </div>
 
         {/* Right: Live Preview (sticky while browsing large frame libraries) */}
-        <div className="space-y-3 lg:sticky lg:top-0 lg:self-start">
+        <div className="order-first min-w-0 space-y-3 lg:sticky lg:top-0 lg:order-last lg:self-start">
+          <section aria-label="Profile dock preview" className="space-y-2">
+            <h4 className="text-[11px] font-semibold uppercase tracking-wide text-zinc-400">
+              Profile dock
+            </h4>
+            <div className="overflow-hidden rounded-[var(--siq-r-md)] bg-[var(--siq-sidebar-bg)] ring-1 ring-[var(--siq-hairline)]">
+              <ProfileDock user={user} preview draft={draft} />
+            </div>
+          </section>
           <div
             className={`relative overflow-hidden rounded-[var(--siq-r-lg)] bg-[var(--siq-raised)] shadow-[0_16px_40px_rgba(0,0,0,0.5)] ${
               draft.profileEffect || cardTheme ? "siq-on-dark-cosmetic" : ""

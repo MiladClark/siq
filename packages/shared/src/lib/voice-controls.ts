@@ -185,7 +185,7 @@ export interface NativeVoiceBridge {
   setVideoInput(deviceId: string): Promise<boolean>;
   updateAudioConfig(config: NativeEngineAudioConfig): Promise<void>;
   setUserVolumes(volumes: Record<string, number>, outputVolumePct: number): Promise<void>;
-  setWatchTargets(watchIdentity: string | null, previewIdentity: string | null): Promise<void>;
+  setWatchTargets(watchIdentity: string | null): Promise<void>;
   startScreenShare(
     config: ScreenShareConfig,
     target: NativeScreenShareTarget

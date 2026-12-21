@@ -55,6 +55,7 @@ const byChar = new Map<string, Emoji>(),
     for (const [alt] of skins) byChar.set(alt, { ...row, char: alt });
     return row;
   });
+export const isBankEmoji = (value: string) => byChar.has(value);
 const initial = [
   "😂",
   "❤️",

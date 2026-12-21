@@ -501,7 +501,7 @@ class NativeVideoReceiver {
   closeUnwatchedScreenTracks(watchIdentity: string | null): void {
     const keepKey = watchIdentity ? `remote:${watchIdentity}:screen` : null;
     this.tracks.forEach((track, key) => {
-      if (key.endsWith(":screen") && key !== keepKey) {
+      if (key.startsWith("remote:") && key.endsWith(":screen") && key !== keepKey) {
         track.close();
         this.tracks.delete(key);
       }
@@ -612,14 +612,11 @@ export function createNativeVoiceBridge(): NativeVoiceBridge {
       await invoke("native_voice_set_volumes", { volumes, outputVolumePct });
     },
 
-    async setWatchTargets(
-      watchIdentity: string | null,
-      previewIdentity: string | null
-    ): Promise<void> {
+    async setWatchTargets(watchIdentity: string | null): Promise<void> {
       const { invoke } = await import("@tauri-apps/api/core");
       videoReceiver.closeUnwatchedScreenTracks(watchIdentity);
-      await invoke("native_voice_set_watch_targets", { watchIdentity, previewIdentity: null });
-      if (!watchIdentity && !previewIdentity) {
+      await invoke("native_voice_set_watch_targets", { watchIdentity });
+      if (!watchIdentity) {
         void invoke("desktop_trim_memory").catch(() => {});
       }
     },

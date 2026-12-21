@@ -1,9 +1,11 @@
 "use client";
 
-import { Monitor, Play } from "lucide-react";
-import type { Track } from "livekit-client";
+import { Play } from "lucide-react";
+import { LivePlaceholder } from "../ui/LivePlaceholder";
 import { motion } from "motion/react";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { useVoice } from "./VoiceProvider";
 import { Avatar, type AvatarStatus } from "@siq/shared/components/ui/Avatar";
 
 export interface StreamPreviewTarget {
@@ -15,7 +17,6 @@ export interface StreamPreviewTarget {
   channelId: string;
   channelName: string;
   startedAtMs: number | null;
-  liveScreenTrack: Track | null;
   anchorRect: {
     top: number;
     left: number;
@@ -33,27 +34,6 @@ function formatDuration(elapsedMs: number): string {
   const secs = totalSec % 60;
   const pad = (n: number) => String(n).padStart(2, "0");
   return hrs > 0 ? `${pad(hrs)}:${pad(mins)}:${pad(secs)}` : `${pad(mins)}:${pad(secs)}`;
-}
-
-function LivePreviewCanvas({ track }: { track: Track }) {
-  const ref = useRef<HTMLVideoElement | null>(null);
-  useEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    track.attach(el);
-    return () => {
-      track.detach(el);
-    };
-  }, [track]);
-  return (
-    <video
-      ref={ref}
-      autoPlay
-      playsInline
-      muted
-      className="h-full w-full object-cover"
-    />
-  );
 }
 
 export function StreamPreviewPopover({
@@ -75,9 +55,10 @@ export function StreamPreviewPopover({
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
 
   useEffect(() => {
+    if (!target.startedAtMs) return;
     const t = setInterval(() => setNowMs(Date.now()), 1000);
     return () => clearInterval(t);
-  }, []);
+  }, [target.startedAtMs]);
 
   useLayoutEffect(() => {
     const el = ref.current;
@@ -98,7 +79,7 @@ export function StreamPreviewPopover({
     if (top < pad) top = pad;
 
     setCoords({ top, left });
-  }, [target]);
+  }, [target.anchorRect]);
 
   const elapsedText = target.startedAtMs
     ? formatDuration(nowMs - target.startedAtMs)
@@ -126,7 +107,8 @@ export function StreamPreviewPopover({
       }}
       onMouseEnter={onMouseEnter}
       onMouseLeave={onMouseLeave}
-      className="siq-glass-liquid fixed z-[88] w-[292px] overflow-hidden rounded-2xl p-3"
+      data-stream-peek=""
+      className="siq-float fixed z-[88] w-[292px] max-w-[calc(100vw-24px)] overflow-hidden rounded-2xl p-3"
     >
       {/* Rose stage light spilling from the live badge */}
       <span
@@ -149,48 +131,13 @@ export function StreamPreviewPopover({
             {target.displayName}
           </span>
         </div>
-        <span className="inline-flex shrink-0 items-center gap-1.5 rounded-md bg-emerald-500/10 px-1.5 py-0.5 text-[11px] font-semibold tabular-nums text-emerald-300 ring-1 ring-inset ring-emerald-500/20">
-          <span aria-hidden="true" className="siq-live-dot !h-1.5 !w-1.5" />
+        <span className="siq-chip siq-chip-live tabular-nums">
+          <span aria-hidden="true" className="h-1 w-1 rounded-full bg-white" />
           {elapsedText}
         </span>
       </div>
 
-      {/* Streaming Now Row */}
-      <div className="relative mt-2.5 flex items-center justify-between px-0.5">
-        <span className="text-[11px] font-medium text-zinc-400">Streaming Now</span>
-        <span className="inline-flex items-center gap-1 rounded-md bg-gradient-to-r from-rose-500 to-rose-600 px-1.5 py-0.5 text-[9px] font-extrabold tracking-wider text-white shadow-[0_0_14px_rgba(244,63,94,0.55)]">
-          <span aria-hidden="true" className="h-1 w-1 animate-pulse rounded-full bg-white" />
-          LIVE
-        </span>
-      </div>
-
-      {/* Live Video Preview or Clean Stage Placeholder */}
-      <motion.div
-        initial={{ opacity: 0, scale: 0.97 }}
-        animate={{ opacity: 1, scale: 1 }}
-        transition={{ type: "spring", stiffness: 380, damping: 30, delay: 0.05 }}
-        className="relative mt-2 aspect-video w-full overflow-hidden rounded-xl bg-black shadow-[0_12px_28px_-14px_rgba(0,0,0,0.9)] ring-1 ring-white/[0.08]"
-      >
-        {target.liveScreenTrack ? (
-          <LivePreviewCanvas track={target.liveScreenTrack} />
-        ) : (
-          <div className="flex h-full w-full flex-col items-center justify-center gap-1.5 bg-[radial-gradient(90%_80%_at_50%_30%,rgb(var(--siq-accent-rgb)/0.1),transparent_70%),linear-gradient(180deg,rgba(255,255,255,0.03),rgba(0,0,0,0.4))] px-3 text-center">
-            <span className="mb-0.5 grid h-10 w-10 place-items-center rounded-xl bg-emerald-500/10 ring-1 ring-inset ring-emerald-500/25 shadow-[0_0_24px_-6px_rgb(var(--siq-accent-rgb)/0.6)]">
-              <Monitor className="h-5 w-5 text-emerald-300" />
-            </span>
-            <p className="text-xs font-medium text-zinc-200">
-              {target.displayName}&apos;s Screen
-            </p>
-            <p dir="auto" className="text-[10px] text-zinc-500">
-              in {target.channelName}
-            </p>
-          </div>
-        )}
-        <span
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-0 rounded-[inherit] bg-gradient-to-t from-black/35 via-transparent to-white/[0.04]"
-        />
-      </motion.div>
+      <div className="mt-2"><LivePlaceholder /></div>
 
       {/* Full-Width Watch Stream CTA */}
       <button
@@ -202,5 +149,72 @@ export function StreamPreviewPopover({
         <span>Watch Stream</span>
       </button>
     </motion.div>
+  );
+}
+
+/** Hover only exposes the channel status and an explicit Watch action. */
+export function StreamHoverPreview({ watch }: { watch: (id: string, channel: string) => void }) {
+  const { activeChannel, participants, watchTargetIdentity } = useVoice();
+  const [peek, setPeek] = useState<{ id: string; rect: DOMRect; anchor: HTMLElement } | null>(null);
+  const timer = useRef<number | undefined>(undefined);
+  const cancel = useCallback(() => window.clearTimeout(timer.current), []);
+  const clear = useCallback(() => {
+    cancel();
+    setPeek(null);
+  }, [cancel]);
+  const leave = useCallback(() => {
+    cancel();
+    timer.current = window.setTimeout(clear, 180);
+  }, [cancel, clear]);
+  const peer = peek && participants.find(p => p.identity === peek.id && !p.isLocal && p.isScreenSharing);
+  useEffect(() => {
+    if (peek && (!peer || !peek.anchor.isConnected)) clear();
+  }, [peek, peer, clear]);
+  useEffect(() => {
+    if (!activeChannel?.id || watchTargetIdentity) return;
+    const handle = (event: PointerEvent) => {
+      if (event.pointerType !== "mouse" || event.buttons || !(event.target instanceof Element)) return;
+      const el = event.target.closest<HTMLElement>("[data-stream-preview]");
+      if (!el || (event.relatedTarget instanceof Node && el.contains(event.relatedTarget))) return;
+      if (event.type === "pointerout") return leave();
+      cancel();
+      timer.current = window.setTimeout(() => {
+        const id = el.dataset.streamPreview;
+        if (!id || !el.isConnected || !el.matches(":hover")) return clear();
+        setPeek({ id, rect: el.getBoundingClientRect(), anchor: el });
+      }, 320);
+    };
+    const escape = (event: KeyboardEvent) => { if (event.key === "Escape") clear(); };
+    const down = (event: PointerEvent) => {
+      if (!(event.target instanceof Element && event.target.closest("[data-stream-peek]"))) clear();
+    };
+    document.addEventListener("pointerover", handle);
+    document.addEventListener("pointerout", handle);
+    document.addEventListener("pointerdown", down);
+    document.addEventListener("keydown", escape);
+    window.addEventListener("blur", clear);
+    window.addEventListener("scroll", clear, true);
+    return () => {
+      document.removeEventListener("pointerover", handle);
+      document.removeEventListener("pointerout", handle);
+      document.removeEventListener("pointerdown", down);
+      document.removeEventListener("keydown", escape);
+      window.removeEventListener("blur", clear);
+      window.removeEventListener("scroll", clear, true);
+      clear();
+    };
+  }, [activeChannel?.id, watchTargetIdentity, cancel, clear, leave]);
+  if (!peek || !peer || !activeChannel || watchTargetIdentity) return null;
+  return createPortal(
+    <StreamPreviewPopover key={peer.identity}
+      target={{
+        identity: peer.identity, displayName: peer.name, status: "online",
+        avatarColor: peer.avatarColor, avatarUrl: peer.avatarUrl,
+        channelId: activeChannel.id, channelName: activeChannel.name,
+        startedAtMs: null, anchorRect: peek.rect,
+      }}
+      onMouseEnter={cancel} onMouseLeave={leave}
+      onWatchStream={() => { clear(); watch(peer.identity, activeChannel.id); }}
+    />, document.body
   );
 }

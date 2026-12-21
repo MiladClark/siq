@@ -106,7 +106,6 @@ let session = null,
   link,
   rooms = {},
   target = null,
-  preview = null,
   level = {},
   epoch = 0;
 function update(patch = {}) {
@@ -221,12 +220,13 @@ function snapshot(scenes) {
     true,
   );
   own.cameraTrackKey = video("camera", link.camera);
+  own.screenTrackKey = video("local:screen", link.screen);
   const sample = (rooms[roomName] || [])
     .filter((u) => u.identity !== own.identity)
     .map((u) => {
       const p = participant(u);
-      p.hasScreenAudio = !!(p.isScreenSharing && sceneId(u));
-      p.screenTrackKey = video(u.identity, p.isScreenSharing && scenes[sceneId(u)]);
+      p.hasScreenAudio = target === u.identity && !!(p.isScreenSharing && sceneId(u));
+      p.screenTrackKey = video(u.identity, target === u.identity && p.isScreenSharing ? scenes[sceneId(u)] : null);
       return p;
     });
   const peers = link.peers.map((peer) => ({
@@ -238,9 +238,9 @@ function snapshot(scenes) {
     }),
     isMuted: !!peer.muted,
     hasMicAudio: !!peer.tracks.mic,
-    hasScreenAudio: !!peer.tracks.screen?.getAudioTracks().length,
+    hasScreenAudio: target === peer.id && !!peer.tracks.screen?.getAudioTracks().length,
     attributes: { watchingStream: peer.view },
-    screenTrackKey: video(peer.id, peer.tracks.screen),
+    screenTrackKey: video(peer.id, target === peer.id ? peer.tracks.screen : null),
     cameraTrackKey: video(peer.id + "-cam", peer.tracks.camera),
   }));
   handlers.onSnapshot({
@@ -268,7 +268,7 @@ export function Transport() {
     camera: s.videoInputId,
   };
   const room = session?.roomName,
-    who = target || preview;
+    who = target;
   const scene = sceneId(rooms[room]?.find((u) => u.identity === who && u.isScreenSharing));
   const scenes = useScenes(scene, matchMedia("(prefers-reduced-motion: reduce)").matches);
   const l = useLink(
@@ -281,7 +281,13 @@ export function Transport() {
       if (packet.msg.pcm) {
         if (!engine.deaf)
           playPcm(packet.msg.pcm, (packet.msg.gain * (engine.outputVolumePct ?? 100)) / 100);
-      } else handlers?.onData(packet.msg);
+      } else {
+        try {
+          const data = JSON.parse(packet.msg);
+          if (data.type === "siq-reaction") data.sender = packet.id;
+          handlers?.onData(JSON.stringify(data));
+        } catch { /* Ignore non-JSON packets. */ }
+      }
     },
     cfg,
   );
@@ -301,7 +307,7 @@ export function Transport() {
   }, [room]);
   useEffect(() => snapshot(scenes), [room, s, l.peers, l.camera, l.screen, l.mic, scenes]);
   useEffect(() => {
-    l.watchStream(target, target ? null : preview);
+    l.watchStream(target);
   }, [room, who, target]);
   const sceneAudio = useSceneAudio(target && scene && scenes[scene] ? scene : null);
   const audio = l.peers.find((x) => x.id === target)?.tracks.screen;
@@ -373,7 +379,7 @@ const nativeEngine = {
     await syncRooms();
     if (n !== epoch) throw Error("Room changed");
     const user = JSON.parse(p.token);
-    target = preview = null;
+    target = null;
     level = p.userVolumes || {};
     session = { roomName: user.roomName, user };
     update({ ...p, muted: p.startMuted, deaf: p.deafened });
@@ -385,9 +391,9 @@ const nativeEngine = {
     epoch++;
     session = null;
     speaking.clear();
-    target = preview = null;
+    target = null;
     tracks.clear();
-    link?.watchStream(null, null);
+    link?.watchStream(null);
     for (const key of ["mic", "camera", "screen"]) link?.drop(key);
     update();
     handlers?.onSnapshot({ connectionState: "disconnected", participants: [] });
@@ -425,10 +431,9 @@ const nativeEngine = {
     level = volumes;
     update({ outputVolumePct });
   },
-  async setWatchTargets(id, peek) {
-    if (id === target && preview === peek) return;
+  async setWatchTargets(id) {
+    if (id === target) return;
     target = id;
-    preview = peek;
     update();
   },
   async listScreenSources() {

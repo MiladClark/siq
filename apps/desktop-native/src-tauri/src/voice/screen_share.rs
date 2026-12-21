@@ -742,6 +742,26 @@ mod imp {
                     let started_at = Instant::now();
                     let mut last_ts_us: i64 = 0;
                     let mut last_preview_at: Option<Instant> = None;
+                    // Downscale only the local copy. Never alter the outgoing encoder frame.
+                    let mut preview = |frame: &mut VideoFrame<I420Buffer>, force: bool| {
+                        if !enc_preview_enabled.load(Ordering::Relaxed) || !enc_preview.has_clients()
+                            || (!force && last_preview_at.is_some_and(|t| t.elapsed() < Duration::from_millis(100))) {
+                            return;
+                        }
+                        let buf = &mut frame.buffer;
+                        let scale = (960.0 / buf.width().max(buf.height()) as f64).min(1.0);
+                        let scaled;
+                        let image = if scale < 1.0 {
+                            let dim = |v: u32| ((v as f64 * scale) as i32 & !1).max(2);
+                            scaled = buf.scale(dim(buf.width()), dim(buf.height()));
+                            &scaled
+                        } else { buf };
+                        let (sy, su, sv) = image.strides();
+                        let (y, u, v) = image.data();
+                        enc_preview.push_i420(LOCAL_SCREEN_TRACK_KEY, image.width(), image.height(),
+                            frame.timestamp_us, y, sy, u, su, v, sv);
+                        last_preview_at = Some(Instant::now());
+                    };
                     let mut last_sent_at: Option<Instant> = None;
                     let mut last_frame: Option<VideoFrame<I420Buffer>> = None;
 
@@ -806,17 +826,14 @@ mod imp {
                             let now = Instant::now();
                             let ts = next_monotonic_us(started_at, &mut last_ts_us);
 
-                            // Local self-preview is disabled to eliminate sharer RAM/GPU overhead;
-                            // viewers still receive the full-quality encoded stream via `sink.send`.
-                            let _ = (force_preview, &enc_preview_enabled, &enc_preview, &mut last_preview_at);
-
-                            let video_frame = VideoFrame {
+                            let mut video_frame = VideoFrame {
                                 rotation: VideoRotation::VideoRotation0,
                                 timestamp_us: ts,
                                 frame_metadata: None,
                                 buffer: final_buf,
                             };
                             sink.send(&video_frame);
+                            preview(&mut video_frame, force_preview);
                             last_frame = Some(video_frame);
                             last_sent_at = Some(now);
                             continue;
@@ -833,6 +850,7 @@ mod imp {
                                 let ts = next_monotonic_us(started_at, &mut last_ts_us);
                                 frame.timestamp_us = ts;
                                 sink.send(frame);
+                                preview(frame, force_preview);
                                 last_sent_at = Some(now);
                             }
                         }

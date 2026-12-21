@@ -10,7 +10,6 @@ import {
   Gamepad2,
   Headphones,
   MessageSquare,
-  Monitor,
   Play,
   Plus,
   Send,
@@ -20,7 +19,7 @@ import {
   Volume2,
   X,
 } from "lucide-react";
-import type { Track } from "livekit-client";
+import { LivePlaceholder } from "./LivePlaceholder";
 import { AnimatePresence, motion, type Variants } from "motion/react";
 import { FormEvent, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Avatar, type AvatarStatus } from "@siq/shared/components/ui/Avatar";
@@ -116,7 +115,6 @@ export interface ProfilePopoverTarget {
     avatarUrl?: string | null;
   }>;
   isScreenSharing?: boolean;
-  liveScreenTrack?: Track | null;
   anchorRect: {
     top: number;
     left: number;
@@ -139,27 +137,6 @@ interface UserProfilePopoverProps {
   onAcceptFriend?: (friendshipId: string) => void;
   onQuickMessage?: (userId: string, text: string) => Promise<void>;
   onOpenDm?: (userId: string) => void;
-}
-
-function MiniLiveVideo({ track }: { track: Track }) {
-  const ref = useRef<HTMLVideoElement | null>(null);
-  useEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    track.attach(el);
-    return () => {
-      track.detach(el);
-    };
-  }, [track]);
-  return (
-    <video
-      ref={ref}
-      autoPlay
-      playsInline
-      muted
-      className="h-full w-full object-cover"
-    />
-  );
 }
 
 function formatMemberSince(iso: string): string {
@@ -573,18 +550,7 @@ export function UserProfilePopover({
                         LIVE
                       </span>
                     </div>
-                    <div className="relative aspect-video w-full overflow-hidden rounded-xl bg-black ring-1 ring-white/[0.07]">
-                      {target.liveScreenTrack ? (
-                        <MiniLiveVideo track={target.liveScreenTrack} />
-                      ) : (
-                        <div className="flex h-full w-full flex-col items-center justify-center gap-1.5 bg-[radial-gradient(90%_80%_at_50%_30%,rgb(var(--siq-accent-rgb)/0.1),transparent_70%),linear-gradient(180deg,rgba(255,255,255,0.03),rgba(0,0,0,0.4))] text-zinc-500">
-                          <Monitor className="h-6 w-6 text-emerald-400/80 drop-shadow-[0_0_10px_rgb(var(--siq-accent-rgb)/0.6)]" />
-                          <span className="text-[11px] font-medium text-zinc-400">
-                            Live screen broadcast
-                          </span>
-                        </div>
-                      )}
-                    </div>
+                    <LivePlaceholder />
                   </div>
                 )}
 

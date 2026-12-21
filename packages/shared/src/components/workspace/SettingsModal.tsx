@@ -49,6 +49,7 @@ import { useSystemNotify } from "@siq/shared/components/ui/NotificationCenter";
 import { SelectDropdown } from "@siq/shared/components/ui/SelectDropdown";
 import { useDialogEscape } from "@siq/shared/lib/use-dialog-escape";
 import { useVoice } from "@siq/shared/components/voice/VoiceProvider";
+import { audioDeviceOptions } from "@siq/shared/lib/audio-device-options";
 import { LiveMicWaveform } from "@siq/shared/components/workspace/LiveMicWaveform";
 import { voiceControls } from "@/lib/voice-controls";
 import {
@@ -1298,13 +1299,7 @@ export function SettingsModal({
                                 value={voice.selectedAudioInput}
                                 onChange={(v) => void voice.setAudioInput(v)}
                                 icon={<Mic className="h-3.5 w-3.5" />}
-                                options={[
-                                  { value: "", label: "System Default", badge: "Auto" },
-                                  ...voice.devices.audioInputs.map((d) => ({
-                                    value: d.deviceId,
-                                    label: d.label || `Mic ${d.deviceId.slice(0, 6)}`,
-                                  })),
-                                ]}
+                                options={audioDeviceOptions(voice.devices.audioInputs, "Mic")}
                               />
                             </div>
 
@@ -1318,13 +1313,7 @@ export function SettingsModal({
                                 value={voice.selectedAudioOutput}
                                 onChange={(v) => voice.setAudioOutput(v)}
                                 icon={<Headphones className="h-3.5 w-3.5" />}
-                                options={[
-                                  { value: "", label: "System Default", badge: "Auto" },
-                                  ...voice.devices.audioOutputs.map((d) => ({
-                                    value: d.deviceId,
-                                    label: d.label || `Speaker ${d.deviceId.slice(0, 6)}`,
-                                  })),
-                                ]}
+                                options={audioDeviceOptions(voice.devices.audioOutputs, "Speaker")}
                               />
                             </div>
                           </div>

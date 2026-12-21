@@ -201,7 +201,6 @@ mod imp {
         muted: bool,
         deafened: bool,
         watch_identity: Option<String>,
-        preview_identity: Option<String>,
         screen_share: Option<ActiveScreenShare>,
         screen_share_updating: bool,
         camera: Option<ActiveCamera>,
@@ -255,7 +254,8 @@ mod imp {
                 let guard = call_arc.lock().await;
                 if let Some(ref active) = *guard {
                     if let Some(ref sc) = active.screen_share {
-                        sc.set_local_preview_enabled(focused);
+                        let local_id = active.room.local_participant().identity().0;
+                        sc.set_local_preview_enabled(focused && active.watch_identity.as_ref() == Some(&local_id));
                         return;
                     }
                 }
@@ -438,13 +438,15 @@ mod imp {
         fn apply_subscriptions(
             room: &Room,
             watch_identity: Option<&str>,
-            preview_identity: Option<&str>,
         ) {
             if room.connection_state() != ConnectionState::Connected {
                 return;
             }
 
-            for (_, rp) in room.remote_participants() {
+            let mut peers: Vec<_> = room.remote_participants().into_values().collect();
+            // Always release the previous screen subscriptions before switching.
+            peers.sort_by_key(|rp| Some(rp.identity().0.as_str()) == watch_identity);
+            for rp in peers {
                 let id = rp.identity().0;
                 for (_, pub_) in rp.track_publications() {
                     let is_screen_video = pub_.source() == TrackSource::Screenshare;
@@ -452,10 +454,8 @@ mod imp {
                     let is_screen = is_screen_video || is_screen_audio;
 
                     if is_screen {
-                        // Strict on-demand subscription: 0 bytes downloaded unless explicitly watching.
-                        let is_watching = watch_identity == Some(id.as_str());
-                        let _ = preview_identity;
-                        if is_watching {
+                        // Screen audio and video both require an explicit Watch action.
+                        if watch_identity == Some(id.as_str()) {
                             if !pub_.is_desired() {
                                 pub_.set_subscribed(true);
                             }
@@ -512,6 +512,12 @@ mod imp {
             pb_arc: &Arc<SyncMutex<Option<NativeAudioPlayback>>>,
             vs_clone: &LocalVideoFrameServer,
         ) {
+            // A late subscription event can arrive after switching or dismissing a stream.
+            if matches!(source, TrackSource::Screenshare | TrackSource::ScreenshareAudio)
+                && active.watch_identity.as_ref() != Some(&id)
+            {
+                return;
+            }
             match track {
                 RemoteTrack::Audio(audio_track) => {
                     let key = remote_audio_key(&id, source);
@@ -720,7 +726,7 @@ mod imp {
                 None
             };
 
-            Self::apply_subscriptions(&room, None, None);
+            Self::apply_subscriptions(&room, None);
 
             let latest_speakers = Arc::new(SyncMutex::new(HashSet::new()));
             let server_speakers = Arc::new(SyncMutex::new(HashSet::new()));
@@ -740,7 +746,6 @@ mod imp {
                 muted: req.start_muted,
                 deafened: req.deafened,
                 watch_identity: None,
-                preview_identity: None,
                 screen_share: None,
                 screen_share_updating: false,
                 camera,
@@ -781,7 +786,6 @@ mod imp {
                                     Self::apply_subscriptions(
                                         &active.room,
                                         active.watch_identity.as_deref(),
-                                        active.preview_identity.as_deref(),
                                     );
                                     Self::ensure_remote_track_tasks(active, &pb_arc, &vs_clone);
                                 }
@@ -808,7 +812,6 @@ mod imp {
                             Self::apply_subscriptions(
                                 &active.room,
                                 active.watch_identity.as_deref(),
-                                active.preview_identity.as_deref(),
                             );
                             Self::ensure_remote_track_tasks(active, &pb_arc, &vs_clone);
                             if active.mic_pub.is_none() {
@@ -840,7 +843,6 @@ mod imp {
                             Self::apply_subscriptions(
                                 &active.room,
                                 active.watch_identity.as_deref(),
-                                active.preview_identity.as_deref(),
                             );
                             Self::ensure_remote_track_tasks(active, &pb_arc, &vs_clone);
                             let _ = app_ev.emit(EV_PEER, "peer-join");
@@ -849,6 +851,9 @@ mod imp {
                         }
                         RoomEvent::ParticipantDisconnected(rp) => {
                             let id = rp.identity().0;
+                            if active.watch_identity.as_ref() == Some(&id) {
+                                active.watch_identity = None;
+                            }
                             active.server_speakers.lock().remove(&id);
                             active.signaled_speakers.lock().remove(&id);
                             let keys: Vec<String> = active
@@ -875,7 +880,6 @@ mod imp {
                             Self::apply_subscriptions(
                                 &active.room,
                                 active.watch_identity.as_deref(),
-                                active.preview_identity.as_deref(),
                             );
                             if publication.source() == TrackSource::Screenshare {
                                 let _ = app_ev.emit(EV_PEER, "stream-start");
@@ -883,8 +887,12 @@ mod imp {
                             let snap = Self::build_snapshot(active);
                             let _ = app_ev.emit(EV_STATE, snap);
                         }
-                        RoomEvent::TrackUnpublished { publication, .. } => {
+                        RoomEvent::TrackUnpublished { publication, participant } => {
                             if publication.source() == TrackSource::Screenshare {
+                                if active.watch_identity.as_ref() == Some(&participant.identity().0) {
+                                    active.watch_identity = None;
+                                    Self::apply_subscriptions(&active.room, None);
+                                }
                                 let _ = app_ev.emit(EV_PEER, "stream-stop");
                             }
                             let snap = Self::build_snapshot(active);
@@ -946,7 +954,14 @@ mod imp {
                             ..
                         } => {
                             if let Ok(text) = String::from_utf8(payload.as_ref().clone()) {
-                                if let Ok(v) = serde_json::from_str::<serde_json::Value>(&text) {
+                                if let Ok(mut v) = serde_json::from_str::<serde_json::Value>(&text) {
+                                    if v.get("type").and_then(|t| t.as_str()) == Some("siq-reaction") {
+                                        if let Some(rp) = participant {
+                                            v["sender"] = serde_json::Value::String(rp.identity().0);
+                                            let _ = app_ev.emit(EV_DATA, v.to_string());
+                                        }
+                                        continue;
+                                    }
                                     if v.get("type").and_then(|t| t.as_str())
                                         == Some("siq-speaking")
                                     {
@@ -1401,7 +1416,6 @@ mod imp {
         pub async fn set_watch_targets(
             &self,
             watch_identity: Option<String>,
-            preview_identity: Option<String>,
         ) {
             let attr_sync = {
                 let mut guard = self.call.lock().await;
@@ -1410,22 +1424,27 @@ mod imp {
                 };
                 let watch_changed = active.watch_identity != watch_identity;
                 active.watch_identity = watch_identity;
-                active.preview_identity = preview_identity;
+                if watch_changed {
+                    if let Some(sc) = active.screen_share.as_ref() {
+                        let local_id = active.room.local_participant().identity().0;
+                        sc.set_local_preview_enabled(
+                            self.window_focused.load(Ordering::Relaxed) && active.watch_identity.as_ref() == Some(&local_id),
+                        );
+                    }
+                }
                 Self::apply_subscriptions(
                     &active.room,
                     active.watch_identity.as_deref(),
-                    active.preview_identity.as_deref(),
                 );
 
                 // Immediately stop decoding & free buffers for any remote screen tracks no longer watched
                 let watch_ref = active.watch_identity.as_deref();
-                let preview_ref = active.preview_identity.as_deref();
                 let stale_keys: Vec<String> = active
                     .remote_tasks
                     .keys()
                     .filter(|k| {
                         if let Some(id) = k.strip_prefix("remote:").and_then(|s| s.strip_suffix(":screen")) {
-                            watch_ref != Some(id) && preview_ref != Some(id)
+                            watch_ref != Some(id)
                         } else if let Some(id) = k
                             .strip_prefix("remote:")
                             .and_then(|s| s.strip_suffix(":screen-audio"))
@@ -1451,7 +1470,15 @@ mod imp {
                     }
                 }
 
-                if watch_changed {
+                // A quick A → B → A can reuse a track before another subscribe event fires.
+                if active.watch_identity.is_some() {
+                    if let Some(ref vs) = *self.video_server.lock() {
+                        Self::ensure_remote_track_tasks(active, &self.playback, vs);
+                    }
+                }
+
+                // A stream-end event may already have cleared the target. Clear the viewer attribute too.
+                if watch_changed || active.watch_identity.is_none() {
                     Some((
                         active.room.clone(),
                         active.deafened,
@@ -1550,7 +1577,7 @@ mod imp {
                 &room,
                 req,
                 video_server,
-                self.window_focused.clone(),
+                Arc::new(AtomicBool::new(false)),
                 on_closed,
             )
             .await
@@ -1577,6 +1604,10 @@ mod imp {
                 return Ok(false);
             };
 
+            let local_id = active.room.local_participant().identity().0;
+            new_share.set_local_preview_enabled(
+                self.window_focused.load(Ordering::Relaxed) && active.watch_identity.as_ref() == Some(&local_id),
+            );
             if let Some(prev) = active.screen_share.replace(new_share) {
                 prev.stop(&active.room).await;
             }
