@@ -1,0 +1,8 @@
+{
+  "name": "siqord-studio-preview",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "build": "node ../compile.mjs && node prepare.mjs && ../../../apps/desktop-native/node_modules/.bin/tauri build --bundles nsis -- --locked"
+  }
+}

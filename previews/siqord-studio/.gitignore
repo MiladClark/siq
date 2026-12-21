@@ -1,0 +1,12 @@
+# Generated API modules, CSS, local desktop resources and Tauri binaries
+/build/
+/desktop/build/
+/desktop/src-tauri/gen/
+/desktop/src-tauri/target/
+
+# Keep any local runtime, test media and credentials out of Git.
+.db-pass
+local-db/
+runtime/
+.env*
+*.log

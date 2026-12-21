@@ -1,0 +1,13 @@
+[package]
+name = "siqord-studio"
+version = "1.0.0"
+edition = "2021"
+description = "Siqord Studio desktop design preview"
+authors = ["Siqord"]
+
+[build-dependencies]
+tauri-build = { version = "=2.7.6", features = [] }
+
+[dependencies]
+tauri = { version = "=2.12.7", features = ["tray-icon"] }
+tauri-plugin-single-instance = "=2.5.5"

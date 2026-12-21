@@ -1,0 +1,9 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><title>Siqord Studio</title>
+<style>
+body{background:#121214;color:#fff;display:grid;place-items:center;min-height:100vh;margin:0;font:14px 'Segoe UI',sans-serif}
+main{text-align:center}strong{font-size:25px;letter-spacing:-.8px}strong span{color:#ff9159}
+p{color:#aaaab1}button{position:absolute;right:10px;top:10px;border:none;background:#242427;color:#fff;border-radius:10px;width:40px;height:34px;font-size:19px;cursor:pointer}button:hover{background:#e74c56}
+</style>
+<body data-tauri-drag-region><main><strong>Siqord <span>Studio</span></strong><p id="status">Opening your local workspace…</p></main>
+<button aria-label="Close" onclick="window.__TAURI_INTERNALS__.invoke('plugin:window|close',{label:'main'})">×</button></body></html>

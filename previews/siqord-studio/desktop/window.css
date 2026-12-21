@@ -1,0 +1,44 @@
+.studioTop {
+  padding-right: 154px;
+  user-select: none;
+}
+#windowTools {
+  position: fixed;
+  right: 9px;
+  top: calc((clamp(50px, 6.6vh, 66px) - 34px) / 2);
+  z-index: 28;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding-left: 9px;
+}
+#windowTools:before {
+  content: "";
+  position: absolute;
+  left: 0;
+  height: 18px;
+  border-left: 1px solid var(--siq-hairline);
+}
+#windowTools button {
+  display: grid;
+  place-items: center;
+  width: 39px;
+  height: 34px;
+  border-radius: 9px;
+  color: var(--siq-text-2);
+  transition:
+    background 0.15s,
+    color 0.15s;
+}
+#windowTools button:hover {
+  background: var(--siq-fill-2);
+  color: var(--siq-text-1);
+}
+#windowTools button:last-child:hover {
+  background: #e64355;
+  color: white;
+}
+body:has(.siq-workspace[data-stage-maximized="true"]) #windowTools,
+:fullscreen #windowTools {
+  display: none;
+}

@@ -1,0 +1,48 @@
+{
+  "productName": "Siqord Studio",
+  "version": "1.0.0",
+  "identifier": "app.siq.studio.local",
+  "build": { "frontendDist": "../dist" },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "Siqord Studio",
+        "create": false,
+        "width": 1320,
+        "height": 840,
+        "minWidth": 1080,
+        "minHeight": 680,
+        "center": true,
+        "decorations": false,
+        "dragDropEnabled": false,
+        "shadow": true,
+        "backgroundColor": "#121214",
+        "useHttpsScheme": true
+      }
+    ],
+    "security": {
+      "capabilities": [
+        {
+          "identifier": "studio-window",
+          "windows": ["main"],
+          "remote": { "urls": ["http://127.0.0.1:4189/*"] },
+          "permissions": [
+            "core:window:allow-start-dragging",
+            "core:window:allow-minimize",
+            "core:window:allow-toggle-maximize",
+            "core:window:allow-is-maximized",
+            "core:window:allow-close"
+          ]
+        }
+      ]
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis"],
+    "icon": ["../../../../apps/desktop-native/src-tauri/icons/icon.ico"],
+    "resources": { "../build/client/": "client/" },
+    "windows": { "nsis": { "installMode": "currentUser" }, "webviewInstallMode": { "type": "skip" } }
+  }
+}
