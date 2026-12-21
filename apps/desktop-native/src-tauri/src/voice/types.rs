@@ -171,7 +171,17 @@ pub struct NativeRoomSnapshot {
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct ScreenSendStats {
+    pub track_key: String,
+    pub width: u32,
+    pub height: u32,
+    pub fps: u32,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct NativeNetworkSample {
+    pub screen_send: Option<ScreenSendStats>,
     pub ping_ms: Option<u64>,
     pub has_ice_ping: bool,
     pub packet_loss_pct: Option<f64>,

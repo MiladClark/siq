@@ -605,11 +605,12 @@ export function VoiceProvider({
   }, [participants]);
 
   useEffect(() => {
+    const timers = soundboardTimersRef.current;
     return () => {
-      for (const timer of soundboardTimersRef.current.values()) {
+      for (const timer of timers.values()) {
         clearTimeout(timer);
       }
-      soundboardTimersRef.current.clear();
+      timers.clear();
     };
   }, []);
 
@@ -925,7 +926,7 @@ export function VoiceProvider({
     setIsMuted(!local.isMicrophoneEnabled);
     setIsCameraOn(local.isCameraEnabled);
     setIsScreenSharing(local.isScreenShareEnabled);
-  }, []);
+  }, [setWatchTargetIdentity]);
 
   const refreshDevices = useCallback(async () => {
     const native = voiceControls?.nativeEngine;
@@ -1187,6 +1188,7 @@ export function VoiceProvider({
               lastPingMs: effectivePing ?? prev.lastPingMs,
               avgPingMs: history.length ? Math.round(sum / history.length) : null,
               packetLossPct: sample.packetLossPct,
+              screenSend: sample.screenSend,
               history,
               serverHost,
               transport: sample.transport ?? prev.transport,
@@ -1209,7 +1211,7 @@ export function VoiceProvider({
       active = false;
       cleanup?.();
     };
-  }, [notify, onOccupancyChanged, setError, setNotice]);
+  }, [notify, onOccupancyChanged, setError, setNotice, clearSoundboardBadges, setWatchTargetIdentity]);
 
   /**
    * Brings the live microphone to the requested processing state.
@@ -2150,7 +2152,7 @@ export function VoiceProvider({
       onOccupancyChanged?.();
       setTimeout(() => onOccupancyChanged?.(), 500);
     },
-    [disconnectCurrentRoom, onOccupancyChanged, clearSoundboardBadges]
+    [disconnectCurrentRoom, onOccupancyChanged, clearSoundboardBadges, setWatchTargetIdentity]
   );
 
   const playSoundboardSound = useCallback(
@@ -2723,6 +2725,8 @@ export function VoiceProvider({
       selectedVideoInput,
       setError,
       setNotice,
+      setWatchTargetIdentity,
+      clearSoundboardBadges,
       syncParticipants,
       syncTrackSubscriptions,
       userVolumes,
@@ -3049,12 +3053,13 @@ export function VoiceProvider({
       opts?: { surface?: "monitor" | "window"; nativeTarget?: NativeScreenShareTarget; forceSwitchSource?: boolean }
     ): Promise<boolean> => {
       const cfg: ScreenShareConfig = { ...screenShareConfig, ...(override ?? {}) };
+      if (isUpdatingScreenShareRef.current) return false;
       const wasSharing = localIsScreenSharingRef.current;
       const native = voiceControls?.nativeEngine;
       if (native) {
         if (!nativeActiveRef.current) return false;
+        isUpdatingScreenShareRef.current = true;
         if (wasSharing) {
-          isUpdatingScreenShareRef.current = true;
           setIsUpdatingScreenShare(true);
         }
         try {
@@ -3176,7 +3181,7 @@ export function VoiceProvider({
             if ("contentHint" in mediaTrack) {
               (mediaTrack as MediaStreamTrack & { contentHint: string }).contentHint = cfg.mode;
             }
-            await mediaTrack.applyConstraints(constraints).catch(() => undefined);
+            await mediaTrack.applyConstraints(constraints);
           }
           const sender = (
             existingScreenPub.track as LocalTrack & { sender?: RTCRtpSender }
@@ -3191,12 +3196,15 @@ export function VoiceProvider({
               }
               params.degradationPreference =
                 cfg.mode === "detail" ? "maintain-resolution" : "maintain-framerate";
-              await sender.setParameters(params).catch(() => undefined);
+              await sender.setParameters(params);
             }
           }
           updateScreenShareConfig(cfg);
           syncParticipants();
           return true;
+        } catch (err) {
+          setError(err instanceof Error ? err.message : "Could not apply the new screen share settings.");
+          return false;
         } finally {
           isUpdatingScreenShareRef.current = false;
           setIsUpdatingScreenShare(false);
@@ -3305,7 +3313,7 @@ export function VoiceProvider({
         setIsUpdatingScreenShare(false);
       }
     },
-    [onOccupancyChanged, screenShareConfig, setError, syncParticipants, updateScreenShareConfig]
+    [onOccupancyChanged, screenShareConfig, setError, syncParticipants, updateScreenShareConfig, setWatchTargetIdentity]
   );
 
   const stopScreenShare = useCallback(async () => {
@@ -3675,6 +3683,7 @@ export function VoiceProvider({
       moveParticipant,
       serverMuteParticipant,
       watchTargetIdentity,
+      setWatchTargetIdentity,
       sendCallReaction,
       joinVoiceChannel,
       leaveVoiceChannel,

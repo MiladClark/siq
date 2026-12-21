@@ -2,6 +2,7 @@ import type { AppHotkeys } from "./hotkeys";
 import type { NoiseEngineMeta } from "./noise-engines";
 import type { NoiseCancellationMode } from "./noise-processor";
 import type { ScreenShareConfig, VoiceQualityProfile } from "./preferences";
+import type { VoiceNetworkStats } from "./types";
 import type { SiqAiEngine, SiqAudioTelemetry, SiqDspConfig } from "./siq-audio-worklet";
 
 export interface NativeSiqTierMeta {
@@ -61,6 +62,7 @@ export interface NativeRoomSnapshot {
 }
 
 export interface NativeNetworkSample {
+  screenSend?: VoiceNetworkStats["screenSend"];
   pingMs: number | null;
   hasIcePing: boolean;
   packetLossPct: number | null;

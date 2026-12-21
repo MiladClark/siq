@@ -1,3 +1,12 @@
+// windows-capture creates and tears down a WinRT apartment per capture. Keep an
+// MTA reference across restarts so cached WinRT activation factories stay valid.
+#[cfg(windows)]
+pub fn capture_runtime() -> windows::core::Result<windows::core::Owned<windows::Win32::System::Com::CO_MTA_USAGE_COOKIE>> {
+    use windows::Win32::System::Com::CoIncrementMTAUsage;
+    // SAFETY: the new cookie is uniquely owned and released once by Owned::drop.
+    unsafe { Ok(windows::core::Owned::new(CoIncrementMTAUsage()?)) }
+}
+
 #[cfg(windows)]
 mod imp {
     use std::borrow::Cow;
@@ -47,7 +56,6 @@ mod imp {
     pub const SCREEN_AUDIO_CHANNELS: u32 = 2;
     const FRAME_SAMPLES_PER_CH: usize = (SCREEN_AUDIO_RATE / 100) as usize; // 480
     const FRAME_TOTAL_SAMPLES: usize = FRAME_SAMPLES_PER_CH * SCREEN_AUDIO_CHANNELS as usize; // 960
-    pub const LOCAL_SCREEN_TRACK_KEY: &str = "local:screen";
 
     fn next_monotonic_us(started_at: Instant, last_ts_us: &mut i64) -> i64 {
         let elapsed = started_at.elapsed().as_micros() as i64;
@@ -78,6 +86,87 @@ mod imp {
         let out_w = (((src_w as f64 * scale).round() as u32) & !1).max(2);
         let out_h = (max_h & !1).max(2);
         (out_w, out_h)
+    }
+
+    // Keep a fixed encoder canvas when a shared window is dragged/resized. Recreating an
+    // H.264 MFT for every intermediate size stalls output and can exhaust GPU sessions.
+    fn fit_canvas(mut src: I420Buffer, width: u32, height: u32) -> I420Buffer {
+        if (src.width(), src.height()) == (width, height) {
+            return src;
+        }
+        let scale = (width as f64 / src.width() as f64).min(height as f64 / src.height() as f64);
+        let even = |n: u32, limit| (((n as f64 * scale).round() as u32) & !1).clamp(2, limit);
+        let w = even(src.width(), width);
+        let h = even(src.height(), height);
+        let scaled = src.scale(w as i32, h as i32);
+        if (w, h) == (width, height) {
+            return scaled;
+        }
+        let mut dst = I420Buffer::new(width, height);
+        let (sy, su, sv) = scaled.strides();
+        let (dy, du, dv) = dst.strides();
+        let (y, u, v) = scaled.data();
+        let (oy, ou, ov) = dst.data_mut();
+        let x = ((width - w) / 2) & !1;
+        let top = ((height - h) / 2) & !1;
+        for (input, output, stride, pitch, div, black) in [
+            (y, oy, sy, dy, 1, 16), (u, ou, su, du, 2, 128), (v, ov, sv, dv, 2, 128),
+        ] {
+            output.fill(black);
+            let len = (w / div) as usize;
+            for row in 0..h / div {
+                let from = (row * stride) as usize;
+                let to = ((top / div + row) * pitch + x / div) as usize;
+                output[to..to + len].copy_from_slice(&input[from..from + len]);
+            }
+        }
+        dst
+    }
+
+    fn next_frame_time(previous: Option<Instant>, now: Instant, interval: Duration) -> Instant {
+        // Preserve fractional deadlines through scheduler jitter. Skip missed slots, never
+        // queue a burst of stale frames after a slow conversion or a suspended window.
+        match previous {
+            Some(deadline) if deadline + interval > now => deadline + interval,
+            _ => now + interval,
+        }
+    }
+
+    #[test]
+    fn screen_deadlines_resist_jitter_without_catchup_bursts() {
+        for fps in [15, 30, 60] {
+            let interval = Duration::from_nanos(1_000_000_000 / fps);
+            let start = Instant::now();
+            let mut at = next_frame_time(None, start, interval);
+            for i in 1..=300 {
+                assert_eq!(at, start + interval * i);
+                at = next_frame_time(Some(at), at + Duration::from_millis(u64::from(i % 4)), interval);
+            }
+            let late = at + interval * 4;
+            assert_eq!(next_frame_time(Some(at), late, interval), late + interval);
+        }
+    }
+
+    #[test]
+    fn screen_window_resize_keeps_canvas_and_aspect_ratio() {
+        for (res, h) in [("720p", 720), ("1080p", 1080), ("1440p", 1440), ("2160p", 2160), ("source", 2160)] {
+            assert_eq!(compute_target_dimensions(3840, 2160, res), (h * 16 / 9, h));
+        }
+        assert_eq!(compute_target_dimensions(1280, 720, "1080p"), (1280, 720));
+        for (w, h) in [(720, 1280), (1280, 720), (2560, 1080), (400, 400), (802, 604)] {
+            let mut input = I420Buffer::new(w, h);
+            let (y, u, v) = input.data_mut();
+            y.fill(180);
+            u.fill(80);
+            v.fill(100);
+            let out = fit_canvas(input, 1280, 720);
+            assert_eq!((out.width(), out.height()), (1280, 720));
+            let (y, u, _) = out.data();
+            assert_eq!(y[(360 * out.strides().0 + 640) as usize], 180);
+            if w * 9 != h * 16 {
+                assert_eq!((y[0], u[0]), (16, 128));
+            }
+        }
     }
 
     fn resolve_video_codec(codec: &str, mode: &str) -> VideoCodec {
@@ -262,7 +351,6 @@ mod imp {
     struct FrameMailbox {
         pending: Option<RawBgraFrame>,
         recycle: Option<Vec<u8>>,
-        refresh_preview: bool,
     }
 
     struct HandlerFlags {
@@ -639,6 +727,8 @@ mod imp {
     // ------------------------------------------------------------------------
 
     pub struct ActiveScreenShare {
+        pub preview_key: String,
+        pub video_track: LocalVideoTrack,
         video_pub_sid: TrackSid,
         audio_pub_sid: Option<TrackSid>,
         stop_flag: Arc<AtomicBool>,
@@ -694,29 +784,30 @@ mod imp {
             let pub_opts = build_video_publish_options(&req, target_h, use_hw);
             let video_pub = room
                 .local_participant()
-                .publish_track(LocalTrack::Video(video_track), pub_opts)
+                .publish_track(LocalTrack::Video(video_track.clone()), pub_opts)
                 .await
                 .map_err(|e| format!("Failed to publish screen video: {e}"))?;
 
+            // Each publisher starts timestamps at zero. Never feed a new timeline into
+            // the previous WebCodecs generator or reuse its last cached frame.
+            let preview_key = format!("local:screen:{}", video_pub.sid());
+            let enc_preview_key = preview_key.clone();
             let stop_flag = Arc::new(AtomicBool::new(false));
             let mailbox = Arc::new((
                 Mutex::new(FrameMailbox {
                     pending: None,
                     recycle: None,
-                    refresh_preview: false,
                 }),
                 Condvar::new(),
             ));
 
             let target_fps = req.fps.clamp(15, 60);
-            let keepalive_fps = if is_screencast { target_fps.min(15) } else { target_fps };
-            let keepalive_interval = Duration::from_nanos(1_000_000_000u64 / keepalive_fps as u64);
+            let interval = Duration::from_nanos(1_000_000_000u64 / target_fps as u64);
 
             // Dedicated conversion/encoding & steady-cadence static-screen keepalive thread (keeps
             // WGC callback sub-millisecond and feeds CBR hardware encoders a smooth frame stream).
             let enc_stop = stop_flag.clone();
             let enc_mailbox = mailbox.clone();
-            let enc_resolution = req.resolution.clone();
             let mut sink = FrameSink::new(
                 video_source.clone(),
                 use_hw,
@@ -728,6 +819,7 @@ mod imp {
             let encoder_thread = thread::Builder::new()
                 .name("siq-wgc-encoder".to_string())
                 .spawn(move || {
+                    let _timer = crate::voice::HighResTimerGuard::acquire();
                     // Software encoding must never win CPU against the game being shared. The GPU
                     // path is light, and under load a starved low-priority thread would deliver
                     // frames late (viewer judder), so it keeps normal priority.
@@ -741,11 +833,9 @@ mod imp {
                     }
                     let started_at = Instant::now();
                     let mut last_ts_us: i64 = 0;
-                    let mut last_preview_at: Option<Instant> = None;
                     // Downscale only the local copy. Never alter the outgoing encoder frame.
-                    let mut preview = |frame: &mut VideoFrame<I420Buffer>, force: bool| {
-                        if !enc_preview_enabled.load(Ordering::Relaxed) || !enc_preview.has_clients()
-                            || (!force && last_preview_at.is_some_and(|t| t.elapsed() < Duration::from_millis(100))) {
+                    let preview = |frame: &mut VideoFrame<I420Buffer>| {
+                        if !enc_preview_enabled.load(Ordering::Relaxed) || !enc_preview.has_clients() {
                             return;
                         }
                         let buf = &mut frame.buffer;
@@ -758,36 +848,33 @@ mod imp {
                         } else { buf };
                         let (sy, su, sv) = image.strides();
                         let (y, u, v) = image.data();
-                        enc_preview.push_i420(LOCAL_SCREEN_TRACK_KEY, image.width(), image.height(),
+                        enc_preview.push_i420(&enc_preview_key, image.width(), image.height(),
                             frame.timestamp_us, y, sy, u, su, v, sv);
-                        last_preview_at = Some(Instant::now());
                     };
-                    let mut last_sent_at: Option<Instant> = None;
+                    let mut deadline: Option<Instant> = None;
                     let mut last_frame: Option<VideoFrame<I420Buffer>> = None;
 
                     let (lock, cvar) = &*enc_mailbox;
                     while !enc_stop.load(Ordering::Relaxed) {
-                        let (raw_opt, force_preview) = {
+                        let raw_opt = {
                             let mut guard = lock.lock();
-                            if guard.pending.is_none()
-                                && !guard.refresh_preview
-                                && !enc_stop.load(Ordering::Relaxed)
-                            {
-                                let wait_dur = match last_sent_at {
-                                    Some(sent) => keepalive_interval
-                                        .saturating_sub(sent.elapsed())
-                                        .min(keepalive_interval),
-                                    None => keepalive_interval,
-                                };
-                                cvar.wait_for(&mut guard, wait_dur);
+                            while !enc_stop.load(Ordering::Relaxed) {
+                                match deadline {
+                                    Some(at) if at > Instant::now() => {
+                                        cvar.wait_until(&mut guard, at);
+                                    }
+                                    None if guard.pending.is_none() => {
+                                        cvar.wait_for(&mut guard, interval);
+                                    }
+                                    _ => break,
+                                }
                             }
                             if enc_stop.load(Ordering::Relaxed) {
                                 break;
                             }
-                            let raw = guard.pending.take();
-                            let refresh = std::mem::take(&mut guard.refresh_preview);
-                            (raw, refresh)
+                            guard.pending.take()
                         };
+                        deadline = Some(next_frame_time(deadline, Instant::now(), interval));
 
                         if let Some(raw) = raw_opt {
                             let mut i420 = I420Buffer::new(raw.width, raw.height);
@@ -815,44 +902,18 @@ mod imp {
                                 }
                             }
 
-                            let (out_w, out_h) =
-                                compute_target_dimensions(raw.width, raw.height, &enc_resolution);
-                            let final_buf = if out_w != raw.width || out_h != raw.height {
-                                i420.scale(out_w as i32, out_h as i32)
-                            } else {
-                                i420
-                            };
-
-                            let now = Instant::now();
-                            let ts = next_monotonic_us(started_at, &mut last_ts_us);
-
-                            let mut video_frame = VideoFrame {
+                            last_frame = Some(VideoFrame {
                                 rotation: VideoRotation::VideoRotation0,
-                                timestamp_us: ts,
+                                timestamp_us: 0,
                                 frame_metadata: None,
-                                buffer: final_buf,
-                            };
-                            sink.send(&video_frame);
-                            preview(&mut video_frame, force_preview);
-                            last_frame = Some(video_frame);
-                            last_sent_at = Some(now);
-                            continue;
+                                buffer: fit_canvas(i420, target_w, target_h),
+                            });
                         }
-
-                        // No new WGC frame arrived; repeat the last frame on steady cadence so
-                        // CBR hardware encoders and viewers never drop to 0-1 fps on static screens.
-                        let now = Instant::now();
-                        if last_sent_at
-                            .map(|t| now.duration_since(t) >= keepalive_interval)
-                            .unwrap_or(false)
-                        {
-                            if let Some(ref mut frame) = last_frame {
-                                let ts = next_monotonic_us(started_at, &mut last_ts_us);
-                                frame.timestamp_us = ts;
-                                sink.send(frame);
-                                preview(frame, force_preview);
-                                last_sent_at = Some(now);
-                            }
+                        // WGC is change-driven. Reuse the last frame on static screens.
+                        if let Some(frame) = last_frame.as_mut() {
+                            frame.timestamp_us = next_monotonic_us(started_at, &mut last_ts_us);
+                            sink.send(frame);
+                            preview(frame);
                         }
                     }
                 })
@@ -1015,6 +1076,8 @@ mod imp {
 
             Ok((
                 Self {
+                    preview_key,
+                    video_track,
                     video_pub_sid: video_pub.sid(),
                     audio_pub_sid,
                     stop_flag,
@@ -1029,14 +1092,14 @@ mod imp {
             ))
         }
 
+        pub fn is_closed(&self) -> bool {
+            self.stop_flag.load(Ordering::SeqCst)
+        }
+
         pub fn set_local_preview_enabled(&self, enabled: bool) {
             self.local_preview_enabled.store(enabled, Ordering::Relaxed);
-            if enabled {
-                let (lock, cvar) = &*self.mailbox;
-                lock.lock().refresh_preview = true;
-                cvar.notify_one();
-            } else {
-                self.preview_server.remove_track(LOCAL_SCREEN_TRACK_KEY);
+            if !enabled {
+                self.preview_server.remove_track(&self.preview_key);
             }
         }
 
@@ -1079,7 +1142,7 @@ mod imp {
                 guard.pending = None;
                 guard.recycle = None;
             }
-            self.preview_server.remove_track(LOCAL_SCREEN_TRACK_KEY);
+            self.preview_server.remove_track(&self.preview_key);
         }
     }
 
@@ -1091,6 +1154,6 @@ mod imp {
 }
 
 #[cfg(windows)]
-pub use imp::{ActiveScreenShare, LOCAL_SCREEN_TRACK_KEY};
+pub use imp::ActiveScreenShare;
 #[cfg(all(test, windows))]
 pub use imp::compute_target_dimensions;

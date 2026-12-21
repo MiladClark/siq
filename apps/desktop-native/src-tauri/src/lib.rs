@@ -508,6 +508,8 @@ pub fn run() {
     prev_hook(info);
   }));
 
+  #[cfg(windows)]
+  let _capture_runtime = voice::screen_share::capture_runtime();
   let builder = tauri::Builder::default()
     .manage(HotkeyRegistry::default())
     .manage(background::BackgroundState::default());
@@ -628,22 +630,22 @@ pub fn run() {
             api.prevent_close();
             let _ = window.emit("siq://close-requested", ());
           }
-          WindowEvent::Focused(focused) => {
+          WindowEvent::Focused(_) | WindowEvent::Resized(_) => {
+            let visible = !window.is_minimized().unwrap_or(false)
+              && window.is_visible().unwrap_or(true);
             #[cfg(windows)]
             if let Some(engine) = window
               .app_handle()
               .try_state::<voice::engine::NativeVoiceEngine>()
             {
-              engine.set_window_focused(*focused);
+              engine.set_preview_visible(visible);
             }
-            if !*focused {
-              let minimized_or_hidden = window.is_minimized().unwrap_or(false)
-                || !window.is_visible().unwrap_or(true);
-              if minimized_or_hidden {
+            if let WindowEvent::Focused(focused) = event {
+              if !*focused && !visible {
                 memory::trim_app_working_sets(false);
               }
+              let _ = window.emit("siq://window-focus", *focused);
             }
-            let _ = window.emit("siq://window-focus", *focused);
           }
           _ => {}
         }

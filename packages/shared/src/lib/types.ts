@@ -286,6 +286,7 @@ export interface VoiceNetworkSample {
 }
 
 export interface VoiceNetworkStats {
+  screenSend?: { trackKey: string; width: number; height: number; fps: number } | null;
   lastPingMs: number | null;
   avgPingMs: number | null;
   packetLossPct: number | null;

@@ -23,11 +23,11 @@ mod imp {
     use crate::voice::audio_io::{NativeAudioPlayback, NativeMicCapture};
     use crate::voice::camera::{ActiveCamera, LOCAL_CAMERA_TRACK_KEY};
     use crate::voice::dsp::SAMPLE_RATE;
-    use crate::voice::screen_share::{ActiveScreenShare, LOCAL_SCREEN_TRACK_KEY};
+    use crate::voice::screen_share::ActiveScreenShare;
     use crate::voice::types::{
         NativeEngineAudioConfig, NativeJoinRequest, NativeJoinResponse, NativeMicTestStartRequest,
         NativeMicTestUpdateRequest, NativeNetworkSample, NativeParticipantState,
-        NativeRoomSnapshot, NativeScreenShareRequest, VideoStreamInfo,
+        NativeRoomSnapshot, NativeScreenShareRequest, ScreenSendStats, VideoStreamInfo,
     };
     use crate::voice::video_stream::LocalVideoFrameServer;
 
@@ -80,6 +80,132 @@ mod imp {
             ConnectionState::Reconnecting => "reconnecting",
             ConnectionState::Disconnected => "disconnected",
         }
+    }
+
+    // Only examine the screen sender. Room-wide counters can belong to the camera.
+    fn screen_send_stats(track_key: String, stats: &[RtcStats]) -> Option<ScreenSendStats> {
+        let layer = stats.iter().filter_map(|stat| match stat {
+            RtcStats::OutboundRtp(rtp) if rtp.stream.kind == "video"
+                && rtp.outbound.frame_width > 0 && rtp.outbound.frame_height > 0
+                && rtp.outbound.frames_sent > 0 => Some(&rtp.outbound),
+            _ => None,
+        }).max_by_key(|s| (s.frames_per_second > 0.0, s.frame_height, s.frame_width))?;
+        Some(ScreenSendStats {
+            track_key,
+            width: layer.frame_width,
+            height: layer.frame_height,
+            fps: layer.frames_per_second.round() as u32,
+        })
+    }
+
+    #[test]
+    fn screen_sender_reports_only_active_output() {
+        use livekit::webrtc::stats::OutboundRtpStats;
+        let layer = |height: u32, fps: f64| {
+            let mut rtp = OutboundRtpStats::default();
+            rtp.stream.kind = "video".into();
+            rtp.outbound.frame_width = height * 16 / 9;
+            rtp.outbound.frame_height = height;
+            rtp.outbound.frames_per_second = fps;
+            rtp.outbound.frames_sent = 100;
+            RtcStats::OutboundRtp(rtp)
+        };
+        assert!(screen_send_stats("old".into(), &[]).is_none());
+        let stats = screen_send_stats("new".into(), &[layer(360, 15.0), layer(1080, 59.94)]).unwrap();
+        assert_eq!((stats.width, stats.height, stats.fps), (1920, 1080, 60));
+        assert_eq!(stats.track_key, "new");
+        let low = screen_send_stats("low".into(), &[layer(360, 15.0), layer(1080, 0.0)]).unwrap();
+        assert_eq!(low.height, 360);
+    }
+
+    // Opt-in local regression test. Publish only the dedicated animated test
+    // window, never a monitor, microphone, or system audio.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 3)]
+    #[ignore = "requires a loopback LiveKit server and the SIQ capture test window"]
+    async fn loopback_live_quality_switch() {
+        let _capture_runtime = crate::voice::screen_share::capture_runtime().unwrap();
+        use crate::voice::{sources::enumerate_sources, types::CaptureSourceKind};
+        let env = |name| std::env::var(name).expect("missing loopback fixture");
+        let name = env("SIQ_QA_TITLE");
+        assert!(name.starts_with("Siqord capture test "));
+        let window = enumerate_sources().unwrap().windows.into_iter()
+            .find(|w| w.title == name && w.pid == Some(env("SIQ_QA_PID").parse().unwrap()))
+            .expect("isolated test window");
+        let url = "ws://127.0.0.1:17880";
+        let options = || {
+            let mut opts = RoomOptions::default();
+            opts.join_retries = 0;
+            opts.auto_subscribe = false;
+            opts.adaptive_stream = false;
+            opts.dynacast = true;
+            opts
+        };
+        let (publisher, _events) = Room::connect(url, &env("SIQ_QA_PUBLISH"), options()).await.unwrap();
+        let (viewer, mut events) = Room::connect(url, &env("SIQ_QA_VIEW"), options()).await.unwrap();
+        let server = LocalVideoFrameServer::start(&tokio::runtime::Handle::current()).unwrap();
+        let mut last_key = String::new();
+        for (resolution, fps, codec, mode) in [
+            ("720p", 30, "h264", "motion"),
+            ("1080p", 60, "h264", "motion"),
+            ("720p", 15, "vp8", "detail"),
+            ("1080p", 60, "h264", "motion"),
+            ("1080p", 30, "h264", "detail"),
+        ] {
+            let req = NativeScreenShareRequest {
+                source_kind: CaptureSourceKind::Window,
+                source_handle: window.handle.clone(), source_pid: window.pid,
+                resolution: resolution.into(), fps, mode: mode.into(), codec: codec.into(),
+                bitrate_mbps: 8, share_audio: false, audio_mode: None, hide_border: true,
+            };
+            let (share, _) = ActiveScreenShare::start(
+                &publisher, req, server.clone(), Arc::new(AtomicBool::new(false)), Arc::new(|| {}),
+            ).await.unwrap();
+            assert_ne!(last_key, share.preview_key);
+            last_key = share.preview_key.clone();
+            let track = tokio::time::timeout(Duration::from_secs(10), async {
+                loop {
+                    match events.recv().await.unwrap() {
+                        RoomEvent::TrackPublished { publication, participant }
+                            if publication.source() == TrackSource::Screenshare => {
+                            assert!(!publication.is_subscribed());
+                            NativeVoiceEngine::apply_subscriptions(&viewer, Some(&participant.identity().0));
+                        }
+                        RoomEvent::TrackSubscribed { track: RemoteTrack::Video(video), .. } => break video,
+                        _ => {}
+                    }
+                }
+            }).await.expect("viewer subscription");
+            let mut frames = NativeVideoStream::new(track.rtc_track());
+            let mut next = async || tokio::time::timeout(Duration::from_secs(6), frames.next())
+                .await.expect("no video received").expect("track ended early");
+            for _ in 0..fps { next().await; }
+            let start = Instant::now();
+            let mut count = 0;
+            let mut last = start;
+            let mut gap = Duration::ZERO;
+            let mut dimensions = (0, 0);
+            while start.elapsed() < Duration::from_secs(3) {
+                let frame = next().await;
+                let now = Instant::now();
+                gap = gap.max(now - last);
+                last = now;
+                dimensions = (frame.buffer.width(), frame.buffer.height());
+                count += 1;
+            }
+            let measured = count as f64 / start.elapsed().as_secs_f64();
+            let stats = share.video_track.get_stats().await.unwrap();
+            let sent = screen_send_stats(last_key.clone(), &stats);
+            println!("target {resolution} {fps} {codec}, sender {sent:?}, viewer {dimensions:?} {measured:.1} fps, longest gap {gap:?}");
+            let sent = sent.expect("missing sender stats");
+            assert_eq!(dimensions, (sent.width, sent.height));
+            assert_eq!(dimensions.1, if resolution == "720p" {720} else {1080});
+            assert!(measured >= fps as f64 * 0.9);
+            assert!(gap < Duration::from_millis(500), "playback stalled");
+            share.stop(&publisher).await;
+            assert!(publisher.local_participant().track_publications().is_empty());
+        }
+        viewer.close().await.unwrap();
+        publisher.close().await.unwrap();
     }
 
     fn summarize_stats(stats: &[RtcStats]) -> NativeNetworkSample {
@@ -178,6 +304,7 @@ mod imp {
         }
 
         NativeNetworkSample {
+            screen_send: None,
             ping_ms: selected_ping_ms.or(audio_ping_ms),
             has_ice_ping: selected_ping_ms.is_some(),
             packet_loss_pct: if packets_sent > 0 {
@@ -220,12 +347,13 @@ mod imp {
     }
 
     pub struct NativeVoiceEngine {
+        screen_operation: Mutex<()>,
         call: Arc<Mutex<Option<ActiveCall>>>,
         mic_test: Arc<Mutex<Option<ActiveMicTest>>>,
         playback: Arc<SyncMutex<Option<NativeAudioPlayback>>>,
         output_device_id: Arc<SyncMutex<String>>,
         video_server: Arc<SyncMutex<Option<LocalVideoFrameServer>>>,
-        window_focused: Arc<AtomicBool>,
+        preview_visible: Arc<AtomicBool>,
         speaker_notify: Arc<Notify>,
         next_gen: Arc<AtomicU64>,
     }
@@ -233,12 +361,13 @@ mod imp {
     impl Default for NativeVoiceEngine {
         fn default() -> Self {
             Self {
+                screen_operation: Mutex::new(()),
                 call: Arc::new(Mutex::new(None)),
                 mic_test: Arc::new(Mutex::new(None)),
                 playback: Arc::new(SyncMutex::new(None)),
                 output_device_id: Arc::new(SyncMutex::new(String::new())),
                 video_server: Arc::new(SyncMutex::new(None)),
-                window_focused: Arc::new(AtomicBool::new(true)),
+                preview_visible: Arc::new(AtomicBool::new(true)),
                 speaker_notify: Arc::new(Notify::new()),
                 next_gen: Arc::new(AtomicU64::new(1)),
             }
@@ -246,22 +375,18 @@ mod imp {
     }
 
     impl NativeVoiceEngine {
-        pub fn set_window_focused(&self, focused: bool) {
-            self.window_focused.store(focused, Ordering::Relaxed);
+        pub fn set_preview_visible(&self, visible: bool) {
+            if self.preview_visible.swap(visible, Ordering::AcqRel) == visible {
+                return;
+            }
+            let visibility = self.preview_visible.clone();
             let call_arc = self.call.clone();
-            let vs_arc = self.video_server.clone();
             tauri::async_runtime::spawn(async move {
                 let guard = call_arc.lock().await;
                 if let Some(ref active) = *guard {
                     if let Some(ref sc) = active.screen_share {
                         let local_id = active.room.local_participant().identity().0;
-                        sc.set_local_preview_enabled(focused && active.watch_identity.as_ref() == Some(&local_id));
-                        return;
-                    }
-                }
-                if !focused {
-                    if let Some(ref vs) = *vs_arc.lock() {
-                        vs.remove_track(LOCAL_SCREEN_TRACK_KEY);
+                        sc.set_local_preview_enabled(visibility.load(Ordering::Acquire) && active.watch_identity.as_ref() == Some(&local_id));
                     }
                 }
             });
@@ -355,11 +480,7 @@ mod imp {
                     .camera
                     .as_ref()
                     .map(|_| LOCAL_CAMERA_TRACK_KEY.to_string()),
-                screen_track_key: if local_sharing {
-                    Some(LOCAL_SCREEN_TRACK_KEY.to_string())
-                } else {
-                    None
-                },
+                screen_track_key: call.screen_share.as_ref().map(|sc| sc.preview_key.clone()),
             });
 
             for (_, rp) in room.remote_participants() {
@@ -1144,13 +1265,24 @@ mod imp {
                             break;
                         } else {
                             active.reconnecting_since = None;
-                            Some(active.room.clone())
+                            let screen = active.screen_share.as_ref()
+                                .map(|sc| (sc.preview_key.clone(), sc.video_track.clone()));
+                            Some((active.room.clone(), screen))
                         }
                     };
-                    let Some(room_ref) = room_opt else {
+                    let Some((room_ref, screen)) = room_opt else {
                         continue;
                     };
-                    match tokio::time::timeout(Duration::from_secs(3), room_ref.get_stats()).await {
+                    let (room_stats, screen_send) = tokio::join!(
+                        tokio::time::timeout(Duration::from_secs(3), room_ref.get_stats()),
+                        async {
+                            let (key, track) = screen?;
+                            let stats = tokio::time::timeout(Duration::from_millis(700), track.get_stats())
+                                .await.ok()?.ok()?;
+                            screen_send_stats(key, &stats)
+                        }
+                    );
+                    match room_stats {
                         Ok(Ok(sess_stats)) => {
                             let mut combined = Vec::with_capacity(
                                 sess_stats.publisher_stats.len()
@@ -1158,7 +1290,8 @@ mod imp {
                             );
                             combined.extend(sess_stats.publisher_stats);
                             combined.extend(sess_stats.subscriber_stats);
-                            let summary = summarize_stats(&combined);
+                            let mut summary = summarize_stats(&combined);
+                            summary.screen_send = screen_send;
                             if summary.has_ice_ping {
                                 had_healthy_ice = true;
                                 last_stats_ok = Instant::now();
@@ -1428,7 +1561,7 @@ mod imp {
                     if let Some(sc) = active.screen_share.as_ref() {
                         let local_id = active.room.local_participant().identity().0;
                         sc.set_local_preview_enabled(
-                            self.window_focused.load(Ordering::Relaxed) && active.watch_identity.as_ref() == Some(&local_id),
+                            self.preview_visible.load(Ordering::Acquire) && active.watch_identity.as_ref() == Some(&local_id),
                         );
                     }
                 }
@@ -1526,6 +1659,8 @@ mod imp {
             app: AppHandle,
             req: NativeScreenShareRequest,
         ) -> Result<bool, String> {
+            let _operation = self.screen_operation.try_lock()
+                .map_err(|_| "A screen share change is already in progress.".to_string())?;
             let (room, gen) = {
                 let guard = self.call.lock().await;
                 let Some(active) = guard.as_ref() else {
@@ -1543,6 +1678,10 @@ mod imp {
                 tauri::async_runtime::spawn(async move {
                     let mut guard = c.lock().await;
                     if let Some(active) = guard.as_mut().filter(|x| x.gen == gen) {
+                        // A delayed close from the old capture must not stop its replacement.
+                        if !active.screen_share.as_ref().is_some_and(|sc| sc.is_closed()) {
+                            return;
+                        }
                         if let Some(sc) = active.screen_share.take() {
                             sc.stop(&active.room).await;
                             let _ = a.emit(EV_PEER, "stream-stop");
@@ -1559,13 +1698,16 @@ mod imp {
             let (prev_share, had_prev) = {
                 let mut guard = self.call.lock().await;
                 if let Some(active) = guard.as_mut().filter(|x| x.gen == gen) {
-                    let had_prev = active.screen_share.is_some();
+                    let prev = active.screen_share.take();
+                    let had_prev = prev.is_some();
                     if had_prev {
                         active.screen_share_updating = true;
+                        // Keep the stage and fullscreen, but release the old video generator now.
+                        let _ = app.emit(EV_STATE, Self::build_snapshot(active));
                     }
-                    (active.screen_share.take(), had_prev)
+                    (prev, had_prev)
                 } else {
-                    (None, false)
+                    return Ok(false);
                 }
             };
             if let Some(prev) = prev_share {
@@ -1604,9 +1746,16 @@ mod imp {
                 return Ok(false);
             };
 
+            if new_share.is_closed() {
+                active.screen_share_updating = false;
+                let _ = app.emit(EV_STATE, Self::build_snapshot(active));
+                drop(guard);
+                new_share.stop(&room).await;
+                return Err("The selected capture source closed while starting.".to_string());
+            }
             let local_id = active.room.local_participant().identity().0;
             new_share.set_local_preview_enabled(
-                self.window_focused.load(Ordering::Relaxed) && active.watch_identity.as_ref() == Some(&local_id),
+                self.preview_visible.load(Ordering::Acquire) && active.watch_identity.as_ref() == Some(&local_id),
             );
             if let Some(prev) = active.screen_share.replace(new_share) {
                 prev.stop(&active.room).await;
@@ -1621,6 +1770,7 @@ mod imp {
         }
 
         pub async fn stop_screen_share(&self, app: AppHandle) {
+            let _operation = self.screen_operation.lock().await;
             let mut guard = self.call.lock().await;
             let Some(active) = guard.as_mut() else {
                 return;

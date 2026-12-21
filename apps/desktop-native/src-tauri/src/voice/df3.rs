@@ -8,32 +8,7 @@ mod imp {
 
     use crate::voice::dsp::{FRAME_SAMPLES, SAMPLE_RATE};
 
-    #[link(name = "winmm")]
-    extern "system" {
-        fn timeBeginPeriod(u_period: u32) -> u32;
-        fn timeEndPeriod(u_period: u32) -> u32;
-    }
-
-    /// Raises Windows system timer resolution to 1 ms while DeepFilterNet 3 is active.
-    /// `deep_filter_ladspa.dll` polls its worker queue using `sleep(2 ms)`; without
-    /// `timeBeginPeriod(1)`, Windows' default 15.6 ms timer tick causes 15-31 ms stalls
-    /// and false underruns on every 10 ms frame!
-    struct HighResTimerGuard;
-    impl HighResTimerGuard {
-        fn acquire() -> Self {
-            unsafe {
-                timeBeginPeriod(1);
-            }
-            Self
-        }
-    }
-    impl Drop for HighResTimerGuard {
-        fn drop(&mut self) {
-            unsafe {
-                timeEndPeriod(1);
-            }
-        }
-    }
+    use crate::voice::HighResTimerGuard;
 
     const LADSPA_PORT_INPUT: i32 = 0x1;
     const LADSPA_PORT_OUTPUT: i32 = 0x2;

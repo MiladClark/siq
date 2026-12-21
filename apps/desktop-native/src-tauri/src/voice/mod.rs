@@ -17,6 +17,32 @@ mod tests;
 use std::collections::HashMap;
 use tauri::{AppHandle, State};
 
+// Default 15.6 ms Windows ticks cause stalls in both the DF3 worker and the
+// screen sender. Balance every successful request with a release on thread exit.
+#[cfg(windows)]
+#[link(name = "winmm")]
+extern "system" {
+    fn timeBeginPeriod(period: u32) -> u32;
+    fn timeEndPeriod(period: u32) -> u32;
+}
+
+#[cfg(windows)]
+struct HighResTimerGuard(bool);
+#[cfg(windows)]
+impl HighResTimerGuard {
+    fn acquire() -> Self {
+        Self(unsafe { timeBeginPeriod(1) } == 0)
+    }
+}
+#[cfg(windows)]
+impl Drop for HighResTimerGuard {
+    fn drop(&mut self) {
+        if self.0 {
+            unsafe { timeEndPeriod(1); }
+        }
+    }
+}
+
 use self::engine::NativeVoiceEngine;
 use self::types::{
     NativeCaptureSourcesSnapshot, NativeDeviceInfo, NativeEngineAudioConfig, NativeJoinRequest,

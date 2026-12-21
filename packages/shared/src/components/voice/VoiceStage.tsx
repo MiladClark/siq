@@ -154,6 +154,9 @@ export function VoiceStage({
     canSwitchCamera,
     isScreenSharing,
     isUpdatingScreenShare,
+    hasNativeScreenPicker,
+    networkStats,
+    screenShareConfig,
     stopScreenShare,
     userVolumes,
     setUserVolume,
@@ -183,7 +186,8 @@ export function VoiceStage({
   const hudTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const prevStreamVolRef = useRef<number>(1);
 
-  const [liveVideoMeta, setLiveVideoMeta] = useState<{
+  const [renderedVideo, setRenderedVideo] = useState<{
+    track: Track;
     width: number;
     height: number;
     fps: number;
@@ -212,14 +216,9 @@ export function VoiceStage({
   // Track native OS Fullscreen accurately
   useEffect(() => {
     function handleFsChange() {
-      const active = Boolean(document.fullscreenElement);
+      const active = document.fullscreenElement === stageRootRef.current;
       setIsBrowserFullscreen(active);
-      if (active) {
-        setShowParticipantsStrip(false);
-      } else {
-        setShowParticipantsStrip(true);
-        setHudVisible(true);
-      }
+      setHudVisible(true);
     }
     document.addEventListener("fullscreenchange", handleFsChange);
     return () => document.removeEventListener("fullscreenchange", handleFsChange);
@@ -249,6 +248,12 @@ export function VoiceStage({
   const focusedSharer: VoiceParticipantView | null = watchTargetIdentity
     ? (screenSharers.find((s) => s.identity === watchTargetIdentity) ?? null)
     : null;
+  const isCinemaLayout = Boolean(focusedSharer && (isStageMaximized || isBrowserFullscreen));
+  const [cinemaStrip, setCinemaStrip] = useState(false);
+  const stripVisible = isCinemaLayout ? cinemaStrip : showParticipantsStrip;
+  useEffect(() => {
+    if (!isCinemaLayout) setCinemaStrip(false);
+  }, [isCinemaLayout]);
   const focusedStreamViewers = focusedSharer
     ? participants.filter(
         (p) => !p.isLocal && p.watchingStreamIdentity === focusedSharer.identity
@@ -297,50 +302,45 @@ export function VoiceStage({
   // speaking detector, so effects must not depend on the object itself.
   const focusedSharerId = focusedSharer?.identity ?? null;
   const focusedScreenTrack = focusedSharer?.screenTrack ?? null;
+  const nativeSelf = hasNativeScreenPicker && focusedSharer?.isLocal;
+  const sent = networkStats.screenSend;
+  const liveVideoMeta = nativeSelf
+    ? (sent && sent.trackKey === focusedScreenTrack?.sid ? sent : null)
+    : (renderedVideo?.track === focusedScreenTrack ? renderedVideo : null);
+  const targetQuality = `${screenShareConfig.resolution === "source" ? "Source" : screenShareConfig.resolution} · ${screenShareConfig.fps} fps`;
 
-  // Measure real rendered stream resolution & FPS from <video> element
+  // The sender's local WebView renders a scaled copy. Only use playback
+  // counters for a viewer or the browser's original capture.
   useEffect(() => {
-    if (!focusedSharerId) {
-      setLiveVideoMeta(null);
-      return;
-    }
-
-    let lastFrames = 0;
+    setRenderedVideo(null);
+    if (!focusedSharerId || !focusedScreenTrack || nativeSelf) return;
+    let lastFrames: number | null = null;
     let lastTime = performance.now();
-    let emaFps = 0;
-    let zeroTicks = 0;
 
     const timer = setInterval(() => {
       const el = focusedVideoElRef.current;
       if (!el || !el.videoWidth) return;
       const now = performance.now();
       const quality = el.getVideoPlaybackQuality?.();
-      const totalFrames = quality?.totalVideoFrames ?? 0;
+      const totalFrames = (quality?.totalVideoFrames ?? 0) - (quality?.droppedVideoFrames ?? 0);
       const dt = (now - lastTime) / 1000;
       const rawFps =
-        dt > 0.2 && lastFrames > 0
+        dt > 0.2 && lastFrames !== null
           ? Math.max(0, Math.round((totalFrames - lastFrames) / dt))
           : 0;
 
-      if (rawFps > 0) {
-        zeroTicks = 0;
-        emaFps = emaFps === 0 ? rawFps : Math.round(emaFps * 0.65 + rawFps * 0.35);
-      } else {
-        zeroTicks += 1;
-        if (zeroTicks >= 2) emaFps = 0;
-      }
-
       lastFrames = totalFrames;
       lastTime = now;
-      setLiveVideoMeta({
+      setRenderedVideo({
+        track: focusedScreenTrack,
         width: el.videoWidth,
         height: el.videoHeight,
-        fps: emaFps,
+        fps: rawFps,
       });
     }, 1000);
 
     return () => clearInterval(timer);
-  }, [focusedSharerId, focusedScreenTrack]);
+  }, [focusedSharerId, focusedScreenTrack, nativeSelf]);
 
   // Auto-hide HUD & cursor on idle mouse in Cinema / Fullscreen modes
   const wakeHud = useCallback(() => {
@@ -399,12 +399,15 @@ export function VoiceStage({
       ) {
         return;
       }
-      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey ||
+          document.querySelector('[role="dialog"][aria-modal="true"], [role="listbox"], [role="menu"]')) return;
 
       if (e.key === "f" || e.key === "F") {
+        if (e.repeat) return;
         e.preventDefault();
         toggleBrowserFullscreen();
       } else if (e.key === "t" || e.key === "T") {
+        if (e.repeat || document.fullscreenElement) return;
         e.preventDefault();
         onToggleMaximize();
       } else if (e.key === "0") {
@@ -703,7 +706,6 @@ export function VoiceStage({
   const streamAudioKey = focusedSharer ? `${focusedSharer.identity}:screen` : "";
   const streamAudioVol = streamAudioKey ? (userVolumes[streamAudioKey] ?? 1) : 1;
   const isStreamAudioMuted = streamAudioVol === 0;
-  const isCinemaLayout = Boolean(focusedSharer && (isStageMaximized || isBrowserFullscreen));
   const focusedVisual = focusedSharer ? resolveMemberVisuals(focusedSharer.identity, focusedSharer) : null;
   const toolbarVisible = !isCinemaLayout || hudVisible || isPanning;
 
@@ -887,6 +889,8 @@ export function VoiceStage({
       ref={stageRootRef}
       data-studio-stage={isCinemaLayout ? "cinema" : "call"}
       onMouseMove={wakeHud}
+      onPointerDown={wakeHud}
+      onFocus={wakeHud}
       className="relative flex min-h-0 min-w-0 flex-1 flex-col bg-[var(--siq-sunken)]"
     >
       {overlay}
@@ -980,7 +984,7 @@ export function VoiceStage({
                     <EyeOff className="size-5" />
                   </span>
                   <p className="text-[13.5px] font-medium text-zinc-100">
-                    Your stream is live
+                    {isUpdatingScreenShare ? "Switching stream…" : "Your stream is live"}
                   </p>
                   <p className="max-w-xs text-[12px] text-zinc-400">
                     Waiting for the local preview…
@@ -1014,6 +1018,7 @@ export function VoiceStage({
 
             {/* Top overlay: who + quality, return to participants */}
             <div
+              inert={!toolbarVisible}
               className={`studioStreamHead pointer-events-none absolute inset-x-0 top-0 flex items-start justify-between gap-3 bg-gradient-to-b from-black/60 to-transparent p-3 pb-10 transition-opacity duration-200 ${
                 toolbarVisible ? "opacity-100" : "opacity-0"
               }`}
@@ -1031,14 +1036,20 @@ export function VoiceStage({
                     {focusedSharer.isLocal ? "Your stream" : focusedVisual.name}
                   </span>
                 </span>
-                {liveVideoMeta && !pauseLocalPreview && (
-                  <span className="siq-glass-thin hidden h-7 items-center rounded-full px-2.5 font-mono text-[11px] tabular-nums text-zinc-300 sm:inline-flex">
+                {nativeSelf && (
+                  <span title="Selected resolution and frame rate" className="siq-glass-thin inline-flex h-7 items-center rounded-full px-2.5 text-[11px] tabular-nums text-zinc-300">
+                    {isUpdatingScreenShare ? "Switching…" : `Target ${targetQuality}`}
+                  </span>
+                )}
+                {liveVideoMeta && !pauseLocalPreview && !(nativeSelf && isUpdatingScreenShare) && (
+                  <span title={nativeSelf ? "Outgoing screen video measured by WebRTC" : "Rendered video"} className="siq-glass-thin inline-flex h-7 items-center rounded-full px-2.5 font-mono text-[11px] tabular-nums text-zinc-300">
+                    {nativeSelf ? "Sending " : ""}
                     {liveVideoMeta.height >= 2100
                       ? "4K"
                       : liveVideoMeta.height >= 1400
                         ? "1440p"
                         : `${liveVideoMeta.height}p`}
-                    {liveVideoMeta.fps > 0 ? ` · ${liveVideoMeta.fps} fps` : ""}
+                    {liveVideoMeta.fps > 0 || nativeSelf ? ` · ${liveVideoMeta.fps} fps` : ""}
                   </span>
                 )}
                 {focusedSharer.isLocal && (
@@ -1142,6 +1153,7 @@ export function VoiceStage({
 
             {/* Bottom toolbar: icon only */}
             <div
+              inert={!toolbarVisible}
               className={`studioStreamFooter pointer-events-none absolute inset-x-0 bottom-0 flex justify-center bg-gradient-to-t from-black/55 to-transparent px-3 pb-3 pt-12 transition-opacity duration-200 ${
                 toolbarVisible ? "opacity-100" : "opacity-0"
               }`}
@@ -1216,9 +1228,9 @@ export function VoiceStage({
                   {streamFit === "contain" ? <Expand className="size-4" /> : <Shrink className="size-4" />}
                 </StageToolButton>
                 <StageToolButton
-                  label={showParticipantsStrip ? "Hide participants" : "Show participants"}
-                  active={showParticipantsStrip}
-                  onClick={() => setShowParticipantsStrip((v) => !v)}
+                  label={stripVisible ? "Hide participants" : "Show participants"}
+                  active={stripVisible}
+                  onClick={() => isCinemaLayout ? setCinemaStrip(v => !v) : setShowParticipantsStrip(v => !v)}
                 >
                   <Users className="size-4" />
                 </StageToolButton>
@@ -1267,8 +1279,7 @@ export function VoiceStage({
 
         {/* Participants */}
         {focusedSharer ? (
-          showParticipantsStrip && tiles.length > 0 &&
-          !isCinemaLayout && (
+          stripVisible && tiles.length > 0 && (
             <div className="studioPeopleStrip flex shrink-0 items-center gap-2 overflow-x-auto [scrollbar-width:none]">
               {tiles.map((p) => renderParticipantTile(p, true))}
             </div>
@@ -1296,8 +1307,8 @@ export function VoiceStage({
       <div
         onMouseEnter={wakeHud}
         className={`flex shrink-0 justify-center px-3 pb-3 transition-opacity duration-200 ${
-          isBrowserFullscreen && !hudVisible ? "pointer-events-none opacity-0" : "opacity-100"
-        } ${isCinemaLayout ? "absolute inset-x-0 bottom-16 z-10" : ""}`}
+          !toolbarVisible ? "pointer-events-none opacity-0" : "opacity-100"
+        } ${isCinemaLayout && !stripVisible ? "absolute inset-x-0 bottom-16 z-10" : ""}`}
       >
         <FloatingDock className="siq-voice-stage-dock">
           <div className="studioSplit">

@@ -125,6 +125,10 @@ mod imp {
   }
 
   fn trim_tree_now() {
+    // Paging out WebView2 / the encoder on alt-tab interrupts real-time media.
+    if crate::IN_VOICE.load(Ordering::Acquire) {
+      return;
+    }
     let root_pid = std::process::id();
     unsafe {
       // Trim Rust host working set first

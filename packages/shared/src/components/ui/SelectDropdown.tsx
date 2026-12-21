@@ -13,6 +13,7 @@ import {
   useState,
 } from "react";
 import { createPortal } from "react-dom";
+import { usePortalRoot } from "@siq/shared/lib/use-portal-root";
 
 export interface SelectOption {
   value: string;
@@ -61,16 +62,12 @@ export function SelectDropdown({
 }: SelectDropdownProps) {
   const [open, setOpen] = useState(false);
   const listboxId = useId();
-  const [mounted, setMounted] = useState(false);
+  const portalRoot = usePortalRoot();
   const [coords, setCoords] = useState<MenuCoords | null>(null);
   const [highlightedIndex, setHighlightedIndex] = useState(0);
 
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const menuRef = useRef<HTMLDivElement | null>(null);
-
-  useEffect(() => {
-    setMounted(true);
-  }, []);
 
   const selectedIndex = useMemo(
     () => options.findIndex((o) => o.value === value),
@@ -277,7 +274,7 @@ export function SelectDropdown({
         />
       </button>
 
-      {mounted &&
+      {portalRoot &&
         createPortal(
           <AnimatePresence>
             {open && coords && (
@@ -410,7 +407,7 @@ export function SelectDropdown({
               </motion.div>
             )}
           </AnimatePresence>,
-          document.body
+          portalRoot
         )}
     </>
   );
