@@ -1,0 +1,1891 @@
+html.dark[data-theme="studio"] {
+  --siq-accent-rgb: 255 145 89;
+  --siq-accent-fg: #211510;
+  --color-emerald-200: #ffd4bd;
+  --color-emerald-300: #ffb58c;
+  --color-emerald-400: #ff9b67;
+  --color-emerald-500: #ff9159;
+  --color-emerald-600: #eb783e;
+  --siq-frame: #131315;
+  --siq-sidebar: #18181a;
+  --siq-content: #101012;
+  --siq-raised: #222225;
+  --siq-sunken: #101012;
+  --siq-dock: #19191c;
+  --siq-frame-bg: #121214;
+  --siq-sidebar-bg: #18181a;
+  --siq-content-bg: radial-gradient(ellipse at 38% 0%, #27201d70, transparent 58%), #101012;
+  --siq-dock-bg: #1a1a1d;
+}
+html {
+  --siq-r-xs: 6px;
+  --siq-r-sm: 9px;
+  --siq-r-md: 12px;
+  --siq-r-lg: 16px;
+  --siq-r-xl: 20px;
+}
+.siq-workspace .siq-nav-item {
+  padding: 9px 12px;
+  font-weight: 500;
+  gap: 11px;
+  font-size: 14px;
+  border-radius: 11px;
+}
+.siq-workspace .siq-nav-item[data-active="true"] {
+  color: rgb(var(--siq-accent-rgb));
+}
+.siq-chip.siq-chip-live {
+  background: #ee4a58 !important;
+  color: white !important;
+  border: 0 !important;
+  border-radius: 9999px !important;
+}
+.studioUnread {
+  display: inline-block;
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #ff4058;
+  pointer-events: none;
+}
+.siq-workspace-tab .studioRailDot {
+  position: absolute;
+  right: calc(50% - 21px);
+  bottom: 5px;
+  width: 10px;
+  height: 10px;
+  box-shadow: 0 0 0 2px var(--siq-frame);
+  z-index: 2;
+}
+.siq-workspace-header header {
+  height: 60px;
+}
+.siq-workspace .siq-members-rail {
+  width: clamp(240px, 22vw, 370px);
+  padding: 18px;
+}
+.siq-workspace .siq-section-label {
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0.085em;
+}
+.siq-workspace .siq-profile-card {
+  min-height: 62px;
+  padding: 8px 14px;
+}
+.siq-workspace .siq-voice-dock-button {
+  height: 34px;
+  border-radius: 10px;
+}
+.siq-workspace .siq-voice-dock {
+  padding: 10px 12px;
+}
+.siq-workspace .siq-menu-item {
+  padding: 9px 11px;
+  border-radius: 9px;
+}
+.siq-workspace .siq-workspace-sidebar {
+  width: clamp(246px, 18vw, 299px);
+}
+.siq-workspace {
+  --siq-shell-gap: 0px;
+  --workspace-radius: 0px;
+  --workspace-tab-width: 72px;
+  --bar: 60px;
+  --edge: 1px solid var(--siq-hairline);
+  --search: clamp(253px, 29vw, 485px);
+}
+.siq-workspace[data-stage-maximized="false"] {
+  padding-top: var(--bar);
+}
+.studioTop,
+.studioTools,
+.studioLogo {
+  display: flex;
+  align-items: center;
+}
+.studioTop {
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: 24;
+  justify-content: space-between;
+  height: var(--bar);
+  padding-right: 20px;
+  background: var(--siq-frame-bg);
+  border-bottom: var(--edge);
+}
+.studioLogo {
+  width: var(--workspace-tab-width);
+  justify-content: center;
+}
+.studioLogo > svg {
+  display: block;
+  width: 40px;
+  height: auto;
+  color: rgb(var(--siq-accent-rgb));
+}
+.studioTools {
+  gap: 9px;
+}
+.studioTop > .siq-header-slot {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+}
+.studioTop button[data-header-trigger="search"] {
+  display: flex;
+  align-items: center;
+  justify-content: start;
+  gap: 10px;
+  border-radius: 11px;
+  width: var(--search);
+  height: 36px;
+  border: var(--edge);
+  background: rgb(150 150 156/0.1);
+  font-weight: 450;
+  font-size: 13px;
+  padding: 0 11px;
+  color: var(--siq-text-2);
+}
+.studioTop kbd {
+  font-family: inherit;
+  font-size: 11px;
+  border: var(--edge);
+  padding: 1px 5px;
+  background: var(--siq-sunken);
+  border-radius: 5px;
+  margin-left: auto;
+}
+.studioTop button[data-header-trigger="search"]:hover {
+  border-color: rgb(var(--siq-accent-rgb) / 0.5);
+}
+button[data-header-trigger="search"][aria-expanded="true"] {
+  visibility: hidden;
+}
+#workspace-header-search {
+  top: 12px !important;
+  right: 50% !important;
+  translate: 50% 0 !important;
+  width: clamp(253px, 29vw, 485px) !important;
+  background: var(--siq-raised) !important;
+  overflow: hidden;
+}
+.siq-workspace-tabs > div:has(> .siq-mark) {
+  display: none;
+}
+.siq-workspace-tabs {
+  border-right: var(--edge);
+  gap: 8px;
+  padding: 12px 0 16px;
+}
+.siq-workspace .siq-workspace-tab[aria-label="Plugins"] {
+  order: 20;
+  margin-top: auto;
+  color: rgb(var(--siq-accent-rgb));
+}
+.siq-workspace .siq-workspace-tab[aria-label="Plugins"] .siq-rail-icon {
+  background: transparent;
+}
+.siq-workspace .siq-rail-icon {
+  border-radius: 15px;
+  z-index: 1;
+}
+.siq-workspace .siq-workspace-tab {
+  isolation: isolate;
+}
+.siq-workspace .siq-workspace-tab:has(> .siq-rail-icon)::after {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+  left: 50%;
+  bottom: -10px;
+  width: 66px;
+  height: 42px;
+  background:
+    radial-gradient(ellipse 42% 42% at 50% 62%, rgb(var(--siq-accent-rgb) / 0.78), transparent 90%),
+    radial-gradient(ellipse closest-side, rgb(var(--siq-accent-rgb) / 0.48), transparent);
+  opacity: 0;
+  transform: translateX(-50%) scale(0.75);
+  transition:
+    opacity 190ms ease,
+    transform 240ms ease-out;
+}
+.siq-workspace .siq-workspace-tab:hover::after {
+  opacity: 0.42;
+  transform: translateX(-50%) scale(0.92);
+}
+.siq-workspace .siq-workspace-tab:is([aria-current="page"], :focus-visible)::after {
+  opacity: 1;
+  transform: translateX(-50%);
+}
+.siq-workspace .siq-workspace-tab:focus-visible .siq-rail-icon {
+  box-shadow: none;
+  filter: brightness(1.24);
+}
+@media (prefers-reduced-motion: reduce) {
+  .siq-workspace .siq-workspace-tab:has(> .siq-rail-icon)::after {
+    transition: none;
+  }
+}
+.siq-workspace-active-edge {
+  display: none;
+}
+.siq-workspace .siq-workspace-tab[aria-current="page"]:before {
+  content: "";
+  position: absolute;
+  left: 0;
+  height: 22px;
+  width: 3px;
+  border-radius: 0 8px 8px 0;
+  background: rgb(var(--siq-accent-rgb));
+}
+.siq-profile-dock {
+  border-top: var(--edge);
+}
+.siq-workspace .siq-dock-shell {
+  background: transparent;
+  border-radius: 0;
+  box-shadow: none;
+}
+.siq-workspace .siq-profile-card.siq-on-dark-cosmetic > div {
+  background: rgb(12 12 16/0.35);
+  border-radius: 11px;
+}
+.siq-workspace .siq-nav-item[data-selected="true"],
+.siq-workspace .siq-nav-item[data-selected="true"] .siq-nav-icon {
+  color: rgb(var(--siq-accent-rgb));
+}
+.siq-workspace .siq-nav-highlight {
+  background: rgb(var(--siq-accent-rgb) / 0.12);
+  border-radius: 11px;
+}
+.siq-workspace .siq-nav-highlight:before {
+  display: none;
+}
+.siq-workspace .siq-workspace-content {
+  border-left: var(--edge);
+  box-shadow: none;
+}
+.siq-workspace .siq-members-rail {
+  border-left: var(--edge);
+  background: var(--siq-sidebar-bg);
+}
+.siq-workspace-header header {
+  box-shadow: none;
+}
+.siq-workspace [data-studio-stage="call"] {
+  background: transparent;
+}
+[data-studio-stage="call"] > div:first-child {
+  padding: 0 18px 14px;
+}
+[data-studio-stage="call"] > div:first-child > .overflow-y-auto > .grid {
+  height: 100%;
+  max-width: none;
+  grid-auto-rows: minmax(136px, 1fr);
+}
+[data-studio-stage] [data-studio-tile],
+[data-studio-stage] [data-studio-strip] {
+  background:
+    radial-gradient(
+      ellipse at 50% 20%,
+      color-mix(in srgb, var(--speaker) 23%, transparent),
+      transparent 90%
+    ),
+    var(--siq-sidebar);
+  border-radius: 17px;
+  isolation: isolate;
+  border: 1px solid rgb(128 128 133/0.1);
+}
+[data-studio-stage] [data-studio-tile]:before,
+[data-studio-stage] [data-studio-strip]:before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(#ffffff25 0.7px, transparent 1px) 0 0/6px 6px;
+  mask-image: linear-gradient(145deg, #000a, transparent 48%, #0007);
+  pointer-events: none;
+  z-index: -1;
+}
+[data-studio-stage] [data-studio-tile] {
+  min-height: 136px;
+}
+[data-studio-stage] [data-studio-tile] > div:first-child > span {
+  width: clamp(68px, min(7.5vw, 12vh), 156px);
+  height: auto;
+  box-shadow: 0 6px 18px #09051444;
+}
+[data-studio-stage] [data-studio-tile].siq-keep-shadow {
+  box-shadow: inset 0 0 0 2px rgb(var(--siq-accent-rgb)) !important;
+}
+[data-studio-stage] [data-studio-strip] {
+  position: relative;
+  flex: 1 0 115px;
+  justify-content: center;
+  height: clamp(68px, 12vh, 132px);
+  padding: 0 0 14px;
+  overflow: hidden;
+}
+[data-studio-strip] > span:nth-child(2) {
+  position: absolute;
+  bottom: 6px;
+  left: 10px;
+}
+[data-studio-strip] > span:first-child > span {
+  width: clamp(35px, 5.6vh, 75px);
+  height: auto;
+}
+[data-studio-strip] .siq-chip {
+  position: absolute;
+  top: 7px;
+  right: 8px;
+}
+[data-studio-strip] > svg {
+  position: absolute;
+  right: 10px;
+  bottom: 8px;
+}
+[data-studio-stage] .siq-voice-stage-dock {
+  padding: 0;
+  gap: 10px;
+  background: transparent !important;
+  box-shadow: none !important;
+  border: none;
+  backdrop-filter: none;
+}
+[data-studio-stage="call"] .siq-voice-stage-dock {
+  margin-bottom: clamp(2px, 1.3vh, 17px);
+}
+.siq-voice-stage-dock button[aria-label] {
+  width: 46px;
+  height: 46px;
+  background: #28282b;
+  color: #e8e7eb;
+  border-radius: 15px;
+}
+.siq-voice-stage-dock button[aria-label]:hover {
+  filter: brightness(1.25);
+}
+.siq-voice-stage-dock button[aria-label] svg {
+  width: 21px;
+  height: 21px;
+}
+.siq-voice-stage-dock button[aria-label="Mute"],
+.siq-voice-stage-dock button[aria-label="Stop sharing"] {
+  background: rgb(var(--siq-accent-rgb));
+  color: var(--siq-accent-fg);
+}
+.siq-voice-stage-dock button[aria-label="Leave"] {
+  background: #fa4c5a;
+  color: white;
+  width: 60px;
+}
+.siq-voice-stage-dock button:is([aria-label="Unmute"], [aria-label="Undeafen"]) {
+  background: #ff52522b;
+  color: #ff706c;
+}
+[data-studio-stage] [class*="group/theater"] {
+  border-radius: 17px;
+  background: #09090b;
+}
+[data-studio-stage="cinema"] [class*="group/theater"] {
+  border-radius: 0;
+}
+.siq-glass.siq-settings-dialog {
+  max-width: min(1060px, 94vw);
+  height: min(820px, 87dvh);
+  border-radius: 20px;
+}
+html.dark[data-theme="studio"] .siq-glass.siq-settings-dialog {
+  background: #18181a;
+}
+@media (min-width: 1650px) {
+  .siq-workspace {
+    --workspace-tab-width: 80px;
+  }
+  .siq-workspace .siq-nav-item {
+    padding: 12px;
+    font-size: 15px;
+  }
+}
+@media (max-width: 900px) {
+  .studioTools > button:first-child {
+    display: none;
+  }
+  .siq-workspace {
+    --workspace-tab-width: 59px;
+  }
+}
+@media (max-width: 767px) {
+  .siq-workspace {
+    --bar: 48px;
+    --search: min(52vw, 340px);
+  }
+  .studioTop {
+    padding-right: 6px;
+  }
+  .studioTop > .siq-header-slot {
+    left: 44%;
+  }
+  .studioTop button[data-header-trigger="search"] {
+    height: 32px;
+    font-size: 11px;
+    gap: 6px;
+  }
+  .studioTop kbd {
+    display: none;
+  }
+  .studioLogo > svg {
+    width: 32px;
+  }
+  .studioTools {
+    gap: 2px;
+  }
+  .siq-workspace .siq-workspace-sidebar {
+    width: auto;
+    flex: 1;
+  }
+  [data-studio-stage="call"] > div:first-child {
+    padding: 4px 8px 10px;
+  }
+  [data-studio-stage] .siq-voice-stage-dock {
+    gap: 5px;
+  }
+  .siq-voice-stage-dock button[aria-label] {
+    width: 39px;
+    height: 40px;
+    border-radius: 12px;
+  }
+  #workspace-header-search {
+    width: 95vw !important;
+  }
+  .siq-glass.siq-settings-dialog {
+    height: 100dvh;
+    max-width: 100%;
+    border-radius: 0;
+  }
+}
+
+#workspace-header-search .overflow-x-auto:has(> button[aria-pressed]) {
+  flex-wrap: wrap;
+  row-gap: 3px;
+  justify-content: center;
+  padding-inline: 5px;
+}
+
+.studioSplit {
+  display: flex;
+  align-items: stretch;
+  gap: 0;
+}
+.studioSplit > div > button[aria-label] {
+  border-radius: 14px 0 0 14px;
+  width: 42px;
+}
+.studioSplit button.studioArrow[aria-label] {
+  width: 25px;
+  height: auto;
+  align-self: stretch;
+  border-radius: 0 14px 14px 0;
+  display: grid;
+  place-items: center;
+  background: rgb(var(--siq-accent-rgb));
+  color: var(--siq-accent-fg);
+  box-shadow: inset 1px 0 #18171933;
+}
+.studioSplit:has([aria-label="Unmute"]) button.studioArrow[aria-label] {
+  background: #ff52522b;
+  color: #ff706c;
+}
+.studioSplit button.studioArrow[aria-label] svg {
+  width: 15px;
+  height: 15px;
+  transition: transform 0.18s;
+}
+.studioArrow[aria-expanded="true"] svg {
+  transform: rotate(180deg);
+}
+.studioSplit button.studioArrow:is(:hover, [aria-expanded="true"]) {
+  filter: brightness(0.88);
+}
+.studioAudio {
+  position: fixed;
+  z-index: 90;
+  max-width: calc(100vw - 16px);
+  width: 292px;
+  overflow: auto;
+  display: grid;
+  gap: 13px;
+  font-size: 12px;
+  font-weight: 550;
+  background: var(--siq-raised);
+  color: var(--siq-text-1);
+  border: 1px solid var(--siq-hairline);
+  box-shadow: 0 18px 62px #0007;
+  padding: 15px;
+  border-radius: 17px;
+}
+.studioAudio > div {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+.studioAudio > button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border-top: 1px solid var(--siq-hairline);
+  padding: 11px 5px 0;
+}
+.studioGain {
+  display: flex;
+  justify-content: space-between;
+}
+.studioGain span {
+  color: rgb(var(--siq-accent-rgb));
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 390px) {
+  .studioSplit > div > button[aria-label] {
+    width: 34px;
+  }
+  .studioSplit button.studioArrow[aria-label] {
+    width: 20px;
+  }
+}
+
+.soundPage .editHead {
+  margin-bottom: 16px;
+}
+.soundPage .editHead button {
+  font-size: 13px;
+  color: var(--dim);
+  gap: 6px;
+}
+.soundPage .audioPanel,
+.soundPage .detailsGrid > section,
+.soundPage .emojiList {
+  background: var(--panel);
+  border-radius: 19px;
+  border: 1px solid var(--stroke);
+  padding: 22px 25px;
+}
+.soundPage .fileInfo > span,
+.soundPage .resultPad > span {
+  height: 43px;
+  width: 43px;
+  flex: none;
+  border-radius: 13px;
+  display: grid;
+  place-items: center;
+  background: var(--tint);
+  color: var(--a);
+  font-size: 24px;
+}
+.soundPage .fileInfo > span svg {
+  width: 24px;
+  height: 24px;
+}
+.soundPage .fileInfo > div,
+.soundPage .resultPad > div {
+  min-width: 0;
+}
+.soundPage .fileInfo h2,
+.soundPage .resultPad b {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.soundPage .zooms {
+  gap: 3px;
+  padding: 4px;
+  background: var(--paper);
+  border-radius: 10px;
+}
+.soundPage .zooms button {
+  padding: 7px 12px;
+  border-radius: 8px;
+  font-size: 12px;
+  color: var(--dim);
+  font-weight: 620;
+  white-space: nowrap;
+}
+.soundPage .zooms button:hover {
+  background: var(--sub);
+}
+.soundPage .editorWave {
+  padding: 0 8px;
+  margin: 23px 0 12px;
+  user-select: none;
+}
+.soundPage .ruler,
+.soundPage .timeInfo {
+  justify-content: space-between;
+}
+.soundPage .ruler,
+.soundPage .timeInfo span,
+.soundPage .editTransport b,
+.soundPage .timeInfo b,
+.soundPage .timeInfo strong {
+  font-variant-numeric: tabular-nums;
+}
+.soundPage .ruler {
+  position: relative;
+  font-size: 10px;
+  color: var(--dim);
+  margin-bottom: 9px;
+}
+.soundPage .waveform,
+.soundPage .waveMap {
+  position: relative;
+  touch-action: none;
+  cursor: crosshair;
+}
+.soundPage .waveform {
+  height: clamp(104px, 17vh, 184px);
+  isolation: isolate;
+  background:
+    repeating-linear-gradient(90deg, var(--outline) 0 1px, transparent 1px calc(100% / 24)),
+    linear-gradient(transparent calc(50% - 0.5px), var(--outline) 50%, transparent calc(50% + 0.5px));
+}
+.soundPage .waveform canvas,
+.soundPage .waveMap canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.soundPage .chosenAudio {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: color-mix(in srgb, var(--a) 10%, transparent);
+  box-shadow:
+    inset 0 1px var(--a),
+    inset 0 -1px var(--a);
+  cursor: grab;
+  touch-action: none;
+}
+.soundPage .chosenAudio:active {
+  cursor: grabbing;
+}
+.soundPage .grip {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 14px;
+  cursor: ew-resize;
+  background: var(--a);
+  display: grid;
+  place-items: center;
+  touch-action: none;
+  z-index: 4;
+}
+.soundPage .grip:after {
+  content: "";
+  height: 22px;
+  width: 2px;
+  border-radius: 2px;
+  background: #1a110ca8;
+  box-shadow: 3px 0 #1a110c66;
+  transform: translateX(-1.5px);
+}
+.soundPage .grip:before {
+  content: "";
+  position: absolute;
+  inset: 0 -4px;
+}
+.soundPage .leftGrip {
+  right: 100%;
+  border-radius: 7px 0 0 7px;
+}
+.soundPage .rightGrip {
+  left: 100%;
+  border-radius: 0 7px 7px 0;
+}
+.soundPage .grip:hover,
+.soundPage .grip:focus-visible {
+  filter: brightness(1.2);
+}
+.soundPage .needle,
+.soundPage .waveMap i {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: var(--ink-main);
+  pointer-events: none;
+  z-index: 3;
+}
+.soundPage .needle:before {
+  content: "";
+  position: absolute;
+  top: -3px;
+  left: -4px;
+  width: 10px;
+  height: 8px;
+  border-radius: 3px 3px 50% 50%;
+  background: inherit;
+}
+.soundPage .waveMap {
+  height: 36px;
+  margin-top: 15px;
+  border-radius: 6px;
+  overflow: hidden;
+  background: var(--paper);
+  cursor: pointer;
+}
+.soundPage .waveMap div,
+.soundPage .waveMap b {
+  position: absolute;
+  inset-block: 0;
+  pointer-events: none;
+}
+.soundPage .waveMap div {
+  border: 1px solid var(--outline);
+  background: var(--sub);
+}
+.soundPage .waveMap b {
+  background: var(--tint);
+  border: 1px solid var(--a);
+  border-radius: 4px;
+}
+.soundPage .timeInfo {
+  margin: 14px 0 16px;
+  font-size: 12px;
+  color: var(--dim);
+}
+.soundPage .timeInfo b {
+  color: var(--ink-main);
+  margin-left: 7px;
+  font-size: 13px;
+  font-weight: 550;
+}
+.soundPage .timeInfo strong {
+  color: var(--a);
+  font-size: 14px;
+}
+.soundPage .timeInfo small {
+  display: inline;
+  font-size: 12px;
+}
+.soundPage .editTransport {
+  padding-top: 15px;
+  border-top: 1px solid var(--outline);
+}
+.soundPage .editTransport b {
+  font-size: 13px;
+}
+.soundPage .roundPlay {
+  background: var(--a);
+  border-radius: 50%;
+  width: 39px;
+  height: 39px;
+  justify-content: center;
+  color: #161515;
+}
+.soundPage .roundPlay:hover {
+  color: #161515;
+}
+.soundPage .roundPlay svg {
+  fill: currentColor;
+  width: 16px;
+}
+.soundPage .playSlice {
+  background: var(--tint);
+  color: var(--a);
+  border-radius: 11px;
+  height: 37px;
+  padding: 0 15px;
+  font-size: 13px;
+  font-weight: 650;
+}
+.soundPage .detailsGrid {
+  display: grid;
+  grid-template-columns: 1.13fr 1fr;
+  gap: 16px;
+  margin-top: 16px;
+}
+.soundPage .detailsGrid > section,
+.soundPage .emojiList {
+  padding: 19px 22px;
+  min-width: 0;
+}
+.soundPage .detailsGrid .entry {
+  margin: 0 0 14px;
+  gap: 6px;
+}
+.soundPage .gain,
+.soundPage .keyLine {
+  font-size: 13px;
+  font-weight: 540;
+}
+.soundPage .gain b {
+  margin-left: auto;
+  color: var(--a);
+  font-weight: 550;
+}
+.soundPage .gain .siq-capsule-slider {
+  margin: 3px auto 6px;
+}
+.soundPage .keyLine {
+  justify-content: space-between;
+}
+.soundPage .shortcut button {
+  background: var(--card);
+}
+.soundPage .shortcut button[data-recording="true"] {
+  background: var(--tint);
+  color: var(--a);
+}
+.soundPage .resultPad {
+  margin-top: 15px;
+  padding-top: 16px;
+  border-top: 1px solid var(--outline);
+  font-size: 14px;
+}
+.soundPage .resultPad .cta {
+  flex: none;
+}
+.charBank {
+  min-width: 0;
+  container-type: inline-size;
+}
+.charSearch,
+.charNav,
+.charLabel {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.charBank .charSearch {
+  border: 1px solid var(--outline);
+  border-radius: 11px;
+  padding: 0 9px 0 11px;
+  background: var(--paper);
+  height: 38px;
+}
+.charSearch:focus-within {
+  border-color: color-mix(in srgb, var(--a) 50%, transparent);
+}
+.charSearch svg,
+.charLabel svg {
+  width: 15px;
+  height: 15px;
+  color: var(--dim);
+}
+.charSearch input {
+  width: 0;
+  min-width: 0;
+  flex: 1;
+  background: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  outline: none;
+  box-shadow: none;
+  color: var(--ink-main);
+  font-size: 13px;
+}
+.charSearch button {
+  justify-content: center;
+  width: 22px;
+  height: 28px;
+  font-size: 17px;
+}
+.charBank .charNav {
+  margin: 10px 0 12px;
+  gap: 1px;
+  display: grid;
+  grid-template-columns: repeat(11, minmax(0, 1fr));
+}
+.charNav button {
+  height: 29px;
+  display: grid;
+  place-items: center;
+  color: var(--dim);
+  border-radius: 8px;
+  padding: 0;
+}
+.charNav svg {
+  width: 16px;
+  height: 16px;
+}
+.charBank .charNav button[aria-pressed="true"] {
+  color: var(--a);
+  background: var(--tint);
+}
+.charLabel {
+  font-size: 12px;
+  color: var(--dim);
+  font-weight: 550;
+  margin-bottom: 8px;
+}
+.charLabel span {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+  font-size: 11px;
+}
+.charGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(35px, 1fr));
+  gap: 2px;
+  max-height: 226px;
+  min-height: 1px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.charGrid button {
+  border-radius: 9px;
+  font-size: 22px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  line-height: 1;
+  height: 37px;
+  position: relative;
+  font-family: "Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", sans-serif;
+}
+.charGrid button[data-more="true"]:after {
+  content: "";
+  position: absolute;
+  right: 2px;
+  bottom: 2px;
+  border: 3px solid transparent;
+  border-right-color: var(--dim);
+  border-bottom-color: var(--dim);
+  border-radius: 1px;
+}
+.charNav button:hover,
+.charGrid button:hover {
+  background: var(--outline);
+  color: var(--ink-main);
+}
+.charGrid button:focus-visible {
+  outline: 2px solid var(--a);
+  outline-offset: -2px;
+}
+.inlineBank .charGrid {
+  max-height: 147px;
+}
+html[data-mode="light"][data-theme="studio"] {
+  --siq-accent-rgb: 185 71 19;
+  --siq-accent-fg: white;
+  --color-emerald-200: #ffd4bd;
+  --color-emerald-300: #d96429;
+  --color-emerald-400: #c65119;
+  --color-emerald-500: #b94713;
+  --color-emerald-600: #923609;
+  --siq-frame: #f5ede8;
+  --siq-content: white;
+  --siq-sidebar: #fcf8f5;
+  --siq-raised: white;
+  --siq-sunken: #f4efeb;
+  --siq-dock: #ffe9db;
+  --siq-frame-bg: var(--siq-frame);
+  --siq-sidebar-bg: var(--siq-sidebar);
+  --siq-content-bg: var(--siq-content);
+  --siq-dock-bg: var(--siq-dock);
+}
+.siq-workspace {
+  --bar: 60px;
+}
+.siq-workspace .siq-workspace-header > header {
+  height: 64px;
+  border-bottom: 1px solid var(--siq-hairline);
+}
+.siq-workspace .siq-workspace-sidebar > div:first-child {
+  min-height: 64px;
+}
+.siq-workspace .siq-workspace-tabs {
+  padding-top: 16px;
+  gap: 8px;
+}
+.siq-workspace .siq-workspace-sidebar .siq-nav-item {
+  min-height: 38px;
+  padding-inline: 12px;
+}
+.siq-workspace .siq-workspace-sidebar .siq-nav-item:hover {
+  background: var(--siq-fill-1);
+}
+.siq-workspace .siq-profile-card button:hover,
+.siq-workspace .siq-voice-dock-button:hover {
+  background: rgb(var(--siq-accent-rgb) / 0.13);
+  color: rgb(var(--siq-accent-rgb));
+}
+.siq-workspace .siq-voice-dock-button[aria-pressed="true"] {
+  background: rgb(var(--siq-accent-rgb) / 0.15);
+  color: rgb(var(--siq-accent-rgb));
+}
+.studioAudio [role="switch"] .siq-switch-track {
+  margin-left: auto;
+}
+.studioAudio [role="switch"][aria-checked="true"] {
+  color: rgb(var(--siq-accent-rgb));
+}
+.siq-workspace .siq-members-rail {
+  background: var(--siq-sidebar-bg);
+  padding: 16px;
+}
+.siq-workspace .siq-workspace-header {
+  z-index: 5;
+}
+.siq-workspace .siq-profile-card {
+  padding-inline: 12px;
+  gap: 6px;
+}
+.siq-voice-stage-dock button[aria-label^="You're live"],
+.siq-voice-stage-dock button[aria-label="Turn camera off"] {
+  color: var(--siq-accent-fg);
+  background: rgb(var(--siq-accent-rgb));
+}
+.siq-workspace .siq-profile-card.siq-on-dark-cosmetic > div:has(button) {
+  backdrop-filter: blur(8px);
+}
+.siq-workspace .siq-workspace-tab .siq-rail-icon {
+  width: 42px;
+  height: 42px;
+}
+.siq-workspace :is([data-studio-tile], [data-studio-strip]) {
+  transition:
+    box-shadow 0.16s ease,
+    background-color 0.16s ease;
+}
+.siq-workspace [data-studio-strip]:hover {
+  background-color: var(--siq-raised);
+}
+#soundboard-host {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 15;
+  overflow: hidden;
+}
+#soundboard-host > * {
+  pointer-events: auto;
+}
+.soundPage,
+.charBank {
+  --a: rgb(var(--siq-accent-rgb));
+  --ink-main: var(--siq-text-1);
+  --dim: var(--siq-text-2);
+  --paper: var(--siq-sunken);
+  --outline: color-mix(in srgb, var(--ink-main) 9%, transparent);
+  --sub: color-mix(in srgb, var(--ink-main) 5%, transparent);
+  --tint: rgb(var(--siq-accent-rgb)/0.12);
+  --card: var(--siq-raised);
+  --panel: color-mix(in srgb, var(--siq-sidebar) 98%, var(--ink-main));
+  --stroke: var(--outline);
+}
+.soundPage {
+  display: flex;
+  flex-direction: column;
+  position: absolute;
+  inset: 0;
+  z-index: 16;
+  background: var(--siq-content-bg, var(--siq-content));
+  color: var(--ink-main);
+  container-type: inline-size;
+  font-size: 13px;
+}
+.soundEditor {
+  z-index: 17;
+}
+.soundScroll {
+  overflow: auto;
+  flex: 1;
+  min-height: 0;
+  overscroll-behavior: contain;
+}
+.soundPaper {
+  margin: auto;
+  max-width: 1090px;
+  padding: clamp(16px, 3vw, 40px);
+}
+.soundBar,
+.soundHead,
+.soundVolume,
+.soundTools,
+.soundTabs,
+.soundSearch,
+.soundPage
+  :is(
+    .editHead,
+    .fileInfo,
+    .zooms,
+    .timeInfo,
+    .ruler,
+    .editTransport,
+    .gain > span,
+    .keyLine,
+    .shortcut,
+    .resultPad
+  ),
+.soundPage button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.soundPage button,
+.charBank button {
+  cursor: pointer;
+  transition:
+    background 0.16s,
+    color 0.16s,
+    opacity 0.16s;
+}
+.soundPage button:disabled {
+  opacity: 0.42;
+  cursor: default;
+}
+.soundPage button:not(:disabled):hover {
+  filter: brightness(1.13);
+}
+.soundPage :is(button, input):focus-visible {
+  outline: 2px solid var(--a);
+  outline-offset: 2px;
+}
+.soundPage svg {
+  width: 17px;
+  height: 17px;
+  flex-shrink: 0;
+}
+.soundPage small {
+  color: var(--dim);
+  font-size: 12px;
+  display: block;
+}
+.soundPage h2,
+.soundPage h3 {
+  font-size: 19px;
+  font-weight: 720;
+  letter-spacing: -0.03em;
+}
+.soundBar {
+  height: 64px;
+  padding: 0 22px;
+  flex-shrink: 0;
+  border-bottom: 1px solid var(--outline);
+}
+.soundBar button,
+.soundPage .icon,
+.soundVolume button {
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  color: var(--dim);
+  border-radius: 10px;
+}
+.soundBar button:hover,
+.soundPage .icon:hover,
+.soundVolume button:hover,
+.soundTabs button:hover,
+.shortcut button:hover {
+  background: var(--outline);
+}
+.soundPage .soundPrimary {
+  margin-left: auto;
+  justify-content: center;
+  min-height: 37px;
+  white-space: nowrap;
+  gap: 7px;
+  background: var(--a);
+  border-radius: 10px;
+  padding: 0 14px;
+  font-weight: 660;
+  font-size: 13px;
+  color: var(--siq-accent-fg);
+}
+.soundHead {
+  flex-wrap: wrap;
+}
+.soundHead > img,
+.soundHead > svg {
+  width: 44px;
+  height: 44px;
+  object-fit: cover;
+  border-radius: 13px;
+}
+.soundHead > svg,
+.soundEmpty > svg,
+.soundDrop > svg {
+  padding: 10px;
+  background: var(--tint);
+  color: var(--a);
+}
+.soundVolume {
+  width: clamp(155px, 19cqw, 230px);
+  margin-left: auto;
+}
+.soundVolume small {
+  min-width: 34px;
+}
+.soundVolume .siq-capsule-slider {
+  flex: 1;
+}
+.soundHead .soundPrimary {
+  margin-left: 8px;
+}
+.soundTools {
+  margin: 27px 0 18px;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.soundTabs {
+  background: var(--sub);
+  padding: 4px;
+  gap: 3px;
+  border-radius: 12px;
+  overflow: auto;
+  scrollbar-width: none;
+}
+.soundTabs button {
+  padding: 8px 13px;
+  font-size: 12px;
+  font-weight: 620;
+  gap: 6px;
+  color: var(--dim);
+  border-radius: 9px;
+}
+.soundTabs svg {
+  width: 14px;
+  height: 14px;
+}
+.soundTabs [aria-pressed="true"],
+.soundPage .zooms [aria-pressed="true"],
+.soundPage .icon.active,
+.charGrid [aria-pressed="true"] {
+  color: var(--a);
+  background: var(--tint);
+  box-shadow: inset 0 0 0 1px rgb(var(--siq-accent-rgb) / 0.45);
+}
+.soundSearch,
+.soundPage .entry input {
+  border-radius: 11px;
+  background: var(--panel);
+  box-shadow: inset 0 0 0 1px var(--outline);
+  height: 42px;
+  padding: 0 13px;
+}
+.soundSearch input {
+  background: none;
+  outline: 0 !important;
+  min-width: 0;
+  width: 100%;
+}
+.soundSearch:focus-within {
+  box-shadow: inset 0 0 0 1px var(--a);
+}
+.soundPads {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(141px, 100%), 1fr));
+  gap: 13px;
+}
+.soundPad {
+  position: relative;
+  min-width: 0;
+  --tone: var(--a);
+  border-radius: 16px;
+  border: 1px solid var(--outline);
+  background:
+    linear-gradient(140deg, color-mix(in srgb, var(--tone) 10%, transparent), transparent 90%),
+    var(--siq-sidebar);
+}
+.soundPad:nth-child(4n + 2) {
+  --tone: #b192fe;
+}
+.soundPad:nth-child(4n + 3) {
+  --tone: #49d5ba;
+}
+.soundPad:nth-child(4n) {
+  --tone: #f06c92;
+}
+.soundPad:hover,
+.soundPad[data-playing="true"] {
+  border-color: color-mix(in srgb, var(--tone) 56%, transparent);
+}
+.soundPad .soundPlay {
+  width: 100%;
+  padding: 16px;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+}
+.soundPlay span {
+  font-size: 30px;
+  margin-bottom: 8px;
+}
+.soundPlay b,
+.soundPlay small {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  max-width: 90%;
+}
+.soundPlay svg {
+  position: absolute;
+  right: 13px;
+  bottom: 15px;
+  fill: var(--tone);
+  color: var(--tone);
+  width: 13px;
+}
+.soundPad[data-playing="true"] {
+  background: color-mix(in srgb, var(--tone) 18%, var(--panel));
+}
+.soundPad > button:not(.soundPlay) {
+  position: absolute;
+  right: 6px;
+  top: 6px;
+  width: 30px;
+  height: 30px;
+  justify-content: center;
+  color: var(--dim);
+  border-radius: 9px;
+}
+.soundPad > button:not(.soundPlay):hover {
+  background: var(--outline);
+}
+.soundPad > button[aria-pressed] {
+  right: 35px !important;
+}
+.soundPad > button[aria-pressed="true"] svg {
+  fill: var(--tone);
+  color: var(--tone);
+}
+.soundEmpty,
+.soundPage .soundDrop {
+  min-height: clamp(165px, 32vh, 400px);
+  width: 100%;
+  border-radius: 19px;
+  border: 1px dashed var(--outline);
+  background: var(--sub);
+  grid-column: 1/-1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+}
+.soundEmpty .soundPrimary {
+  margin: 0;
+  white-space: normal;
+}
+.soundEmpty > svg,
+.soundPage .soundDrop > svg {
+  border-radius: 15px;
+  width: 48px;
+  height: 48px;
+}
+.soundPage .soundDrop:hover {
+  border-color: var(--a);
+}
+.soundPage .editHead {
+  justify-content: space-between;
+}
+.soundPage .grow {
+  flex: 1;
+}
+.soundPage .audioPanel {
+  min-width: 0;
+}
+.soundPage .entry {
+  display: grid;
+  font-weight: 550;
+}
+.soundPage .entry input {
+  background: var(--paper);
+}
+.soundPage .shortcut button {
+  border-radius: 9px;
+  min-height: 36px;
+  font-weight: 550;
+  font-size: 12px;
+  padding: 6px 11px;
+}
+.soundPage .resultPad input {
+  height: 43px;
+  width: 43px;
+  flex: none;
+  border-radius: 13px;
+  text-align: center;
+  background: var(--tint);
+  font-size: 22px;
+}
+.soundPage .resultPad small {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.soundPage .waveform canvas,
+.soundPage .waveMap canvas {
+  color: var(--a);
+}
+.soundPage [role="alert"] {
+  padding: 12px;
+  border-radius: 12px;
+  margin: 12px 0;
+  background: #f044521a;
+  color: #ef5362;
+}
+.soundPage .timeInfo small {
+  display: inline;
+}
+.charBank {
+  overflow: auto;
+}
+.charBank:not(.inlineBank) .charGrid {
+  height: min(226px, 48dvh);
+  align-content: start;
+}
+.charGrid > small {
+  grid-column: 1/-1;
+  text-align: center;
+  padding: 18px 0;
+}
+@container (max-width:750px) {
+  .soundPage .detailsGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .soundHead .soundVolume {
+    order: 3;
+    flex: 1 0 100%;
+    max-width: none;
+  }
+  .soundHead .soundPrimary {
+    margin-left: auto;
+  }
+  .soundSearch {
+    width: 100%;
+  }
+  .soundPage .audioPanel,
+  .soundPage .detailsGrid > section,
+  .soundPage .emojiList {
+    padding: 15px;
+  }
+}
+@container (max-width:550px) {
+  .soundPage .fileInfo {
+    flex-wrap: wrap;
+  }
+  .soundPage .fileInfo > div:nth-child(2) {
+    max-width: calc(100% - 60px);
+  }
+  .soundPage .editTransport {
+    gap: 4px;
+  }
+  .soundPage .playSlice {
+    font-size: 11px;
+    padding: 0 8px;
+    gap: 5px;
+  }
+  .soundPage .editTransport b {
+    font-size: 11px;
+  }
+  .soundPage .ruler span:nth-child(even) {
+    display: none;
+  }
+  .soundPage .timeInfo {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .soundPage .timeInfo b {
+    font-size: 11px;
+  }
+  .soundPage .resultPad {
+    flex-wrap: wrap;
+  }
+  .soundPage .resultPad > div {
+    max-width: 70%;
+  }
+  .soundPage .shortcut {
+    gap: 4px;
+  }
+  .soundTabs button {
+    padding: 8px;
+  }
+}
+@media (max-width: 767px) {
+  .siq-workspace {
+    --bar: 48px;
+  }
+  .siq-workspace .siq-workspace-header > header {
+    height: 50px;
+  }
+  .studioTop .siq-header-slot {
+    max-width: 54vw;
+  }
+  .siq-voice-stage-dock {
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+}
+/* The rail continues beside both the channel tree and the personal controls. */
+@media (min-width: 768px) {
+  .siq-workspace[data-stage-maximized="false"] .siq-workspace-navigation {
+    display: grid;
+    grid-template-columns: var(--workspace-tab-width) clamp(246px, 18vw, 299px);
+    grid-template-rows: minmax(0, 1fr) auto;
+  }
+  .siq-workspace-navigation > div:first-child {
+    display: contents;
+  }
+  .siq-workspace-navigation .siq-workspace-tabs {
+    grid-area: 1 / 1 / 3 / 2;
+  }
+  .siq-workspace-navigation .siq-workspace-sidebar {
+    grid-area: 1 / 2 / 2 / 3;
+    width: auto;
+  }
+  .studioDock {
+    grid-area: 2 / 2 / 3 / 3;
+    min-width: 0;
+    background: var(--siq-sidebar-bg);
+  }
+  .studioDock .siq-voice-dock {
+    background: transparent;
+  }
+  .siq-workspace .siq-profile-card {
+    padding-inline: 7px;
+    gap: 3px;
+  }
+  .siq-workspace .siq-profile-card > div {
+    gap: 0;
+  }
+  .siq-workspace .siq-profile-card .siq-icon-btn {
+    width: 27px;
+  }
+  .siq-workspace .siq-profile-card > button {
+    gap: 8px;
+  }
+}
+.siq-profile-card .studioArrow {
+  width: 15px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  border-radius: 6px;
+  color: var(--siq-text-2);
+}
+.siq-profile-card .studioArrow:is(:hover, [aria-expanded="true"]) {
+  background: var(--siq-fill-2);
+  color: var(--siq-text-1);
+}
+.siq-profile-card .studioArrow svg {
+  width: 13px;
+  height: 13px;
+}
+.siq-profile-card.siq-on-dark-cosmetic .studioArrow {
+  color: white;
+}
+.siq-workspace .siq-voice-dock .siq-voice-trigger {
+  background: none;
+}
+.siq-workspace .siq-voice-dock .siq-voice-trigger:hover {
+  background: var(--siq-fill-2);
+}
+.siq-workspace .siq-voice-dock-button {
+  box-shadow: inset 0 0 0 1px var(--siq-hairline);
+}
+.siq-workspace .siq-voice-dock-button[aria-pressed="true"] {
+  box-shadow: inset 0 0 0 1px rgb(var(--siq-accent-rgb) / 0.18);
+}
+.siq-settings-dialog .studioPalette {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(158px, 100%), 1fr));
+  gap: 10px;
+}
+.studioPalette button[aria-pressed] {
+  padding: 0;
+  overflow: hidden;
+  isolation: isolate;
+  min-height: 84px;
+  justify-content: end;
+  box-shadow: none;
+  background: none;
+  border: 0;
+}
+.studioPalette button[aria-pressed] > div:first-child {
+  position: absolute;
+  inset: 0;
+  height: 100%;
+  border: 0;
+  border-radius: inherit;
+  z-index: -1;
+  background-origin: border-box;
+}
+.studioPalette button[aria-pressed] > div:first-child > span:first-child {
+  display: none;
+}
+.studioPalette button[aria-pressed] > div:first-child > span:nth-child(2) {
+  inset: 12px auto auto 12px;
+  border: 0;
+}
+.studioPalette button[aria-pressed] > div:last-child {
+  padding: 10px 12px;
+}
+.studioPalette button[aria-pressed] > div:last-child p:first-child {
+  font-size: 13px;
+}
+.studioPalette button[aria-pressed] > div:last-child p:last-child {
+  display: none;
+}
+.studioPalette button[aria-pressed]:after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px #ffffff18;
+  pointer-events: none;
+}
+.studioPalette button[aria-pressed="true"]:after {
+  box-shadow: inset 0 0 0 2px rgb(var(--siq-accent-rgb));
+}
+.siq-settings-dialog .siq-menu-item {
+  gap: 10px;
+  border-radius: 10px;
+}
+.siq-settings-dialog .siq-seg {
+  border-radius: 11px;
+  padding: 4px;
+}
+.siq-settings-dialog .siq-seg-item {
+  border-radius: 8px;
+}
+.siq-workspace [data-studio-strip][data-speaking="true"] {
+  box-shadow: inset 0 0 0 2px rgb(var(--siq-accent-rgb));
+}
+.siq-workspace [data-studio-strip][data-watching="true"] {
+  background-color: rgb(var(--siq-accent-rgb) / 0.14);
+}
+#workspace-header-voice {
+  position: fixed;
+  inset: 60px 0 0 auto !important;
+  max-height: calc(100dvh - 60px) !important;
+  width: min(100vw, 365px);
+  border-radius: 0;
+  background: var(--siq-sidebar);
+  border-left: 1px solid var(--siq-hairline);
+  box-shadow: -10px 0 36px #0002;
+}
+#workspace-header-search {
+  top: 12px !important;
+  background: var(--siq-raised) !important;
+}
+@media (max-width: 767px) {
+  #workspace-header-voice {
+    top: 48px !important;
+    max-height: calc(100dvh - 48px) !important;
+  }
+  #workspace-header-search {
+    top: 8px !important;
+    width: min(52vw, 340px) !important;
+    right: 56% !important;
+  }
+}
+@media (max-width: 600px) {
+  #workspace-header-search {
+    right: 50% !important;
+    width: 95vw !important;
+  }
+  .studioTop .siq-header-slot {
+    left: 50%;
+  }
+  .studioTop button[data-header-trigger="search"] span {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+
+body:has(.siq-workspace) {
+  font-family: var(--font-milad, "Milad"), SqGeist, Geist, system-ui, sans-serif;
+}
+.siq-workspace [data-studio-plugins] {
+  top: var(--bar);
+}
+.studioTop .studioTools button {
+  flex-shrink: 0;
+}
+.studioDuration {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-left: 4px;
+  padding-left: 13px;
+  border-left: 1px solid var(--siq-hairline);
+  color: var(--siq-text-2);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.studioDuration:before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #56dfb7;
+}
+.siq-workspace-header [aria-label="Members"][aria-pressed="true"] {
+  color: rgb(var(--siq-accent-rgb));
+  background: rgb(var(--siq-accent-rgb) / 0.1);
+}
+.siq-workspace .siq-workspace-header h1 {
+  font-size: 17px;
+  font-weight: 680;
+  letter-spacing: -0.03em;
+}
+.siq-workspace .siq-composer {
+  border-radius: 16px;
+  background: var(--siq-raised);
+  box-shadow: inset 0 0 0 1px var(--siq-hairline);
+  transition: box-shadow 0.16s;
+}
+.siq-workspace .siq-composer:focus-within {
+  box-shadow: inset 0 0 0 1px rgb(var(--siq-accent-rgb) / 0.48);
+}
+.siq-workspace .siq-message {
+  border-radius: 12px;
+  transition: background 0.16s;
+}
+.siq-workspace .siq-message:hover {
+  background: var(--siq-fill-1);
+}
+.siq-workspace .siq-members-rail button {
+  border-radius: 11px;
+}
+.siq-workspace .siq-members-rail > div:first-child > div:first-child {
+  font-size: 16px;
+  font-weight: 670;
+  letter-spacing: -0.025em;
+}
+.siq-workspace .siq-nav-item[data-selected="true"] {
+  font-weight: 620;
+}
+.siq-workspace .studioMusic {
+  margin: 8px 12px 0;
+  position: relative;
+  background: linear-gradient(110deg, rgb(var(--siq-accent-rgb) / 0.11), transparent), var(--siq-raised);
+  border-radius: 15px;
+  overflow: hidden;
+  padding: 5px 8px 5px 5px;
+  color: var(--siq-text-1);
+}
+.studioMusic .sqm-item small {
+  color: var(--siq-text-2);
+}
+.studioMusic .sqm-item .sqm-art {
+  width: 38px;
+  height: 38px;
+}
+.studioMusic > button:not(.sqm-item) {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 29px;
+  height: 29px;
+  border-radius: 50%;
+  background: var(--siq-fill-2);
+}
+.studioMusic > button:hover {
+  background: var(--siq-fill-3);
+}
+.studioMusic progress {
+  position: absolute;
+  inset: auto 0 0;
+  height: 2px;
+  width: 100%;
+  appearance: none;
+}
+.studioMusic progress::-webkit-progress-bar {
+  background: transparent;
+}
+.studioMusic progress::-webkit-progress-value {
+  background: rgb(var(--siq-accent-rgb));
+}
+.studioLiveRail {
+  overflow-x: auto;
+  justify-content: safe center;
+  padding-block: 6px 0;
+  scrollbar-width: thin;
+}
+.studioLiveRail > * {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+.studioLiveRail button:hover {
+  background: rgb(var(--siq-accent-rgb) / 0.14);
+}
+[data-studio-stage="call"] .studioCaption > span {
+  background: none;
+  padding: 0;
+  box-shadow: none;
+  backdrop-filter: none;
+}
+[data-studio-stage="call"] .studioCaption {
+  text-shadow: 0 1px 5px #0006;
+}
+[data-studio-stage="call"] .studioCaption > span > span:last-child {
+  font-weight: 600;
+}
+[data-studio-stage="call"] .studioCaption > span > :first-child {
+  position: absolute;
+  right: 4px;
+  bottom: 5px;
+}
+[data-studio-stage="call"] .studioCaption > span {
+  max-width: calc(100% - 24px);
+}
+.soundPage .soundPaper {
+  padding-block: clamp(14px, 2.1vh, 28px);
+}
+.soundPage .waveform {
+  height: clamp(100px, 15vh, 185px);
+}
+.soundPage .audioPanel {
+  padding-block: 17px;
+}
+.soundPage .editorWave {
+  margin-top: 16px;
+}
+.soundPage .timeInfo {
+  margin-block: 10px;
+}
+.soundPage .editTransport {
+  padding-top: 10px;
+}
+.soundPage .waveMap {
+  height: 32px;
+  margin-top: 12px;
+}
+.soundPage .editHead {
+  margin-bottom: 10px;
+}
+@media (max-height: 790px) {
+  .soundPage .soundBar {
+    height: 48px;
+  }
+  .soundPage .waveform {
+    height: 98px;
+  }
+  .soundPage .audioPanel {
+    padding-block: 12px;
+  }
+  .soundPage .detailsGrid {
+    margin-top: 12px;
+  }
+  .soundPage .detailsGrid > section,
+  .soundPage .emojiList {
+    padding: 14px 16px;
+  }
+}
+@media (max-width: 600px) {
+  .studioDuration {
+    display: none;
+  }
+  .siq-workspace .siq-workspace-header h1 {
+    font-size: 14px;
+  }
+}

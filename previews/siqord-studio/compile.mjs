@@ -1,6 +1,5 @@
 import fs from "node:fs";
 import path from "node:path";
-import layout from "./layout.mjs";
 import { execFileSync } from "node:child_process";
 import { createRequire } from "node:module";
 const root = path.resolve(import.meta.dirname, "../.."),
@@ -81,10 +80,20 @@ if (!process.argv.includes("--api")) {
   es.build({
     ...config,
     metafile: true,
-    plugins: [layout],
+    plugins: [{
+      name: "studio-microphone-test",
+      setup(build) {
+        // The local room bridge doesn't implement the browser mic test.
+        build.onResolve({ filter: /^@\/lib\/voice-controls$/ }, ({ importer }) => {
+          if (importer.endsWith("LiveMicWaveform.tsx")) {
+            return { path: path.join(web, "lib/voice-controls.ts") };
+          }
+        });
+      },
+    }],
+
     alias: {
       ...alias,
-      "studio-audio": js("QuickAudio.jsx"),
       "next/navigation": js("router.jsx"),
       "next/link": js("router.jsx"),
       "@/lib/voice-controls": js("bridge.jsx"),
@@ -111,7 +120,11 @@ if (!process.argv.includes("--api")) {
       );
       fs.writeFileSync(
         base + "/base.css",
-        (await stylesheet()) + "\n" + fs.readFileSync(base + "/studio.css", "utf8"),
+        (await stylesheet()) +
+          "\n" +
+          fs.readFileSync(base + "/studio.css", "utf8") +
+          "\n" +
+          fs.readFileSync(shared + "/studio.css", "utf8"),
       );
       console.log("UI built");
     })

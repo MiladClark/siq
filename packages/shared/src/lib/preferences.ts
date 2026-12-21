@@ -64,6 +64,7 @@ export type MessageDensity = "comfortable" | "compact";
 export type TextScale = "sm" | "md" | "lg";
 export type AppColorMode = "dark" | "light";
 export type AppThemeId =
+  | "studio"
   | "onyx"
   | "cobalt"
   | "chroma"
@@ -99,6 +100,20 @@ export interface ThemePresetMeta {
 }
 
 export const APP_THEME_PRESETS: ThemePresetMeta[] = [
+  {
+    id: "studio", name: "Siqord Studio", vibe: "Warm graphite",
+    primary: "#FF9159", light: "#FFB58C", deep: "#EB783E", lightPrimary: "#B94713",
+    dark: {
+      frame: "#121214", sidebar: "#18181A", content: "#101012", raised: "#222225",
+      sunken: "#101012", dock: "#1A1A1D", accentFg: "#211510",
+      swatchGradient: "linear-gradient(130deg, #503326, #201b1a 53%, #101012)",
+    },
+    lightMode: {
+      frame: "#F5EDE8", sidebar: "#FCF8F5", content: "#FFFFFF", raised: "#FFFFFF",
+      sunken: "#F4EFEB", dock: "#FFE9DB", accentFg: "#FFFFFF",
+      swatchGradient: "linear-gradient(130deg, #FFD3B9, #FFF7F2 60%, white)",
+    },
+  },
   {
     id: "onyx",
     name: "Discord Onyx",
@@ -524,7 +539,7 @@ export const DEFAULT_SCREEN_SHARE_CONFIG: ScreenShareConfig = {
   shareAudio: true,
 };
 
-export const DEFAULT_APP_THEME: AppThemeId = "cobalt";
+export const DEFAULT_APP_THEME: AppThemeId = "studio";
 
 export const DEFAULT_APP_PREFERENCES: AppPreferences = {
   noiseMode: "siq",
@@ -560,6 +575,7 @@ export const DEFAULT_APP_PREFERENCES: AppPreferences = {
 
 const STORAGE_KEY = "siq_app_prefs_v1";
 const VALID_THEME_IDS: readonly AppThemeId[] = [
+  "studio",
   "onyx",
   "cobalt",
   "chroma",

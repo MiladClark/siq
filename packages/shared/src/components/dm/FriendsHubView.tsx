@@ -293,7 +293,7 @@ export function FriendsHubView({
         {activeTab === "pending" ? (
           <>
             <p className="siq-section-label mb-3 tabular-nums">
-              Pending — {visiblePending.length}
+              Pending
             </p>
             {visiblePending.length === 0 ? (
               <div className="flex flex-col items-center justify-center py-20 text-center">

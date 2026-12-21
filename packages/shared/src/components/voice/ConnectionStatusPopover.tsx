@@ -1,6 +1,6 @@
 "use client";
 
-import { Lock, ShieldCheck, Wifi } from "lucide-react";
+import { Lock, ShieldCheck, Signal, Wifi, X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { type CSSProperties, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -151,7 +151,7 @@ export function ConnectionStatusButton({ stats, open, onToggle }: ConnectionStat
         data-header-trigger="voice"
         className={`siq-voice-trigger flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition-colors ${signal.box}`}
       >
-        <Wifi className="size-[18px]" />
+        <Signal className={`size-[18px] ${signal.text}`} />
       </button>
 
       {/* Detailed Network Popover */}
@@ -168,6 +168,10 @@ export function ConnectionStatusButton({ stats, open, onToggle }: ConnectionStat
                 "--voice-anchor-width": `${anchor.width}px`,
               } as CSSProperties}
             >
+              <div className="flex items-center justify-between px-5 pt-4">
+                <h3 className="text-base font-bold">Voice connection</h3>
+                <button type="button" className="siq-icon-btn" onClick={onToggle} aria-label="Close connection details"><X size={17}/></button>
+              </div>
               {/* Tabs */}
               <div className="flex shrink-0 items-center gap-5 border-b border-white/[0.07] px-4 pt-3">
                 <button

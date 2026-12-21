@@ -11,7 +11,7 @@
 | هدر و حساب | FindConversationPanel، NotificationCenter، StatusPickerPopover، SettingsModal و ProfileStyleTab | جست‌وجو و اعلان در هدر قرار دارند. وضعیت فقط از کارت پایین باز می‌شود. تصویر، قاب و افکت را کامپوننت‌های اصلی نمایش می‌دهند. |
 | صدا و لایو | VoiceProvider، VoiceStage، ScreenShareModal و FloatingScreenShareMini | قانون انتخاب لایو به اپ سپرده شده است. پل محلی فقط صدای شخص انتخاب‌شده را پخش می‌کند. منوی سریع صدا همان دستگاه‌ها، ولوم، تنظیمات و پریست‌ها را تغییر می‌دهد. |
 | پردازش صدا | LiveMicWaveform، noise-processor و voice/audio_io.rs | تست میکروفون از نسخهٔ وب استفاده می‌کند. برای تماس محلی هم پردازندهٔ مشترک و آستانه‌های تشخیص گفتار دسکتاپ بارگذاری می‌شوند. |
-| ساندبورد | SoundboardPanel، SoundboardAddModal و soundboard-audio | برش، میان‌بر، صداها و محدودیت‌ها از کد اصلی می‌آیند. جای پنل در مرکز است. |
+| ساندبورد | SoundboardPanel، SoundboardAddModal، SoundWave و soundboard-audio | ادیتور در مرکز باز می‌شود. از فایل محلی فقط برش حداکثر هفت‌ثانیه‌ای بارگذاری می‌شود. فهرست صداها از سرور است و نشان‌های ذخیره‌شده روی هر دستگاه برای هر کاربر و سرور جدا می‌مانند. |
 | پلاگین و موسیقی | PluginsHubView، ChannelMusic و useChannelMusic | پلیر و منطق نصب اصلی بارگذاری می‌شوند. اتصال به سرویس بیرونی Siqotify در این محیط تنظیم نشده است. |
 
 ## آنچه در مرورگر بررسی شد

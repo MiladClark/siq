@@ -81,6 +81,43 @@ function Art({ src }: { src: string }) {
   );
 }
 
+export function MusicDock({ music, open }: { music: Music; open: () => void }) {
+  const { state, duration, getTime } = music;
+  const song = state?.current;
+  const [elapsed, setElapsed] = useState(0);
+  useEffect(() => {
+    if (!song) return;
+    const tick = () => setElapsed(getTime());
+    tick();
+    if (state?.paused) return;
+    const timer = window.setInterval(tick, 1000);
+    return () => window.clearInterval(timer);
+  }, [getTime, song, state?.paused, state?.offset]);
+  if (!song || !state) return null;
+  const total = song.duration || duration;
+  return (
+    <div className="sqm-row sqm-skin studioMusic">
+      <button type="button" className="sqm-item" onClick={open} title={song.title + " · " + song.artist}>
+        <Art src={song.cover} />
+        <span>
+          <b dir="auto">{song.title}</b>
+          <small>Siqotify · {music.mode === "solo" ? "Solo" : "Channel"}</small>
+        </span>
+      </button>
+      {state.manage && (
+        <button type="button" disabled={music.busy} aria-label={state.paused ? "Resume music" : "Pause music"}
+          onClick={() => void music.sync({ action: state.paused ? "resume" : "pause" })}>
+          {state.paused ? <Play size={14} /> : <Pause size={14} />}
+        </button>
+      )}
+      <button type="button" aria-label={music.muted ? "Unmute music" : "Mute music"} onClick={() => music.mute(!music.muted)}>
+        {music.muted || music.deaf ? <VolumeX size={15} /> : <Volume2 size={15} />}
+      </button>
+      {total > 0 && <progress aria-label="Track progress" value={elapsed} max={total} />}
+    </div>
+  );
+}
+
 export function ChannelNowPlaying({
   music: m,
   channel,

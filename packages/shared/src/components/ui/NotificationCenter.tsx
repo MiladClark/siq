@@ -166,7 +166,7 @@ export function NotificationBell({
         />
         {unreadCount > 0 && (
           <span
-            aria-label={`${unreadCount} unread notifications`}
+            aria-label="Unread notifications"
             className="pointer-events-none absolute right-1.5 top-1.5 flex h-2 w-2 md:-right-[3px] md:-top-[3px]"
           >
             <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-rose-400 opacity-75" />
@@ -193,9 +193,8 @@ export function NotificationBell({
                     initial={{ scale: 0.5, opacity: 0 }}
                     animate={{ scale: 1, opacity: 1 }}
                     transition={{ type: "spring", stiffness: 520, damping: 20 }}
-                    className="rounded-full bg-rose-500/15 px-1.5 py-0.5 text-[10px] font-bold tabular-nums text-rose-300 ring-1 ring-inset ring-rose-500/30"
+                    className="studioUnread" role="img" aria-label="Unread notifications"
                   >
-                    {unreadCount}
                   </motion.span>
                 )}
               </div>

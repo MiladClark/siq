@@ -2752,7 +2752,7 @@ export function SettingsModal({
                           </div>
                         </div>
 
-                        {/* 10 Discord-Inspired Gradient Themes */}
+                        {/* Appearance presets */}
                         <div className={`${CARD} space-y-4 p-4 sm:p-5`}>
                           <div className="flex items-center justify-between gap-2">
                             <div className="flex items-start gap-3">
@@ -2764,7 +2764,7 @@ export function SettingsModal({
                                   Color Themes
                                 </p>
                                 <p className="mt-0.5 text-[11px] text-zinc-500">
-                                  10 Discord-inspired multi-layer gradient themes — tailored for both Dark &amp; Light mode.
+                                  Choose a palette for light and dark mode.
                                 </p>
                               </div>
                             </div>
@@ -2773,7 +2773,7 @@ export function SettingsModal({
                             </span>
                           </div>
 
-                          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-5">
+                          <div className="studioPalette">
                             {APP_THEME_PRESETS.map((themeItem, index) => {
                               const active = !isCustomActive && appPrefs.theme === themeItem.id;
                               const palette = isLight ? themeItem.lightMode : themeItem.dark;

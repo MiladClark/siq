@@ -172,3 +172,37 @@ body:has(.siq-desktop-host) {
 .siq-close-dialog::backdrop {
   background: rgb(4 4 6 / 0.58);
 }
+/* Place native caption controls in the workspace bar and retain the original
+   titlebar for sign-in and maximized stages. */
+.siq-desktop-shell:has(.studioTop) > .siq-desktop-titlebar {
+  position: absolute;
+  right: 0;
+  top: 0;
+  height: 60px;
+}
+.siq-desktop-shell:has(.studioTop) .siq-desktop-titlebar-drag {
+  display: none;
+}
+.siq-desktop-host .studioTop {
+  padding-right: 152px;
+}
+.siq-desktop-host .studioTools {
+  margin-left: auto;
+}
+@media (max-width: 900px) {
+  .siq-desktop-host .studioTop > .siq-header-slot {
+    left: 40%;
+  }
+  .siq-desktop-host .siq-workspace {
+    --search: min(40vw, 320px);
+  }
+  body:has(.siq-desktop-host) #workspace-header-search {
+    right: 60% !important;
+    width: min(40vw, 320px) !important;
+  }
+}
+@media (max-width: 767px) {
+  .siq-desktop-shell:has(.studioTop) > .siq-desktop-titlebar {
+    height: 48px;
+  }
+}

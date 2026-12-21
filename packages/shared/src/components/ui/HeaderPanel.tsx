@@ -56,7 +56,7 @@ export function HeaderPanel({
   pillContent?: ReactNode;
 }) {
   const reducedMotion = false;
-  const opensUp = kind === "voice";
+  const sidePanel = kind === "voice";
   const [anchor, setAnchor] = useState<Anchor | null>(null);
   const [viewport, setViewport] = useState({ w: 0, h: 0 });
   const frame = useRef(0);
@@ -87,10 +87,10 @@ export function HeaderPanel({
   if (typeof document === "undefined") return null;
 
   // Position: header panels drop below their trigger, right-aligned to it;
-  // the voice panel rises above the sidebar dock, left-aligned.
+  // voice details use a right sidebar below the workspace bar.
   const placement: CSSProperties = {};
   if (anchor) {
-    if (opensUp) {
+    if (sidePanel) {
       placement.left = Math.max(MARGIN, anchor.left);
       placement.bottom = Math.max(MARGIN, viewport.h - anchor.top + GAP);
       placement.maxHeight = Math.max(200, anchor.top - GAP - MARGIN);
@@ -104,7 +104,7 @@ export function HeaderPanel({
     placement.left = -9999;
   }
 
-  const offset = opensUp ? 6 : -6;
+  const offset = sidePanel ? { x: 30, y: 0 } : { x: 0, y: -6 };
 
   return createPortal(
     <motion.section
@@ -113,12 +113,12 @@ export function HeaderPanel({
       data-tauri-drag-region="false"
       role="dialog"
       aria-label={label}
-      initial={reducedMotion ? false : { y: offset, scale: 0.98 }}
-      animate={{ y: 0, scale: 1, transition: { type: "spring", stiffness: 520, damping: 38 } }}
+      initial={reducedMotion ? false : { ...offset, scale: sidePanel ? 1 : 0.98 }}
+      animate={{ x: 0, y: 0, scale: 1, transition: { type: "spring", stiffness: 520, damping: 38 } }}
       exit={
         reducedMotion
           ? { opacity: 0, transition: { duration: 0.1 } }
-          : { y: offset * 0.6, scale: 0.985, opacity: 0, transition: { duration: 0.12, ease: "easeIn" } }
+          : { ...offset, scale: sidePanel ? 1 : 0.985, opacity: 0, transition: { duration: 0.12, ease: "easeIn" } }
       }
       className="siq-header-panel siq-float"
       style={{ ...placement, ...style }}

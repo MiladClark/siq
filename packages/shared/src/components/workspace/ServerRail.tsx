@@ -197,7 +197,7 @@ export function ServerRail({
         aria-label="Direct Messages & Friends"
         aria-current={activeTab === "home" ? "page" : undefined}
         onClick={onSelectHome}
-        onMouseEnter={(e) => showTip(e, "Direct Messages", homeBadgeCount > 0 ? `${homeBadgeCount} unread` : "Friends & DMs")}
+        onMouseEnter={(e) => showTip(e, "Direct Messages", homeBadgeCount > 0 ? "New activity" : "Friends & DMs")}
         onMouseLeave={hideTip}
         onFocus={(e) => showTip(e, "Direct Messages")}
         onBlur={hideTip}
@@ -207,9 +207,7 @@ export function ServerRail({
           <MessageCircle className="h-[19px] w-[19px]" strokeWidth={2.2} />
         </span>
         {homeBadgeCount > 0 && (
-          <span key={homeBadgeCount} className="siq-rail-badge tabular-nums">
-            {homeBadgeCount > 9 ? "9+" : homeBadgeCount}
-          </span>
+          <span className="studioUnread studioRailDot" role="img" aria-label="New activity" />
         )}
       </button>
       {onOpenPlugins && (
@@ -303,7 +301,7 @@ export function ServerRail({
                     )}
                   </span>
                   {unreadServerIds.has(server.id) && (
-                    <span className="siq-workspace-tab-dot" aria-label="Unread" />
+                    <span className="studioUnread studioRailDot" role="img" aria-label="Unread" />
                   )}
                 </button>
               </Reorder.Item>

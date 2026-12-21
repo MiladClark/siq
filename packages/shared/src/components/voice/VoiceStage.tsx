@@ -1,5 +1,7 @@
 "use client";
 
+import QuickAudio from "./QuickAudio";
+
 import {
   Copy,
   Expand,
@@ -845,12 +847,13 @@ export function VoiceStage({
           }
           onContextMenu={(e) => handleParticipantContextMenu(e, p)}
           title={p.isScreenSharing && !p.isLocal && !isBeingWatched ? `Watch ${fresh.name}` : fresh.name}
-          className={`flex h-10 shrink-0 items-center gap-2 rounded-full py-1 pl-1 pr-3 transition-colors ${
+          data-studio-strip="" data-watching={isBeingWatched} data-speaking={speaking}
+          style={{ "--speaker": fresh.avatarColor } as React.CSSProperties} className={`flex h-10 shrink-0 items-center gap-2 rounded-full py-1 pl-1 pr-3 transition-colors ${
             isBeingWatched ? "bg-white/[0.1]" : "bg-white/[0.04] hover:bg-white/[0.08]"
           }`}
         >
           <span className={`inline-flex shrink-0 rounded-full ${speaking ? "siq-speaking-ring" : ""}`}>
-            <Avatar name={fresh.name} color={fresh.avatarColor} avatarUrl={fresh.avatarUrl} size="sm" />
+            <Avatar name={fresh.name} color={fresh.avatarColor} avatarUrl={fresh.avatarUrl} size="sm" decoration={fresh.profileStyle?.avatarDecoration} animateDecoration />
           </span>
           <span dir="auto" className="max-w-28 truncate text-[12px] font-medium text-zinc-200">
             {p.isLocal ? "You" : fresh.name}
@@ -880,7 +883,8 @@ export function VoiceStage({
         key={p.identity}
         // the big tile is a view, not a control: no profile card and no menu on click/right-click
         onContextMenu={(e) => e.preventDefault()}
-        className={`relative isolate flex min-h-[180px] cursor-default select-none overflow-hidden rounded-[var(--siq-r-lg)] bg-white/[0.035] ${
+        data-studio-tile=""
+        style={{ "--speaker": fresh.avatarColor } as React.CSSProperties} className={`relative isolate flex min-h-[180px] cursor-default select-none overflow-hidden rounded-[var(--siq-r-lg)] bg-white/[0.035] ${
           speaking
             ? "siq-keep-shadow transition-none shadow-[inset_0_0_0_2px_#22c55e]"
             : "transition-shadow duration-75"
@@ -918,12 +922,13 @@ export function VoiceStage({
                 if (isBeingWatched) handleCloseStream();
                 else setWatchTargetIdentity(p.identity);
               }}
+              aria-label={isBeingWatched ? "Stop watching" : "Watch " + fresh.name}
               title={isBeingWatched ? "Stop watching" : "Watch stream"}
               className={`absolute right-2.5 top-2.5 ${
                 isBeingWatched ? "siq-chip !bg-white/[0.12] !text-zinc-100" : "siq-chip siq-chip-live"
               }`}
             >
-              {isBeingWatched ? "Watching" : "LIVE · Watch"}
+              {isBeingWatched ? "Watching" : "LIVE"}
             </button>
           )
         )}
@@ -957,7 +962,7 @@ export function VoiceStage({
           )}
         </AnimatePresence>
 
-        <div className="pointer-events-none absolute inset-x-2.5 bottom-2.5 flex items-center justify-between gap-2">
+        <div className="studioCaption pointer-events-none absolute inset-x-2.5 bottom-2.5 flex items-center justify-between gap-2">
           <span className="siq-glass-thin inline-flex min-w-0 items-center gap-1.5 rounded-[var(--siq-r-xs)] px-2 py-1">
             {p.isDeafened ? (
               <HeadphoneOff aria-label="Deafened" className="size-3.5 shrink-0 text-rose-400" />
@@ -993,6 +998,7 @@ export function VoiceStage({
   return (
     <div
       ref={stageRootRef}
+      data-studio-stage={isCinemaLayout ? "cinema" : "call"}
       onMouseMove={wakeHud}
       className="relative flex min-h-0 min-w-0 flex-1 flex-col bg-[var(--siq-sunken)]"
     >
@@ -1009,7 +1015,7 @@ export function VoiceStage({
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -6 }}
               transition={{ duration: 0.16 }}
-              className="flex flex-wrap items-center justify-center gap-2"
+              className="studioLiveRail flex items-center justify-center gap-2"
             >
               {screenSharers.map((sharer) => {
                 const v = resolveMemberVisuals(sharer.identity, sharer);
@@ -1396,6 +1402,7 @@ export function VoiceStage({
         } ${isCinemaLayout ? "absolute inset-x-0 bottom-16 z-10" : ""}`}
       >
         <FloatingDock className="siq-voice-stage-dock">
+          <div className="studioSplit">
           <DockItem
             label={isMuted ? "Unmute" : "Mute"}
             onClick={() => void toggleMute()}
@@ -1403,6 +1410,8 @@ export function VoiceStage({
           >
             {isMuted ? <MicOff className="size-[18px]" /> : <Mic className="size-[18px]" />}
           </DockItem>
+            <QuickAudio settings={onOpenVoiceSettings} />
+          </div>
           <DockItem
             label={isDeafened ? "Undeafen" : "Deafen"}
             onClick={() => void toggleDeafen()}

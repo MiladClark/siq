@@ -11,6 +11,7 @@ import {
   Type,
   Wand2,
 } from "lucide-react";
+import { ColorPicker } from "../ui/ColorPicker";
 import { useCallback, useEffect, useState } from "react";
 import { Avatar } from "@siq/shared/components/ui/Avatar";
 import {
@@ -490,41 +491,15 @@ export function ProfileStyleTab({
                 })}
               </div>
 
-              <div className="grid grid-cols-2 gap-3 pt-1">
-                <label className="space-y-1">
-                  <span className="text-[11px] font-medium text-zinc-400">Base Color</span>
-                  <input
-                    type="color"
-                    value={cardTheme?.primaryHex ?? "#131316"}
-                    onChange={(e) =>
-                      setDraft((prev) => ({
-                        ...prev,
-                        cardTheme: {
-                          primaryHex: e.target.value,
-                          accentHex: prev.cardTheme?.accentHex ?? "#10b981",
-                        },
-                      }))
-                    }
-                    className="h-9 w-full cursor-pointer rounded-[var(--siq-r-xs)] bg-[var(--siq-sunken)] p-1"
-                  />
-                </label>
-                <label className="space-y-1">
-                  <span className="text-[11px] font-medium text-zinc-400">Accent Color</span>
-                  <input
-                    type="color"
-                    value={cardTheme?.accentHex ?? "#10b981"}
-                    onChange={(e) =>
-                      setDraft((prev) => ({
-                        ...prev,
-                        cardTheme: {
-                          primaryHex: prev.cardTheme?.primaryHex ?? "#131316",
-                          accentHex: e.target.value,
-                        },
-                      }))
-                    }
-                    className="h-9 w-full cursor-pointer rounded-[var(--siq-r-xs)] bg-[var(--siq-sunken)] p-1"
-                  />
-                </label>
+              <div className="grid gap-3 pt-1">
+                {(["primaryHex", "accentHex"] as const).map(slot => (
+                  <ColorPicker key={slot} label={slot === "primaryHex" ? "Base color" : "Accent color"}
+                    value={cardTheme?.[slot] ?? (slot === "primaryHex" ? "#131316" : "#10b981")}
+                    presets={CARD_THEME_PRESETS.map(p => p.theme[slot])}
+                    onChange={hex => setDraft(prev => ({ ...prev,
+                      cardTheme: { primaryHex: "#131316", accentHex: "#10b981", ...prev.cardTheme, [slot]: hex }
+                    }))} />
+                ))}
               </div>
             </div>
           )}

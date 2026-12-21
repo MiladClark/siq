@@ -48,6 +48,7 @@ import {
   SquarePen,
   Trash2,
   User,
+  AudioLines,
   UserPlus,
   Users,
   UserX,
@@ -100,13 +101,14 @@ import {
   type ProfilePopoverTarget,
   UserProfilePopover,
 } from "@siq/shared/components/ui/UserProfilePopover";
+import QuickAudio from "../voice/QuickAudio";
 import { ConnectionStatusButton } from "@siq/shared/components/voice/ConnectionStatusPopover";
 import { FloatingScreenShareMini } from "@siq/shared/components/voice/FloatingScreenShareMini";
 import { ScreenShareModal } from "@siq/shared/components/voice/ScreenShareModal";
 import { SoundboardAddModal } from "@siq/shared/components/voice/SoundboardAddModal";
 import { SoundboardHoverBar, SoundboardPanel } from "@siq/shared/components/voice/SoundboardPanel";
 import { useVoice, VoiceProvider } from "@siq/shared/components/voice/VoiceProvider";
-import { ChannelNowPlaying, MusicButton, MusicPanel } from "../music/ChannelMusic";
+import { ChannelNowPlaying, MusicButton, MusicDock, MusicPanel } from "../music/ChannelMusic";
 import { useChannelMusic } from "../music/useChannelMusic";
 import { PluginsHubView } from "@siq/shared/components/plugins/PluginsHubView";
 import { installPlugin, useInstalledPlugins } from "@siq/shared/lib/plugins";
@@ -826,7 +828,7 @@ function WorkspaceInner({
         return changed ? next : prev;
       });
       setToasts((prev) =>
-        filterStable(prev, 
+        filterStable(prev,
           (t) =>
             t.mentioned || (
               t.channelId !== feedId &&
@@ -1442,6 +1444,8 @@ function WorkspaceInner({
     if (!voice.activeChannel || voice.connectionState === ConnectionState.Disconnected) {
       setSoundboardHoverOpen(false);
       setSoundboardOpen(false);
+      setSoundboardAddOpen(false);
+      setSoundboardEditing(null);
     }
   }, [voice.activeChannel, voice.connectionState]);
 
@@ -1528,6 +1532,7 @@ function WorkspaceInner({
           label: "Open Soundboard",
           icon: <Music />,
           onSelect: () => {
+            setMobileMenuOpen(false);
             setSoundboardHoverOpen(false);
             setSoundboardOpen(true);
           },
@@ -1540,6 +1545,9 @@ function WorkspaceInner({
           icon: <Plus />,
           onSelect: () => {
             if (!soundboardServer) return;
+            setMobileMenuOpen(false);
+            setSoundboardHoverOpen(false);
+            setSoundboardOpen(true);
             setSoundboardEditing(null);
             setSoundboardAddOpen(true);
           },
@@ -1714,7 +1722,7 @@ function WorkspaceInner({
             )
           );
           setToasts((prev) =>
-            filterStable(prev, 
+            filterStable(prev,
               (t) => t.channelId !== activeFeedId && t.dmConversationId !== activeFeedId
             )
           );
@@ -3193,7 +3201,7 @@ function WorkspaceInner({
               {channel.name}
             </span>
             {hasUnread && !selected && (
-              <span className="ml-auto size-1.5 shrink-0 rounded-full bg-zinc-100" />
+              <span className="ml-auto studioUnread" role="img" aria-label="Unread messages" />
             )}
           </button>
         </li>
@@ -3512,7 +3520,7 @@ function WorkspaceInner({
             })}
           </ul>
         )}
-        {isSiqotifyInstalled && occupants.length > 0 && (
+        {isSiqotifyInstalled && occupants.length > 0 && !(isLiveHere && music.mode === "channel" && music.state?.current) && (
           <ChannelNowPlaying channel={channel} music={music} open={() => openMusic(channel)} />
         )}
       </li>
@@ -3649,7 +3657,7 @@ function WorkspaceInner({
           data-header-trigger="search"
           className="siq-header-trigger siq-icon-btn"
         >
-          <Search aria-hidden="true" className="size-4" />
+          <Search aria-hidden="true" className="size-4" /><span>Search conversations</span><kbd>Ctrl K</kbd>
         </button>
         {searchPanel}
       </div>
@@ -3793,7 +3801,7 @@ function WorkspaceInner({
           {
             id: "settings-appearance",
             label: "Appearance, Themes & Local Fonts",
-            description: "Switch among 8 dark color themes, 4 local fonts, density & scale",
+            description: "Choose a theme, accent, message density and text size",
             keywords: [
               "theme",
               "color",
@@ -4083,6 +4091,14 @@ function WorkspaceInner({
       data-stage-maximized={isStageMaximized}
       className="siq-workspace relative flex h-dvh w-full overflow-hidden text-zinc-100 select-none"
     >
+      {!isStageMaximized && <header className="studioTop" data-tauri-drag-region={desktopChrome ? "deep" : undefined}>
+          <div className="studioLogo"><svg role="img" aria-label="siqord" viewBox="11 33 108 61" fill="currentColor"><path fillRule="evenodd" d="M21 34h28v10H24l-3 3v8h20l8 8v14l-8 10H12V77h25l3-3v-9H20l-8-8V44z"/><path fillRule="evenodd" d="M56 43l12-9v44l-12 9z"/><path fillRule="evenodd" d="M84 34h23l9 10v33l-9 10H84l-9-10V44zm4 11-3 4v23l3 4h15l3-4V49l-3-4z"/><path fillRule="evenodd" d="m102 68 16 16v9h-6L97 76z"/></svg></div>
+          {renderHeaderSmartSearch()}
+          <div className="studioTools">
+           <button className="siq-icon-btn" title="Find people" aria-label="Find people" type="button" onClick={() => openSmartSearch("people")}><UserPlus size={18}/></button>
+           {renderNotificationBell()}
+          </div>
+         </header>}
       {/* Mobile Backdrop */}
       <AnimatePresence>
         {(mobileMenuOpen || mobileMembersOpen || musicOpen) && !isStageMaximized && (
@@ -4190,9 +4206,7 @@ function WorkspaceInner({
                   )}
                   <span>Friends</span>
                   {incomingRequestsCount > 0 && (
-                    <span className="ml-auto rounded-full bg-rose-500 px-1.5 py-0.5 text-[10px] font-bold tabular-nums text-white">
-                      {incomingRequestsCount}
-                    </span>
+                    <span className="ml-auto studioUnread" role="img" aria-label="New friend requests" />
                   )}
                 </AnimatedIconButton>
 
@@ -4357,7 +4371,7 @@ function WorkspaceInner({
                                 </p>
                               </div>
                               {hasUnread && !isSelected && (
-                                <span className="size-1.5 shrink-0 rounded-full bg-zinc-100" />
+                                <span className="studioUnread" role="img" aria-label="Unread messages" />
                               )}
                             </button>
                           </li>
@@ -4677,8 +4691,8 @@ function WorkspaceInner({
         </aside>
         </div>
 
-          {/* Persistent Full-Width Voice / DM Call Connection & Profile Dock (fades cleanly in place without squishing) */}
-          <motion.div
+          {/* Voice and profile controls remain anchored to the channel list. */}
+          <motion.div className="studioDock"
             animate={{ opacity: isPluginsOpen ? 0 : 1 }}
             transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
             style={{ pointerEvents: isPluginsOpen ? "none" : "auto" }}
@@ -4686,6 +4700,7 @@ function WorkspaceInner({
           >
           {!voice.activeChannel && <MobileInstall />}
           <div className="siq-dock-shell">
+          {isSiqotifyInstalled && baseViewMode === "server" && <MusicDock music={music} open={() => openMusic()} />}
           <AnimatePresence>
             {isVoiceConnected && voice.activeChannel && (
               <motion.div
@@ -4792,7 +4807,8 @@ function WorkspaceInner({
                     onClick={() => {
                       if (soundboardHoverTimerRef.current) clearTimeout(soundboardHoverTimerRef.current);
                       setSoundboardHoverOpen(false);
-                      setSoundboardOpen((v) => !v);
+                      setMobileMenuOpen(false);
+                      if (!soundboardAddOpen) setSoundboardOpen((v) => !v);
                     }}
                     onMouseEnter={() => {
                       if (soundboardLeaveTimerRef.current) clearTimeout(soundboardLeaveTimerRef.current);
@@ -4817,7 +4833,7 @@ function WorkspaceInner({
                     aria-pressed={soundboardOpen}
                     className="siq-voice-dock-button relative"
                   >
-                    <Music className="size-4" />
+                    <AudioLines className="size-4" />
                     {appPrefs.soundboardMuted && (
                       <span
                         aria-hidden="true"
@@ -4905,6 +4921,7 @@ function WorkspaceInner({
                 >
                   {voice.isMuted ? <MicOff className="size-4" /> : <Mic className="size-4" />}
                 </button>
+                <QuickAudio section="input" settings={() => openSettings("voice")} />
                 <button
                   type="button"
                   onClick={() => void voice.toggleDeafen()}
@@ -4925,6 +4942,7 @@ function WorkspaceInner({
                     <Headphones className="size-4" />
                   )}
                 </button>
+                <QuickAudio section="output" settings={() => openSettings("voice")} />
                 <button
                   type="button"
                   onClick={() => openSettings("account")}
@@ -4953,6 +4971,7 @@ function WorkspaceInner({
         </>
       )}
       <div className="siq-workspace-content flex min-w-0 flex-1 flex-col">
+        <div id="soundboard-host" />
         <div
           className={`siq-workspace-header ${isStageMaximized ? "hidden" : ""}`}
           data-tauri-drag-region={desktopChrome && !isStageMaximized ? "deep" : undefined}
@@ -5011,9 +5030,7 @@ function WorkspaceInner({
                         )}
                         <span className="relative z-10">{t.label}</span>
                         {t.id === "pending" && incomingRequestsCount > 0 && (
-                          <span className="relative z-10 rounded-full bg-rose-500 px-1.5 py-0.2 text-[10px] font-bold tabular-nums text-white">
-                            {incomingRequestsCount}
-                          </span>
+                          <span className="relative z-10 studioUnread" role="img" aria-label="New friend requests" />
                         )}
                       </button>
                     );
@@ -5036,9 +5053,9 @@ function WorkspaceInner({
               <div className="flex shrink-0 items-center gap-2">
                 {renderHeaderReconnect()}
                 {renderDesktopDownload()}
-                {renderHeaderSmartSearch()}
+
                 {renderSyncButton()}
-                {renderNotificationBell()}
+
               </div>
             </header>
           ) : baseViewMode === "home" && homeView === "dm" && activeDm && activeDmPeer ? (
@@ -5159,10 +5176,9 @@ function WorkspaceInner({
 
                 {renderHeaderReconnect()}
                 {renderDesktopDownload()}
-                {renderHeaderSmartSearch()}
 
                 {renderSyncButton()}
-                {renderNotificationBell()}
+
               </div>
             </header>
           ) : (
@@ -5194,6 +5210,9 @@ function WorkspaceInner({
                     <h1 dir="auto" className="truncate text-[14px] font-semibold tracking-tight text-zinc-50">
                       {activeChannel.name}
                     </h1>
+                    {activeChannel.type === "voice" && voice.activeChannel?.id === activeChannel.id && voiceRoomCreatedAt[activeChannel.slug] && (
+                      <span className="studioDuration"><VoiceElapsedTimer startedAtMs={voiceRoomCreatedAt[activeChannel.slug]} /></span>
+                    )}
                     {activeChannel.isPrivate && (
                       <span className="inline-flex items-center gap-1 rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-300">
                         <Lock className="h-2.5 w-2.5" />
@@ -5234,8 +5253,24 @@ function WorkspaceInner({
 
                 {renderHeaderReconnect()}
                 {renderDesktopDownload()}
-                {renderHeaderSmartSearch()}
 
+
+                {activeServer && canCreateInvites && (
+                  <button type="button" className="siq-icon-btn !hidden md:!flex" aria-label="Invite friends"
+                    title="Invite friends" onClick={() => openServerInvites(activeServer)}>
+                    <UserPlus size={17} />
+                  </button>
+                )}
+                <button type="button" className="siq-icon-btn !hidden lg:!flex" aria-label="Members"
+                  title={showMembersRail && !musicOpen ? "Hide members" : "Show members"}
+                  aria-pressed={showMembersRail && !musicOpen}
+                  onClick={() => {
+                    closeHeaderPanel();
+                    if (musicOpen) closeMusic();
+                    updateAppPrefs({ showMembersSidebar: musicOpen || !showMembersRail });
+                  }}>
+                  <Users size={17} />
+                </button>
                 {showMembersRail && !musicOpen && (
                   <button type="button" aria-label="Show server members" aria-controls="server-members" aria-expanded={mobileMembersOpen} onClick={() => { closeHeaderPanel(); setMobileMembersOpen((open) => !open); }} className="siq-icon-btn lg:!hidden">
                     <Users className="size-4" />
@@ -5243,7 +5278,7 @@ function WorkspaceInner({
                 )}
 
                 {renderSyncButton()}
-                {renderNotificationBell()}
+
               </div>
             </header>
           )}
@@ -5743,7 +5778,7 @@ function WorkspaceInner({
       <AnimatePresence initial={false}>
         {isPluginsOpen && (
           <motion.div
-            key="plugins-hub-overlay"
+            key="plugins-hub-overlay" data-studio-plugins=""
             initial={{ opacity: 0, x: -28 }}
             animate={{ opacity: 1, x: 0 }}
             exit={{ opacity: 0, x: -28 }}
@@ -5795,7 +5830,7 @@ function WorkspaceInner({
                   {renderHeaderReconnect()}
                   {renderDesktopDownload()}
                   {renderSyncButton()}
-                  {renderNotificationBell()}
+
                 </div>
               </header>
             </div>
@@ -5905,6 +5940,7 @@ function WorkspaceInner({
               setSoundboardHoverOpen(false);
             }}
             onOpenFull={() => {
+              setMobileMenuOpen(false);
               setSoundboardHoverOpen(false);
               setSoundboardOpen(true);
             }}
@@ -5921,6 +5957,7 @@ function WorkspaceInner({
       </AnimatePresence>
 
       <SoundboardPanel
+        editing={soundboardAddOpen}
         open={soundboardOpen}
         anchorEl={soundboardBtnRef.current}
         server={soundboardServer}

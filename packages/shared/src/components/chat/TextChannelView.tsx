@@ -2609,7 +2609,7 @@ export function TextChannelView({
           >
             <ArrowDown className="h-3.5 w-3.5" />
             <span>
-              {unseenBelowCount} new {unseenBelowCount === 1 ? "message" : "messages"}
+              <span className="studioUnread" aria-hidden="true" /><span className="sr-only">Jump to new messages</span>
             </span>
           </motion.button>
         )}

@@ -3,6 +3,7 @@ import localFont from "next/font/local";
 import { SplashScreen } from "./components/ui/SplashScreen";
 import { DEFAULT_APP_THEME } from "./lib/preferences";
 import "./globals.css";
+import "./studio.css";
 
 /* 100% Local Self-Hosted Fonts — Zero External API Requests */
 

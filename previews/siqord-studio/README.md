@@ -2,8 +2,12 @@
 
 Studio is an isolated preview of the Siqord redesign. Its browser entry point is
 `Studio.jsx`. The build reads the shared workspace and API sources from this
-checkout. It applies the presentation changes in `layout.mjs` and `workspace.css`
-without writing to the original applications.
+checkout. Web, Windows and the preview use the same workspace components and
+`packages/shared/src/studio.css`. The preview adds sample account artwork,
+local test data and a loopback media transport. Production clients do not import
+the preview. For an existing profile choose **Settings → Appearance → Siqord Studio**
+to see the orange palette. The previous workspace is available at Git revision
+`2250688` and the isolated preview at `a0585cc`.
 
 ## Run locally
 
