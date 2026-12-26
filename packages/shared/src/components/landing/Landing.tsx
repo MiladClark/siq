@@ -2,8 +2,8 @@
 
 import { useEffect, useRef, useState } from "react";
 import {
-  ArrowUp, ArrowUpRight, AudioLines, ChevronDown, Download, Globe2, Menu,
-  MonitorDown, Music2, PanelsTopLeft, ScreenShare, Smartphone, X,
+  AppWindowMac, ArrowUp, ArrowUpRight, AudioLines, ChevronDown, Download, Globe2, Menu,
+  Music2, PanelsTopLeft, ScreenShare, Smartphone, X,
 } from "lucide-react";
 import { motion, useReducedMotion } from "motion/react";
 import { SiqordWordmark, markAppReady } from "../ui/SplashScreen";
@@ -100,10 +100,13 @@ export function Landing({ stable, language }: { stable: string; language: "fa" |
   const login = "/login?lang=" + lang;
   const version = release && release.version !== stable && <bdi dir="ltr" className={s.version}>v{release.version}{release.prerelease && " Beta"}</bdi>;
   const download = <>
-    <a className={`${s.primary} ${s.desktopOnly}`} href={latestSetup} download>
-      <MonitorDown size={19} />{t("دانلود برای ویندوز", "Download for Windows")}
+    <a className={`${s.cta} ${s.desktopOnly}`} href={latestSetup} download>
+      <svg width="16" height="16" viewBox="0 0 17 17" fill="currentColor" aria-hidden="true">
+        <path d="M0 0h8v8H0zM9 0h8v8H9zM0 9h8v8H0zM9 9h8v8H9z" />
+      </svg>
+      {t("دانلود برای ویندوز", "Download for Windows")}
     </a>
-    <a className={`${s.primary} ${s.phoneOnly}`} href="/downloads/siqord.apk" download>
+    <a className={`${s.cta} ${s.phoneOnly}`} href="/downloads/siqord.apk" download>
       <Smartphone size={18} />{t("دانلود اندروید", "Get Android APK")}
     </a>
   </>;
@@ -141,7 +144,13 @@ export function Landing({ stable, language }: { stable: string; language: "fa" |
           <a className={s.release} href="#downloads"><AudioLines size={17} />Siqord {version}<ChevronDown size={14} /></a>
           <h1>{t("چت صوتی برای", "Voice chat for")}<br /><em>{t("رفقای همیشگی", "your people.")}</em></h1>
           <p>{t("بازی تموم شده، ولی هنوز کسی از تماس نرفته. توی سیکورد برای رفقات سرور بساز، با هم آهنگ گوش بدین و صفحه‌ات رو تا 4K به اشتراک بذار.", "The match ended an hour ago. Everyone’s still on the call. Make a server for your friends, share your screen in 4K and listen to music together.")}</p>
-          {download}
+          <div className={s.actions}>
+            {download}
+            <a className={`${s.cta} ${s.browser}`} href={login}>
+              <AppWindowMac size={19} aria-hidden="true" />
+              {t("ورود از مرورگر", "Open in browser")}
+            </a>
+          </div>
         </div>
         <div className={s.collage}>
           <VoicePreview fa={fa} engine={engine.name} frame={frame} song={queue[0]}/>
