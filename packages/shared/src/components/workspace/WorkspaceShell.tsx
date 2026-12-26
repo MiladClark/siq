@@ -1130,7 +1130,7 @@ function WorkspaceInner({
     }
     const wantsSound = payload.sound ?? payload.source !== "Clipboard";
     if (wantsSound && presenceStatusRef.current !== "dnd") {
-      playSound("notification");
+      playSound(payload.kind);
     }
     if (payload.os) {
       notifyOs({ title: payload.title, body: cleanMsg, tag: payload.os, route: payload.os });

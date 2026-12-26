@@ -84,7 +84,8 @@ import {
   type SiqHighPassHz,
   type SiqVoiceTone,
 } from "@siq/shared/lib/siq-audio-worklet";
-import { getSoundPrefs, playSound, setSoundPrefs } from "@siq/shared/lib/sounds";
+import { SoundSettings } from "./SoundSettings";
+import { getSoundPrefs, setSoundPrefs } from "@siq/shared/lib/sounds";
 import { AVATAR_PALETTE, type PrivateUser, type UserProfileStyle } from "@siq/shared/lib/types";
 import { SettingsSaveBar } from "./SettingsSaveBar";
 
@@ -2489,8 +2490,7 @@ export function SettingsModal({
                                   Interface Sound Effects
                                 </p>
                                 <p className="text-[11px] text-zinc-500">
-                                  Soft tones for voice join/leave, mute, live stream, and
-                                  messages.
+                                  Preview and assign sounds, or mute individual events.
                                 </p>
                               </div>
                             </div>
@@ -2500,7 +2500,6 @@ export function SettingsModal({
                                 const next = !soundEnabled;
                                 setSoundEnabled(next);
                                 setSoundPrefs({ enabled: next });
-                                if (next) playSound("unmute");
                               }}
                               className={togglePillClass(soundEnabled)}
                             >
@@ -2537,30 +2536,7 @@ export function SettingsModal({
                                 </span>
                               </div>
 
-                              <div className="flex flex-wrap gap-2 border-t border-white/[0.06] pt-3">
-                                {(
-                                  [
-                                    ["join", "Join"],
-                                    ["leave", "Leave"],
-                                    ["mute", "Mute"],
-                                    ["unmute", "Unmute"],
-                                    ["deafen", "Deafen"],
-                                    ["stream-start", "Go live"],
-                                    ["stream-stop", "End live"],
-                                    ["notification", "Message"],
-                                    ["message-sent", "Sent"],
-                                  ] as const
-                                ).map(([key, label]) => (
-                                  <button
-                                    key={key}
-                                    type="button"
-                                    onClick={() => playSound(key)}
-                                    className={`${GHOST_BUTTON} rounded-full px-3 py-1 text-[11px] hover:!border-emerald-500/40 hover:!text-emerald-300`}
-                                  >
-                                    Test {label}
-                                  </button>
-                                ))}
-                              </div>
+                              <SoundSettings />
                             </motion.div>
                           )}
                           </AnimatePresence>

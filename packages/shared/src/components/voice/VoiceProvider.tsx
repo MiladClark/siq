@@ -2864,7 +2864,7 @@ export function VoiceProvider({
         const ok = await native.setCameraEnabled(nextEnabled, selectedVideoInput || undefined);
         if (ok) {
           setIsCameraOn(nextEnabled);
-          playSound(nextEnabled ? "unmute" : "mute");
+          playSound(nextEnabled ? "camera-on" : "camera-off");
           if (nextEnabled) void refreshDevices();
         }
       } catch (err) {
@@ -2896,7 +2896,7 @@ export function VoiceProvider({
         }
         void refreshDevices();
       }
-      playSound(nextEnabled ? "unmute" : "mute");
+      playSound(nextEnabled ? "camera-on" : "camera-off");
       syncParticipants();
     } catch {
       setError("Could not access webcam.");
@@ -2997,7 +2997,7 @@ export function VoiceProvider({
           const ok = await native.setCameraEnabled(true, selectedVideoInput || undefined);
           if (ok) {
             setIsCameraOn(true);
-            playSound("unmute");
+            playSound("camera-on");
             void refreshDevices();
           }
           return ok;
@@ -3037,7 +3037,7 @@ export function VoiceProvider({
         if (settings?.deviceId) {
           setSelectedVideoInput(settings.deviceId);
         }
-        playSound("unmute");
+        playSound("camera-on");
         syncParticipants();
         void refreshDevices();
         return true;

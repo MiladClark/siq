@@ -67,6 +67,7 @@ mod imp {
             "notification" => Some((NOTIFICATION_WAV, 1.0)),
             "message-sent" => Some((MESSAGE_SENT_WAV, 0.75)),
             "copy" => Some((MESSAGE_SENT_WAV, 0.6)),
+            "call-ringtone" => Some((RINGTONE_WAV, 1.0)),
             "poke" => Some((POKE_WAV, 1.0)),
             _ => None,
         }

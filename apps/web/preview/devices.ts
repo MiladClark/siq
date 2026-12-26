@@ -6,6 +6,8 @@ export const pwaVoiceSession = {
 };
 export const preloadSounds = noop;
 export const playSound = noop;
+export const previewSound = noop;
+export const stopPreview = noop;
 export const playCallDeclinedSound = noop;
 export const startIncomingRingtone = noop;
 export const stopIncomingRingtone = noop;
