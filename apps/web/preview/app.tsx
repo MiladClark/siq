@@ -57,5 +57,6 @@ function Preview() {
   </ContextMenuProvider></ConfirmProvider></SystemNotifyProvider>;
 }
 
+document.body.dataset.view = view;
 applyAppearancePreferences(loadAppPreferences());
 createRoot(document.getElementById("root")!).render(<Preview />);

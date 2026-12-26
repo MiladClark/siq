@@ -9,6 +9,8 @@
   <link rel="stylesheet" href="base.css">
   <link rel="stylesheet" href="app.css">
   <style>
+    /* Only the right half of the voice workspace sits inside the page. */
+    body[data-view="voice"] .siq-settings-dialog { margin-left: auto; max-width: 960px; }
     /* Keep the app controls inside the rounded corners of the phone bezel. */
     @media (max-width: 400px) {
       .siq-workspace .studioTop { padding-inline: 15px 26px; }

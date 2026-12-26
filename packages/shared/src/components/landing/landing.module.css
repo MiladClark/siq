@@ -107,7 +107,7 @@
 .tools .menu { display: none; }
 .sign { min-height: 44px; padding-inline: 19px; color: var(--on); background: var(--accent); font-size: 13px; font-weight: 700; border-radius: 12px; }
 .page[dir="rtl"] .sign svg:last-child { scale: -1 1; }
-.hero, .feature, .downloads {
+.hero, .feature, .voice, .downloads {
   display: grid;
   grid-template-columns: minmax(0, .88fr) minmax(0, 1.14fr);
   align-items: center;
@@ -197,14 +197,34 @@
   background:radial-gradient(ellipse at 30% 115%, #ef884e, transparent 75%),#392722;
   padding:6%;
 }
-.page main > section:not(.hero) { min-height: 100svh; padding-block: clamp(56px, 8svh, 100px); border-top: 1px solid var(--line); }
-.feature:nth-child(even) { grid-template-columns: minmax(0,1.14fr) minmax(0,.88fr); }
-.feature:nth-child(even) .copy { grid-column: 2; grid-row: 1; }
+.page main > section:not(.hero) { min-height: 100svh; padding-block: clamp(56px, 8svh, 100px); }
 .copy > svg { margin-bottom: 23px; width: 30px; height: 30px; color: var(--accent); }
 .stage { min-height: min(68svh, 630px); padding: 9% 7%; }
-.feature:nth-child(2) .stage {
-  background: repeating-radial-gradient(ellipse at 81% 80%, transparent 0 14px, #ffb67d35 15px, transparent 16px),
-    radial-gradient(ellipse at 81% 80%, #db6227, transparent 74%), #2f1d19;
+.page main > .voice {
+  position: relative;
+  isolation: isolate;
+  width: 100%;
+  padding-right: max(5.5%, (100% - 1220px) / 2);
+  grid-template-columns: minmax(0, 1fr) min(38vw, 490px);
+}
+.voice::before {
+  content: "";
+  position: absolute;
+  inset: -12% 0;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    repeating-radial-gradient(ellipse at 37% 61%, transparent 0 16px, #ffb67d3b 17px, transparent 18px),
+    radial-gradient(ellipse at 36% 59%, #ff9852 0, #e05b20aa 24%, transparent 64%);
+  mask-image: radial-gradient(ellipse 70% 50% at 32% 50%, #000 18%, transparent 100%);
+}
+.voice .copy { grid-column: 2; grid-row: 1; }
+.voice .voiceApp {
+  grid-column: 1;
+  grid-row: 1;
+  justify-self: end;
+  width: 200%;
+  border-radius: 24px;
 }
 .feature:nth-child(3) .stage { background: linear-gradient(152deg, #552521, #ff985f 58%, #ffdfba); }
 .gallery { display: grid; align-items: center; }
@@ -226,7 +246,7 @@
 .info, .legacy { gap: 10px; color: var(--muted); font-size: 12px; width: fit-content; }
 .info { min-height: 42px; }
 .legacy { min-height: 44px; margin-top: 15px; text-decoration: underline; text-underline-offset: 4px; }
-.footer { min-height: 112px; justify-content: space-between; border-top: 1px solid var(--line); }
+.footer { min-height: 112px; justify-content: space-between; }
 .footer > span:first-child { font-size: 20px; }
 .footer > span:nth-child(2) { font-size: 12px; color: var(--muted); }
 @media (hover: hover) {
@@ -248,7 +268,7 @@
   .bar nav a {padding-inline:9px;font-size:12px}
   .tools { gap: 10px; }
   .cta { padding-inline: 14px; font-size: 13px; }
-  .hero, .feature, .downloads { gap: 4vw; }
+  .hero, .feature, .voice, .downloads { gap: 4vw; }
   .stage { min-height: 46vw; }
 }
 @media (max-width: 930px) {
@@ -271,9 +291,12 @@
     overflow: auto;
   }
   .bar nav a { font-size: 18px; min-height: 62px; border-bottom: 1px solid var(--line); }
-  .hero, .feature, .feature:nth-child(even), .downloads, .chapters { grid-template-columns: minmax(0,1fr); gap: 32px; }
-  .feature:nth-child(even) .copy { grid-column: auto; grid-row: auto; }
-  .hero, .feature, .downloads, .gallery { justify-content: center; align-content: center; }
+  .hero, .feature, .downloads, .chapters { grid-template-columns: minmax(0,1fr); gap: 32px; }
+  .page main > .voice { grid-template-columns: minmax(0, 1fr); gap: 40px; }
+  .voice .copy { grid-column: 1; margin-left: 5.5vw; }
+  .voice .voiceApp { grid-row: 2; border-radius: 16px; }
+  .voice::before { inset: 26% 0 -10%; }
+  .hero, .feature, .voice, .downloads, .gallery { justify-content: center; align-content: center; }
   .hero {padding-block:calc(28px + var(--nav)) 28px;}
   .intro, .copy { max-width: 610px; }
   .page :is(.intro,.copy,.chapters) p {max-width:62ch;text-wrap:wrap}

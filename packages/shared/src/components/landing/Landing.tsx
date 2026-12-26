@@ -156,14 +156,14 @@ export function Landing({ stable, language }: { stable: string; language: "fa" |
             title={t("چنل صوتی موبایل", "Mobile voice channel")} />
         </div>
       </section>
-      <section id="voice" className={s.feature}>
-        <div className={s.copy}>
+      <section id="voice" className={s.voice} dir="ltr">
+        <div className={s.copy} dir={fa ? "rtl" : "ltr"}>
           <AudioLines />
           <h2>{t("صدای رفیقت رو بشنو، حتی وسط شلوغی", "Hear the call over the clatter")}</h2>
           <p>{t("صدای فن و کلیدهای کیبورد رو روی دستگاه خودت کم کن. توی تست میکروفون، صدای خام رو با خروجی فیلتر مقایسه کن.", "Cut fan noise and keyboard clicks on your own device. Use the mic test to compare your raw voice with the filtered signal.")}</p>
           <p>{t("برای بازی سنگین، فیلتر سبک RNNoise رو انتخاب کن. برای محیط شلوغ، روی ویندوز حالت Ultra رو امتحان کن.", "Try RNNoise when a game needs the extra processing power. For a noisy space, try Ultra on Windows.")}</p>
         </div>
-        <div className={s.stage}><AppFrame view="voice" width={1020} height={704} title={links[1][1]} /></div>
+        <AppFrame className={s.voiceApp} view="voice" width={1488} height={704} title={links[1][1]} />
       </section>
       <section id="screen" className={s.feature}>
         <div className={s.copy}>
