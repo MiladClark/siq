@@ -586,7 +586,7 @@
   background: none;
   color: inherit;
   font: inherit;
-  text-align: start;
+  text-align: left;
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
   transition:

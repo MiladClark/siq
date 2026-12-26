@@ -29,6 +29,10 @@
   color: #fff;
   color-scheme: dark;
 }
+/* Keep native bidi ordering while aligning Persian and English to one edge. */
+.sqm-skin [dir="auto"] {
+  text-align: left;
+}
 .sqm-skin button {
   cursor: pointer;
 }
@@ -217,7 +221,7 @@
 }
 .sqm-head > span:last-of-type {
   flex: 1;
-  text-align: end;
+  text-align: left;
   color: #a3a3a3;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -375,7 +379,7 @@
   gap: 9px;
   min-width: 0;
   padding: 5px;
-  text-align: start;
+  text-align: left;
   border-radius: 10px;
 }
 .sqm-item > span:nth-child(2) {
@@ -388,7 +392,7 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  text-align: start;
+  text-align: left;
 }
 .sqm-item b {
   font-size: 13px;
@@ -457,7 +461,7 @@
 .sqm-notice {
   font-size: 13px;
   color: #a3a3a3;
-  text-align: center;
+  text-align: left;
   padding: 12px 15px;
 }
 .sqm-credit {
@@ -465,11 +469,11 @@
 }
 .sqm-empty {
   display: grid;
-  justify-items: center;
+  justify-items: start;
   align-content: center;
   min-height: 80%;
   padding: 20px;
-  text-align: center;
+  text-align: left;
 }
 .sqm-empty .sqm-mark {
   width: 60px;

@@ -8,7 +8,7 @@
 .info,.details {display:flex;align-items:center;gap:3cqw}
 .info {margin-top:5cqw;justify-content:space-between}
 .info>div {flex:1;min-width:0}
-.card .info strong,.details>* {display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:start}
+.card .info strong,.details>* {display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:left}
 .card .info strong {font-size:clamp(13px,6.1cqw,22px);font-weight:750;line-height:1.55}
 .details {font-size:clamp(10px,4cqw,14px);color:#bac1db;margin-top:.25em;line-height:1.55}
 .details>*+* {border-left:1px solid #ffffff3b;padding-left:3cqw}
