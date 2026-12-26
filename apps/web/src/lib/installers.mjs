@@ -30,7 +30,7 @@ export function selectInstaller(releases) {
     const asset = release.assets?.find(a => a.name === fileName && a.state === "uploaded");
     if (!asset?.size || !/^sha256:[a-f0-9]{64}$/i.test(asset.digest ?? "")) continue;
     latest = {
-      version, fileName, sizeBytes: asset.size,
+      version, fileName, sizeBytes: asset.size, prerelease: Boolean(release.prerelease),
       sha256: asset.digest.slice(7).toLowerCase(),
       releasedAt: release.published_at ?? null,
       releaseNotes: release.body || null,
@@ -47,14 +47,27 @@ let pending;
 // Use a tagged manifest if the GitHub API is rate-limited. /latest excludes betas.
 async function manifestFallback() {
   // Keep the API attempt and all fallbacks inside the desktop client's 15s timeout.
-  const tags = ["latest/download", "download/v1.0.1", "download/v1.0.0"];
-  const manifests = await Promise.all(tags.map(async tag => {
+  const tags = new Set(["latest/download", "download/v1.0.1"]);
+  try {
+    // The public feed also lists prereleases, which GitHub /latest omits.
+    const feed = await fetch("https://github.com/MiladClark/siq/releases.atom", {
+      cache: "no-store", signal: AbortSignal.timeout(2500),
+    });
+    if (feed.ok) {
+      for (const [, version] of (await feed.text()).matchAll(/\/releases\/tag\/v([a-zA-Z0-9.-]+)"/g)) {
+        if (versionPattern.test(version)) tags.add("download/v" + version);
+        if (tags.size >= 5) break;
+      }
+    }
+  } catch { /* Keep the known working installer as an offline fallback. */ }
+  const manifests = await Promise.all([...tags].map(async tag => {
     try {
       const response = await fetch("https://github.com/MiladClark/siq/releases/" + tag + "/latest.json", {
         cache: "no-store", signal: AbortSignal.timeout(3500),
       });
       if (!response.ok) return;
       const data = await response.json();
+      if (tag.startsWith("download/v") && tag !== "download/v" + data.version) return;
       if (typeof data.version === "string" && compare(data.version, stable.version) > 0 &&
           Number.isSafeInteger(data.sizeBytes) && data.sizeBytes > 0 &&
           data.fileName === "siqord-v" + data.version + "-windows-setup.exe" &&
@@ -75,7 +88,7 @@ export async function newestInstaller(forceRefresh = false) {
       const selected = selectInstaller(await res.json());
       if (selected === stable) throw new Error("No verified update asset");
       cached = selected;
-      expires = Date.now() + 180000;
+      expires = Date.now() + 60000;
       return cached;
     }).catch(async () => {
       expires = Date.now() + 60000;

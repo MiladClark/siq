@@ -4,11 +4,12 @@ import { newestInstaller } from "@/lib/installers.mjs";
 export const dynamic = "force-dynamic";
 
 export async function GET() {
-  const { version, fileName, sizeBytes, releasedAt } = await newestInstaller();
+  const release = await newestInstaller();
+  const { version, fileName, sizeBytes, releasedAt } = release;
   const installer = {
     fileName, sizeBytes,
     downloadPath: `/api/desktop/download?version=${encodeURIComponent(version)}&format=installer`,
   };
-  return NextResponse.json({ version, releasedAt, ...installer, installer },
-    { headers: { "Cache-Control": "public, max-age=120" } });
+  return NextResponse.json({ version, releasedAt, prerelease: "prerelease" in release && release.prerelease, ...installer, installer },
+    { headers: { "Cache-Control": "no-store" } });
 }

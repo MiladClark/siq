@@ -4,7 +4,7 @@ import { selectInstaller, stable } from "../src/lib/installers.mjs";
 
 const release = (version, format = "setup") => ({
   tag_name: "v" + version,
-  assets: [{ name: "siqord-v" + version + "-windows-" + format + ".exe", state: "uploaded", size: 100 }],
+  assets: [{ name: "siqord-v" + version + "-windows-" + format + ".exe", state: "uploaded", size: 100, digest: "sha256:" + "a".repeat(64) }],
 });
 
 test("stable stays pinned when newer releases have no usable installer", () => {
@@ -32,4 +32,34 @@ test("a later installer moves Beta and leaves Stable unchanged", () => {
   assert.equal(selectInstaller([first, release("0.9.1")]).version, "1.0.0");
   assert.equal(selectInstaller([release("1.0.1"), first, release("1.0.2", "portable")]).version, "1.0.1");
   assert.equal(stable.version, "0.9.1");
+});
+
+test("a new beta becomes the website download even after the release list is rate limited", async t => {
+  const { newestInstaller } = await import("../src/lib/installers.mjs?feed");
+  const manifest = version => ({ version, fileName: "siqord-v" + version + "-windows-setup.exe",
+    sizeBytes: 12345, sha256: "a".repeat(64) });
+  t.mock.method(globalThis, "fetch", async url => {
+    if (url.endsWith("releases.atom")) return new Response(
+      '<feed><entry><link href="https://github.com/MiladClark/siq/releases/tag/v1.7.4" /></entry>' +
+      '<entry><link href="https://github.com/MiladClark/siq/releases/tag/v1.7.3" /></entry></feed>');
+    if (url.endsWith("/v1.7.4/latest.json")) return Response.json(manifest("9.9.9"));
+    if (url.endsWith("/v1.7.3/latest.json")) return Response.json(manifest("1.7.3"));
+    return new Response(null, { status: 429 });
+  });
+  assert.equal((await newestInstaller()).version, "1.7.3");
+});
+
+test("the public release label updates with the installer and preserves its channel", async t => {
+  const { newestInstaller } = await import("../src/lib/installers.mjs?cache");
+  let now = 1000;
+  t.mock.method(Date, "now", () => now);
+  let builds = [release("1.0.1")];
+  t.mock.method(globalThis, "fetch", async () => Response.json(builds));
+  assert.equal((await newestInstaller()).version, "1.0.1");
+  builds = [{ ...release("1.0.2"), prerelease: true }, ...builds];
+  now += 61000;
+  const current = await newestInstaller();
+  assert.equal(current.version, "1.0.2");
+  assert.equal(current.prerelease, true);
+  assert.equal(current.fileName, "siqord-v1.0.2-windows-setup.exe");
 });

@@ -1,5 +1,7 @@
 "use client";
 
+import { useDesktopRelease } from "../../lib/use-desktop-release";
+
 import { MobileInstall, useAppPlatform } from "@siq/shared/components/ui/MobileInstall";
 import { pwaVoiceSession } from "@siq/shared/lib/pwa-voice";
 
@@ -1272,30 +1274,7 @@ function WorkspaceInner({
     };
   }, [activeIncomingCall, user.presenceStatus]);
 
-  const [desktopRelease, setDesktopRelease] = useState<{
-    version: string;
-    fileName: string;
-    sizeBytes: number | null;
-    downloadPath: string;
-    installer?: {
-      fileName: string;
-      sizeBytes: number | null;
-      downloadPath: string;
-    } | null;
-  } | null>(null);
-  useEffect(() => {
-    if (!desktopDownloadHref || platform !== "desktop") return;
-    let cancelled = false;
-    apiFetch("/api/desktop/latest")
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        if (!cancelled && data && typeof data.version === "string") setDesktopRelease(data);
-      })
-      .catch(() => {});
-    return () => {
-      cancelled = true;
-    };
-  }, [desktopDownloadHref, platform]);
+  const desktopRelease = useDesktopRelease(Boolean(desktopDownloadHref) && platform === "desktop");
 
   // set right after handleJoinVoiceChannel / handleLeaveVoiceChannel are declared (further down)
   const handleJoinVoiceChannelRef = useRef<((channel: ChannelItem) => void) | null>(null);
@@ -3653,22 +3632,10 @@ function WorkspaceInner({
     }
   }, [voicePanelAvailable]);
 
-  function triggerBrowserDownload(href: string, fileName?: string) {
-    const a = document.createElement("a");
-    a.href = href;
-    if (fileName) a.download = fileName;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-  }
-
   function renderDesktopDownload() {
     if (!desktopDownloadHref || platform !== "desktop") return null;
     const version = desktopRelease?.version;
-    const installer = desktopRelease?.installer ?? null;
-    const downloadHref = installer?.downloadPath ?? desktopRelease?.downloadPath ?? desktopDownloadHref;
-    const downloadName = installer?.fileName ?? desktopRelease?.fileName ?? true;
-    const sizeBytes = installer?.sizeBytes ?? desktopRelease?.sizeBytes ?? null;
+    const sizeBytes = desktopRelease?.sizeBytes;
     const sizeMb = sizeBytes ? Math.round(sizeBytes / 1_048_576) : null;
     const label = version
       ? `Download siqord v${version} Installer for Windows${sizeMb ? ` (${sizeMb} MB)` : ""}`
@@ -3676,8 +3643,8 @@ function WorkspaceInner({
 
     return (
       <a
-        href={downloadHref}
-        download={downloadName}
+        href={desktopDownloadHref}
+        download
         aria-label={label}
         title={label}
         className="siq-btn siq-btn-sm siq-btn-ghost !px-2 xl:!px-2.5"

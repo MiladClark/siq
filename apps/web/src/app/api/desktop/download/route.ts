@@ -55,7 +55,7 @@ export async function GET(request: NextRequest) {
     headers.set("X-Siqord-Version", targetVersion);
     headers.set("X-Content-Type-Options", "nosniff");
     headers.set("Accept-Ranges", "bytes");
-    headers.set("Cache-Control", "public, max-age=300");
+    headers.set("Cache-Control", requested ? "public, max-age=300" : "no-store");
 
     const contentLength = upstream.headers.get("content-length");
     if (contentLength) headers.set("Content-Length", contentLength);
