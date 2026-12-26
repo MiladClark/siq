@@ -40,7 +40,6 @@ import {
   PhoneOff,
   Play,
   Plus,
-  RefreshCw,
   ScreenShare,
   Search,
   Settings,
@@ -108,7 +107,7 @@ import { ScreenShareModal } from "@siq/shared/components/voice/ScreenShareModal"
 import { SoundboardAddModal } from "@siq/shared/components/voice/SoundboardAddModal";
 import { SoundboardHoverBar, SoundboardPanel } from "@siq/shared/components/voice/SoundboardPanel";
 import { useVoice, VoiceProvider } from "@siq/shared/components/voice/VoiceProvider";
-import { ChannelNowPlaying, MusicButton, MusicDock, MusicPanel } from "../music/ChannelMusic";
+import { ChannelNowPlaying, MusicDock, MusicPanel } from "../music/ChannelMusic";
 import { useChannelMusic } from "../music/useChannelMusic";
 import { PluginsHubView } from "@siq/shared/components/plugins/PluginsHubView";
 import { installPlugin, useInstalledPlugins } from "@siq/shared/lib/plugins";
@@ -118,7 +117,7 @@ import { CategoryModal } from "@siq/shared/components/workspace/CategoryModal";
 import { ChannelModal } from "@siq/shared/components/workspace/ChannelModal";
 import { ServerInvites } from "@siq/shared/components/workspace/ServerInvites";
 import { ServerCreateJoinModal } from "@siq/shared/components/workspace/ServerCreateJoinModal";
-import { ServerRail } from "@siq/shared/components/workspace/ServerRail";
+import { ServerRail, type RailPluginAction } from "@siq/shared/components/workspace/ServerRail";
 import {
   ServerSettingsModal,
   type ServerSettingsTab,
@@ -483,13 +482,6 @@ function WorkspaceInner({
     setMobileMenuOpen(false);
     setMusicOpen(true);
   }
-  const musicButton = isSiqotifyInstalled ? (
-    <MusicButton
-      open={musicOpen}
-      toggle={() => (musicOpen ? closeMusic() : openMusic())}
-      playing={Boolean(music.state?.current && !music.state.paused)}
-    />
-  ) : null;
 
   useEffect(() => {
     if (!mobileMenuOpen && !mobileMembersOpen) return;
@@ -1151,17 +1143,6 @@ function WorkspaceInner({
     void syncVoiceOccupancyOnly();
     void syncPresence();
   };
-
-  // Header "Sync workspace" button (used to live in a right-click menu on every surface)
-  const [isSyncingWorkspace, setIsSyncingWorkspace] = useState(false);
-  const handleSyncWorkspace = useCallback(async () => {
-    setIsSyncingWorkspace(true);
-    try {
-      await Promise.allSettled([syncVoiceOccupancyOnly(), syncPresence()]);
-    } finally {
-      setIsSyncingWorkspace(false);
-    }
-  }, [syncPresence, syncVoiceOccupancyOnly]);
 
   const seenPokeIdsRef = useRef<Set<string>>(new Set());
 
@@ -3794,24 +3775,6 @@ function WorkspaceInner({
     );
   }
 
-  function renderSyncButton() {
-    return (
-      <button
-        type="button"
-        onClick={() => void handleSyncWorkspace()}
-        disabled={isSyncingWorkspace}
-        title="Refresh"
-        aria-label="Refresh workspace"
-        className="siq-icon-btn disabled:cursor-progress"
-      >
-        <RefreshCw
-          aria-hidden="true"
-          className={`size-4 ${isSyncingWorkspace ? "animate-spin" : ""}`}
-        />
-      </button>
-    );
-  }
-
   function renderNotificationBell() {
     return (
       <NotificationBell
@@ -4141,7 +4104,6 @@ function WorkspaceInner({
           <div className="studioLogo"><svg role="img" aria-label="siqord" viewBox="11 33 108 61" fill="currentColor"><path fillRule="evenodd" d="M21 34h28v10H24l-3 3v8h20l8 8v14l-8 10H12V77h25l3-3v-9H20l-8-8V44z"/><path fillRule="evenodd" d="M56 43l12-9v44l-12 9z"/><path fillRule="evenodd" d="M84 34h23l9 10v33l-9 10H84l-9-10V44zm4 11-3 4v23l3 4h15l3-4V49l-3-4z"/><path fillRule="evenodd" d="m102 68 16 16v9h-6L97 76z"/></svg></div>
           {renderHeaderSmartSearch()}
           <div className="studioTools">
-           <button className="siq-icon-btn" title="Find people" aria-label="Find people" type="button" onClick={() => openSmartSearch("people")}><UserPlus size={18}/></button>
            {renderNotificationBell()}
           </div>
          </header>}
@@ -4197,6 +4159,48 @@ function WorkspaceInner({
             setMobileMenuOpen(false);
           }}
           pluginsCount={installedPlugins.length}
+          pluginActions={installedPlugins.map((plugin): RailPluginAction => {
+            if (plugin.id === "siqotify") {
+              return {
+                id: plugin.id,
+                label: "Siqotify",
+                active: musicOpen && baseViewMode === "server",
+                playing: Boolean(music.state?.current && !music.state.paused),
+                icon: <span className="sqm-mark" aria-hidden="true" />,
+                onSelect: () => {
+                  if (baseViewMode !== "server") {
+                    const targetServerId = activeServerId ?? servers[0]?.id;
+                    if (!targetServerId) return;
+                    selectServer(targetServerId, undefined, true);
+                    setTimeout(() => openMusic(), 0);
+                    return;
+                  }
+                  if (viewMode === "plugins") {
+                    setViewMode("server");
+                    openMusic();
+                    return;
+                  }
+                  if (musicOpen) closeMusic();
+                  else openMusic();
+                },
+              };
+            }
+            return {
+              id: plugin.id,
+              label: plugin.name || plugin.id,
+              icon: <Puzzle className="size-4" strokeWidth={2.1} />,
+              onSelect: () => {
+                if (viewMode !== "plugins") {
+                  prevViewModeRef.current = viewMode;
+                  closeHeaderPanel();
+                  setMusicOpen(false);
+                  setMobileMembersOpen(false);
+                  setViewMode("plugins");
+                }
+                setMobileMenuOpen(false);
+              },
+            };
+          })}
           onCloseNavigation={() => setMobileMenuOpen(false)}
           onServerContextMenu={handleServerRailContextMenu}
           windowDrag={Boolean(desktopChrome)}
@@ -4994,8 +4998,6 @@ function WorkspaceInner({
                 {renderHeaderReconnect()}
                 {renderDesktopDownload()}
 
-                {renderSyncButton()}
-
               </div>
             </header>
           ) : baseViewMode === "home" && homeView === "dm" && activeDm && activeDmPeer ? (
@@ -5117,8 +5119,6 @@ function WorkspaceInner({
                 {renderHeaderReconnect()}
                 {renderDesktopDownload()}
 
-                {renderSyncButton()}
-
               </div>
             </header>
           ) : (
@@ -5172,7 +5172,6 @@ function WorkspaceInner({
               </div>
 
               <div className="flex shrink-0 items-center gap-1 md:gap-2">
-                {musicButton}
                 {activeChannel && activeChannel.type === "text" && (
                   <ChannelHeaderTools
                     open={headerPanel === "pins"}
@@ -5195,12 +5194,6 @@ function WorkspaceInner({
                 {renderDesktopDownload()}
 
 
-                {activeServer && canCreateInvites && (
-                  <button type="button" className="siq-icon-btn !hidden md:!flex" aria-label="Invite friends"
-                    title="Invite friends" onClick={() => openServerInvites(activeServer)}>
-                    <UserPlus size={17} />
-                  </button>
-                )}
                 {voiceChat && (
                   <button type="button" className="siq-icon-btn" title="Channel chat" aria-label="Channel chat"
                     aria-pressed={chatOpen} aria-controls="voice-channel-chat" onClick={toggleChat}>
@@ -5224,8 +5217,6 @@ function WorkspaceInner({
                   </button>
                 )}
 
-                {renderSyncButton()}
-
               </div>
             </header>
           )}
@@ -5234,7 +5225,6 @@ function WorkspaceInner({
         {(platform === "mobile" || platform === "installed") && voice.activeChannel && !isStageMaximized && (
           <div className="siq-call-bar" role="group" aria-label="Voice controls">
             <span dir="auto">{voice.activeChannel.name}</span>
-            {viewMode === "server" && musicButton}
             <button type="button" aria-label={voice.isMuted ? "Unmute" : "Mute"}
               aria-pressed={voice.isMuted} onClick={() => void voice.toggleMute()}>
               {voice.isMuted ? <MicOff size={19} /> : <Mic size={19} />}
@@ -5783,7 +5773,6 @@ function WorkspaceInner({
                 <div className="flex shrink-0 items-center gap-2">
                   {renderHeaderReconnect()}
                   {renderDesktopDownload()}
-                  {renderSyncButton()}
 
                 </div>
               </header>

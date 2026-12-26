@@ -219,9 +219,73 @@ button[data-header-trigger="search"][aria-expanded="true"] {
   gap: 8px;
   padding: 12px 0 16px;
 }
-.siq-workspace .siq-workspace-tab[aria-label="Plugins"] {
+.siq-workspace .siq-rail-plugins-group {
   order: 20;
   margin-top: auto;
+  display: flex;
+  width: 100%;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+.siq-workspace .siq-rail-plugins-accordion {
+  width: 100%;
+  overflow: hidden;
+}
+.siq-workspace .siq-rail-plugins-list {
+  display: flex;
+  width: 100%;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding-bottom: 2px;
+}
+.siq-workspace .siq-rail-plugin-btn {
+  position: relative;
+}
+.siq-workspace .siq-rail-plugin-icon {
+  background: rgb(255 255 255 / 0.06);
+  color: rgb(255 255 255 / 0.9);
+  transition: background-color 150ms ease, color 150ms ease;
+}
+.siq-workspace .siq-rail-plugin-btn:hover .siq-rail-plugin-icon {
+  background: rgb(255 255 255 / 0.12);
+  color: #fff;
+}
+.siq-workspace .siq-rail-plugin-btn[data-active] .siq-rail-plugin-icon {
+  background: rgb(var(--siq-accent-rgb) / 0.18);
+  color: rgb(var(--siq-accent-rgb));
+}
+.siq-workspace .siq-rail-plugin-icon .sqm-mark {
+  width: 20px;
+  height: 20px;
+}
+.siq-workspace .siq-rail-plugin-dot {
+  position: absolute;
+  right: 8px;
+  bottom: 2px;
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: rgb(var(--siq-accent-rgb));
+  box-shadow: 0 0 0 2px #141517;
+}
+.siq-workspace .siq-rail-plugins-toggle {
+  display: grid;
+  width: 100%;
+  height: 22px;
+  place-items: center;
+  background: transparent;
+  border: 0;
+  color: rgb(255 255 255 / 0.48);
+  cursor: pointer;
+  transition: color 150ms ease;
+}
+.siq-workspace .siq-rail-plugins-toggle:hover {
+  background: transparent;
+  color: rgb(var(--siq-accent-rgb));
+}
+.siq-workspace .siq-workspace-tab[aria-label="Plugins"] {
   color: rgb(var(--siq-accent-rgb));
 }
 .siq-workspace .siq-workspace-tab[aria-label="Plugins"] .siq-rail-icon {

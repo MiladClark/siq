@@ -1,7 +1,7 @@
 "use client";
 
 import { mediaUrl } from "@/lib/client-api";
-import { MessageCircle, Puzzle, X } from "lucide-react";
+import { ChevronUp, MessageCircle, Puzzle, X } from "lucide-react";
 import { AnimatePresence, motion, Reorder } from "motion/react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -10,6 +10,15 @@ import { SiqMark } from "@siq/shared/components/ui/SiqMark";
 import { PlusIcon } from "@siq/shared/components/ui/animated-icons/plus";
 import { loadServerTabOrder, saveServerTabOrder } from "@siq/shared/lib/server-folders";
 import type { ServerDetail } from "@siq/shared/lib/types";
+
+export interface RailPluginAction {
+  id: string;
+  label: string;
+  active?: boolean;
+  playing?: boolean;
+  icon?: React.ReactNode;
+  onSelect: () => void;
+}
 
 interface ServerRailProps {
   servers: ServerDetail[];
@@ -22,6 +31,7 @@ interface ServerRailProps {
   onOpenCreateJoin: () => void;
   onOpenPlugins?: () => void;
   pluginsCount?: number;
+  pluginActions?: RailPluginAction[];
   onCloseNavigation: () => void;
   windowDrag?: boolean;
   onServerContextMenu?: (e: React.MouseEvent<HTMLElement>, server: ServerDetail) => void;
@@ -73,6 +83,7 @@ export function ServerRail({
   onOpenCreateJoin,
   onOpenPlugins,
   pluginsCount = 0,
+  pluginActions = [],
   onCloseNavigation,
   windowDrag,
   onServerContextMenu,
@@ -86,6 +97,11 @@ export function ServerRail({
   const draggedByPointer = useRef(false);
   const orderToSave = useRef<string[] | null>(null);
   const [tip, setTip] = useState<RailTip | null>(null);
+  const [pluginsExpanded, setPluginsExpanded] = useState(false);
+
+  useEffect(() => {
+    if (pluginActions.length === 0) setPluginsExpanded(false);
+  }, [pluginActions.length]);
 
   const showTip = (event: React.MouseEvent<HTMLElement> | React.FocusEvent<HTMLElement>, label: string, sub?: string) => {
     const rect = event.currentTarget.getBoundingClientRect();
@@ -211,28 +227,110 @@ export function ServerRail({
         )}
       </button>
       {onOpenPlugins && (
-        <button
-          type="button"
-          onClick={onOpenPlugins}
-          aria-label="Plugins"
-          aria-current={activeTab === "plugins" ? "page" : undefined}
-          onMouseEnter={(e) =>
-            showTip(
-              e,
-              "Plugins",
-              pluginsCount > 0 ? `${pluginsCount} installed` : "Extensions & widgets"
-            )
-          }
-          onMouseLeave={hideTip}
-          onFocus={(e) => showTip(e, "Plugins")}
-          onBlur={hideTip}
-          onPointerDown={hideTip}
-          className="siq-workspace-tab"
-        >
-          <span aria-hidden="true" className="siq-rail-icon">
-            <Puzzle className="h-[19px] w-[19px]" strokeWidth={2.1} />
-          </span>
-        </button>
+        <div className="siq-rail-plugins-group">
+          <AnimatePresence initial={false}>
+            {pluginsExpanded && pluginActions.length > 0 && (
+              <motion.div
+                key="plugins-accordion"
+                initial={{ height: 0, opacity: 0 }}
+                animate={{ height: "auto", opacity: 1 }}
+                exit={{ height: 0, opacity: 0 }}
+                transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
+                className="siq-rail-plugins-accordion"
+              >
+                <div className="siq-rail-plugins-list">
+                  {pluginActions.map((plugin, index) => (
+                    <motion.button
+                      key={plugin.id}
+                      type="button"
+                      initial={{ opacity: 0, y: 12, scale: 0.85 }}
+                      animate={{ opacity: 1, y: 0, scale: 1 }}
+                      exit={{ opacity: 0, y: 10, scale: 0.85 }}
+                      transition={{
+                        duration: 0.2,
+                        delay: (pluginActions.length - 1 - index) * 0.03,
+                        ease: [0.22, 1, 0.36, 1],
+                      }}
+                      aria-label={plugin.label}
+                      aria-pressed={plugin.active}
+                      data-active={plugin.active || undefined}
+                      onClick={() => plugin.onSelect()}
+                      onMouseEnter={(e) =>
+                        showTip(e, plugin.label, plugin.playing ? "Playing" : undefined)
+                      }
+                      onMouseLeave={hideTip}
+                      onFocus={(e) => showTip(e, plugin.label)}
+                      onBlur={hideTip}
+                      onPointerDown={hideTip}
+                      className="siq-workspace-tab siq-rail-plugin-btn"
+                    >
+                      <span aria-hidden="true" className="siq-rail-icon siq-rail-plugin-icon">
+                        {plugin.icon ?? <Puzzle className="h-[18px] w-[18px]" strokeWidth={2.1} />}
+                      </span>
+                      {plugin.playing && (
+                        <span className="siq-rail-plugin-dot" aria-hidden="true" />
+                      )}
+                    </motion.button>
+                  ))}
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
+
+          {pluginActions.length > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                hideTip();
+                setPluginsExpanded((open) => !open);
+              }}
+              aria-label={pluginsExpanded ? "Collapse installed plugins" : "Expand installed plugins"}
+              aria-expanded={pluginsExpanded}
+              onMouseEnter={(e) =>
+                showTip(
+                  e,
+                  pluginsExpanded ? "Hide plugins" : "Installed plugins",
+                  `${pluginActions.length} installed`
+                )
+              }
+              onMouseLeave={hideTip}
+              onFocus={(e) => showTip(e, pluginsExpanded ? "Hide plugins" : "Installed plugins")}
+              onBlur={hideTip}
+              onPointerDown={hideTip}
+              className="siq-rail-plugins-toggle"
+            >
+              <ChevronUp
+                aria-hidden="true"
+                className={`size-4 transition-transform duration-200 ease-out ${
+                  pluginsExpanded ? "rotate-180" : ""
+                }`}
+              />
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={onOpenPlugins}
+            aria-label="Plugins"
+            aria-current={activeTab === "plugins" ? "page" : undefined}
+            onMouseEnter={(e) =>
+              showTip(
+                e,
+                "Plugins",
+                pluginsCount > 0 ? `${pluginsCount} installed` : "Extensions & widgets"
+              )
+            }
+            onMouseLeave={hideTip}
+            onFocus={(e) => showTip(e, "Plugins")}
+            onBlur={hideTip}
+            onPointerDown={hideTip}
+            className="siq-workspace-tab"
+          >
+            <span aria-hidden="true" className="siq-rail-icon">
+              <Puzzle className="h-[19px] w-[19px]" strokeWidth={2.1} />
+            </span>
+          </button>
+        </div>
       )}
       <span aria-hidden="true" className="siq-rail-divider" />
 
