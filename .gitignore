@@ -28,6 +28,7 @@ public/uploads/
 /apps/web/public/sounds/
 /apps/web/public/cosmetics/
 /apps/web/public/downloads/
+/apps/web/public/live-preview/
 .vercel/
 
 # Logs
