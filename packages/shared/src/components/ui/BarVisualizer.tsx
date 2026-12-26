@@ -150,10 +150,18 @@ export function BarVisualizer({
     };
   }, [mediaStreamTrack]);
 
-  // Animate bars only when active
+  // Animate bars only when active and motion is enabled & window is visible
   useEffect(() => {
     if (state === "idle" || state === "muted") {
       setLevels(baseline);
+      return;
+    }
+
+    const reducedMotion =
+      typeof document !== "undefined" &&
+      (document.documentElement.dataset.motion === "reduced" || document.hidden);
+    if (reducedMotion) {
+      setLevels(Array.from({ length: barCount }, () => Math.max(cfg.minPct, 48)));
       return;
     }
 

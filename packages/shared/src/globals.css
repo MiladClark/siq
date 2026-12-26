@@ -864,8 +864,8 @@ body {
 .siq-splash .siq-mark > span:nth-child(5) { animation-delay: 440ms; }
 .siq-splash .siq-mark > span:nth-child(6) { animation-delay: 530ms; }
 @keyframes siq-write {
-  from { opacity: 0; transform: translateY(10px); filter: blur(6px); }
-  to { opacity: 1; transform: none; filter: none; }
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: none; }
 }
 .siq-splash-bar {
   position: relative;

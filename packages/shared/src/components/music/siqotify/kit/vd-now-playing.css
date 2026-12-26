@@ -125,10 +125,9 @@
   height: 38px;
   padding: 0;
   color: white;
-  background: rgb(15 15 18 / 60%);
-  border: 1px solid rgb(255 255 255 / 28%);
+  background: rgb(15 15 18 / 78%);
+  border: 1px solid rgb(255 255 255 / 24%);
   border-radius: 50%;
-  backdrop-filter: blur(16px);
   box-shadow: 0 2px 8px #0002;
   cursor: pointer;
   transition: background 180ms, color 180ms, transform 180ms;

@@ -358,7 +358,16 @@ fn desktop_sync_voice_state(
   deafened: bool,
   channel_name: Option<String>,
 ) {
-  IN_VOICE.store(in_voice, std::sync::atomic::Ordering::Release);
+  let was_in_voice = IN_VOICE.swap(in_voice, std::sync::atomic::Ordering::AcqRel);
+  if was_in_voice && !in_voice {
+    std::thread::Builder::new()
+      .name("siq-voice-exit-trim".to_string())
+      .spawn(|| {
+        std::thread::sleep(std::time::Duration::from_millis(900));
+        memory::trim_app_working_sets(true);
+      })
+      .ok();
+  }
   let channel = channel_name
     .as_deref()
     .filter(|s| !s.trim().is_empty())
