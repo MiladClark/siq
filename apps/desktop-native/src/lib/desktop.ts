@@ -5,6 +5,10 @@ import {
   registerPluginHostBridge,
   type InstalledPluginInfo,
 } from "@siq/shared/lib/plugins";
+import {
+  registerGameActivityBridge,
+  type DetectedGameInfo,
+} from "@siq/shared/lib/game-activity";
 import type { VoiceControls } from "@siq/shared/lib/voice-controls";
 import { desktopServerOrigin } from "./client-api";
 import { createNativeVoiceBridge } from "./native-voice";
@@ -222,7 +226,31 @@ export function installDesktopPluginBridge(): () => void {
       await invoke("desktop_uninstall_plugin", { pluginId });
     },
   });
-  return () => registerPluginHostBridge(null);
+  registerGameActivityBridge({
+    isNative: true,
+    detect: async () => {
+      const { invoke } = await import("@tauri-apps/api/core");
+      return await invoke<DetectedGameInfo | null>("desktop_detect_game");
+    },
+    getIcon: async (gameId: string) => {
+      const { invoke } = await import("@tauri-apps/api/core");
+      const origin = desktopServerOrigin || window.location.origin;
+      return await invoke<string | null>("desktop_get_game_icon", {
+        origin,
+        gameId,
+      });
+    },
+    clearIcons: async () => {
+      const { invoke } = await import("@tauri-apps/api/core");
+      return await invoke<{ removedCount: number; removedBytes: number }>(
+        "desktop_clear_game_icons"
+      );
+    },
+  });
+  return () => {
+    registerPluginHostBridge(null);
+    registerGameActivityBridge(null);
+  };
 }
 
 export const voiceControls: VoiceControls = {

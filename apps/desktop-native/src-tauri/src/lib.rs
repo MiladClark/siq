@@ -11,6 +11,7 @@ use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut,
 
 mod background;
 mod downloads;
+mod game_activity;
 mod memory;
 #[cfg(windows)]
 mod notify;
@@ -666,6 +667,9 @@ pub fn run() {
       plugins::desktop_list_plugins,
       plugins::desktop_install_plugin,
       plugins::desktop_uninstall_plugin,
+      game_activity::desktop_detect_game,
+      game_activity::desktop_get_game_icon,
+      game_activity::desktop_clear_game_icons,
       session::desktop_load_session,
       session::desktop_save_session,
       updater::desktop_check_updates,

@@ -73,16 +73,20 @@ function writeWebInstalled(list: InstalledPluginInfo[]): void {
 }
 
 function purgePluginLocalCaches(pluginId: string): void {
-  if (typeof window === "undefined" || pluginId !== "siqotify") return;
+  if (typeof window === "undefined") return;
   try {
-    const toRemove: string[] = [];
-    for (let i = 0; i < window.localStorage.length; i++) {
-      const k = window.localStorage.key(i);
-      if (k && (k.startsWith("siq.music.") || k.startsWith("siqotify."))) {
-        toRemove.push(k);
+    if (pluginId === "siqotify") {
+      const toRemove: string[] = [];
+      for (let i = 0; i < window.localStorage.length; i++) {
+        const k = window.localStorage.key(i);
+        if (k && (k.startsWith("siq.music.") || k.startsWith("siqotify."))) {
+          toRemove.push(k);
+        }
       }
+      for (const k of toRemove) window.localStorage.removeItem(k);
+    } else if (pluginId === "game-activity") {
+      window.localStorage.removeItem("siq.game-activity.enabled");
     }
-    for (const k of toRemove) window.localStorage.removeItem(k);
   } catch {
     // ignore
   }

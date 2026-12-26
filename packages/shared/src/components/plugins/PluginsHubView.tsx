@@ -4,6 +4,7 @@ import {
   Check,
   Download,
   FolderOpen,
+  Gamepad2,
   Loader2,
   Music2,
   Puzzle,
@@ -200,6 +201,8 @@ export function PluginsHubView({
                       <div className="grid size-14 shrink-0 place-items-center rounded-[var(--siq-r-md)] bg-[var(--siq-sunken)] text-emerald-400 ring-1 ring-inset ring-white/[0.08]">
                         {isSiqotify ? (
                           <Music2 className="size-7" />
+                        ) : plugin.id === "game-activity" ? (
+                          <Gamepad2 className="size-7" />
                         ) : (
                           <Puzzle className="size-7" />
                         )}

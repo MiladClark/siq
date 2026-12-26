@@ -23,6 +23,8 @@ import { LivePlaceholder } from "./LivePlaceholder";
 import { AnimatePresence, motion, type Variants } from "motion/react";
 import { FormEvent, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Avatar, type AvatarStatus } from "@siq/shared/components/ui/Avatar";
+import { GameActivityBadge } from "@siq/shared/components/plugins/GameActivityBadge";
+import type { GameActivity } from "@siq/shared/lib/types";
 import {
   ProfileEffectLayer,
   StyledDisplayName,
@@ -95,6 +97,7 @@ export interface ProfilePopoverTarget {
   bio?: string | null;
   profileStyle?: UserProfileStyle | null;
   customActivity?: string | null;
+  gameActivity?: GameActivity | null;
   createdAt?: string | null;
   role?: "admin" | "member";
   isServerOwner?: boolean;
@@ -517,6 +520,13 @@ export function UserProfilePopover({
                 </span>
               </div>
             </motion.div>
+
+            {/* Live Game Activity Card */}
+            {target.gameActivity && (
+              <motion.div variants={SECTION_VARIANTS}>
+                <GameActivityBadge activity={target.gameActivity} variant="card" />
+              </motion.div>
+            )}
 
             {/* Custom Activity Pill */}
             {target.customActivity && (

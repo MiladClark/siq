@@ -63,6 +63,9 @@ export async function ensureAppSchema(): Promise<void> {
     await db.execute(
       sql`ALTER TABLE users ADD COLUMN IF NOT EXISTS custom_activity VARCHAR(120)`
     );
+    await db.execute(
+      sql`ALTER TABLE users ADD COLUMN IF NOT EXISTS game_activity JSONB`
+    );
 
     // 2. Multi-server, members, roles, categories
     await db.execute(sql`

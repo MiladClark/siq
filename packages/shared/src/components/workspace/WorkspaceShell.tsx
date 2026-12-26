@@ -111,6 +111,12 @@ import { ChannelNowPlaying, MusicDock, MusicPanel } from "../music/ChannelMusic"
 import { useChannelMusic } from "../music/useChannelMusic";
 import { PluginsHubView } from "@siq/shared/components/plugins/PluginsHubView";
 import { installPlugin, useInstalledPlugins } from "@siq/shared/lib/plugins";
+import {
+  readGameActivityEnabled,
+  useGameActivityScanner,
+  writeGameActivityEnabled,
+} from "@siq/shared/lib/game-activity";
+import { GameActivityBadge } from "@siq/shared/components/plugins/GameActivityBadge";
 import { StreamHoverPreview } from "../voice/StreamPreviewPopover";
 import { VoiceStage } from "@siq/shared/components/voice/VoiceStage";
 import { CategoryModal } from "@siq/shared/components/workspace/CategoryModal";
@@ -442,6 +448,21 @@ function WorkspaceInner({
   const [mobileMembersOpen, setMobileMembersOpen] = useState(false);
   const { installed: installedPlugins, isInstalled: isPluginInstalled } = useInstalledPlugins();
   const isSiqotifyInstalled = isPluginInstalled("siqotify");
+  const isGameActivityInstalled = isPluginInstalled("game-activity");
+  const [gameActivityEnabled, setGameActivityEnabled] = useState(true);
+  useEffect(() => {
+    setGameActivityEnabled(readGameActivityEnabled());
+  }, []);
+  const handleGameActivityChange = useCallback(
+    (activity: PublicUser["gameActivity"]) => {
+      setUser((prev) => ({ ...prev, gameActivity: activity ?? null }));
+      setMembers((prev) =>
+        prev.map((m) => (m.id === user.id ? { ...m, gameActivity: activity ?? null } : m))
+      );
+    },
+    [user.id]
+  );
+  useGameActivityScanner(isGameActivityInstalled && gameActivityEnabled, handleGameActivityChange);
   const [installingSiqotify, setInstallingSiqotify] = useState(false);
   const [dismissedMusicBannerSlug, setDismissedMusicBannerSlug] = useState<string | null>(null);
   const [chatId, setChatId] = useState<string | null>(null);
@@ -2642,6 +2663,11 @@ function WorkspaceInner({
         : matchedMember
           ? matchedMember.customActivity
           : rawTarget.customActivity,
+      gameActivity: isSelf
+        ? (user.gameActivity ?? null)
+        : matchedMember
+          ? (matchedMember.gameActivity ?? null)
+          : (rawTarget.gameActivity ?? null),
       createdAt: matchedMember?.createdAt ?? rawTarget.createdAt ?? null,
       role: matchedMember?.role ?? rawTarget.role,
       isServerOwner:
@@ -4185,6 +4211,27 @@ function WorkspaceInner({
                 },
               };
             }
+            if (plugin.id === "game-activity") {
+              return {
+                id: plugin.id,
+                label: gameActivityEnabled ? "Game Activity (On)" : "Game Activity (Off)",
+                active: gameActivityEnabled,
+                playing: Boolean(gameActivityEnabled && user.gameActivity),
+                icon: <Gamepad2 className="h-[18px] w-[18px]" strokeWidth={2.1} />,
+                onSelect: () => {
+                  const next = !gameActivityEnabled;
+                  setGameActivityEnabled(next);
+                  writeGameActivityEnabled(next);
+                  pushSystemNotification({
+                    kind: "info",
+                    title: next ? "Game Activity enabled" : "Game Activity hidden",
+                    message: next
+                      ? "Your active game will appear to others when detected."
+                      : "Your current game status is now hidden.",
+                  });
+                },
+              };
+            }
             return {
               id: plugin.id,
               label: plugin.name || plugin.id,
@@ -5592,15 +5639,19 @@ function WorkspaceInner({
                                   />
                                 )}
                               </p>
-                              <p dir="auto" className="truncate text-[11px] text-zinc-500">
-                                {member.customActivity
-                                  ? member.customActivity
-                                  : topRole
-                                    ? topRole.name
-                                    : member.role === "admin"
-                                      ? "Admin"
-                                      : `@${member.username}`}
-                              </p>
+                              <div className="min-w-0 truncate text-[11px] text-zinc-500">
+                                {member.gameActivity ? (
+                                  <GameActivityBadge activity={member.gameActivity} variant="compact" />
+                                ) : member.customActivity ? (
+                                  member.customActivity
+                                ) : topRole ? (
+                                  topRole.name
+                                ) : member.role === "admin" ? (
+                                  "Admin"
+                                ) : (
+                                  `@${member.username}`
+                                )}
+                              </div>
                             </div>
                             {voiceInfo.isScreenSharing ? (
                               <span className="siq-chip siq-chip-live relative z-[1] !h-[18px] !px-1.5 !text-[9px]">

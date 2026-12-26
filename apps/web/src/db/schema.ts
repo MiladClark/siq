@@ -12,7 +12,7 @@ import {
 } from "drizzle-orm/pg-core";
 
 import type { MusicState } from "@siq/shared/lib/channel-music";
-import type { RolePermissions } from "@siq/shared/lib/types";
+import type { GameActivity, RolePermissions } from "@siq/shared/lib/types";
 export type { RolePermissions } from "@siq/shared/lib/types";
 
 export interface MessageAttachment {
@@ -39,6 +39,7 @@ export const users = pgTable("users", {
     .notNull()
     .default("online"),
   customActivity: varchar("custom_activity", { length: 120 }),
+  gameActivity: jsonb("game_activity").$type<GameActivity | null>(),
   role: varchar("role", { length: 16 }).$type<"admin" | "member">().notNull().default("member"),
   lastSeenAt: timestamp("last_seen_at", { withTimezone: true }).defaultNow().notNull(),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),

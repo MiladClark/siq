@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { DETECTABLE_GAMES, type DetectableGame } from "@/lib/game-catalog";
 
 export interface PluginCatalogEntry {
   id: string;
@@ -27,6 +28,8 @@ interface PluginDefinition {
     panelWidth: number;
     requiresVoiceChannel: boolean;
   };
+  games?: readonly DetectableGame[];
+  iconEndpoint?: string;
 }
 
 const PLUGIN_DEFINITIONS: readonly PluginDefinition[] = [
@@ -56,6 +59,34 @@ const PLUGIN_DEFINITIONS: readonly PluginDefinition[] = [
       requiresVoiceChannel: true,
     },
   },
+  {
+    id: "game-activity",
+    name: "Game Activity",
+    version: "1.0.0",
+    description:
+      "Discord-style rich game status. Detects running games locally on Windows, shares what you are playing with your servers, and caches tiny game icons on demand inside the Siqord plugins folder.",
+    author: "Siqord",
+    category: "Presence & Social",
+    features: [
+      "Local-only process scanning — your process list never leaves your PC",
+      "On-demand tiny game thumbnails cached under plugins/game-activity/icons",
+      "Live 'Playing' status & elapsed timer in member lists and profile cards",
+      "Instant privacy toggle & one-click icon cache cleanup",
+    ],
+    capabilities: [
+      "desktop-process-scanner",
+      "on-demand-icon-cache",
+      "presence-activity-sync",
+      "privacy-toggle",
+    ],
+    widget: {
+      entry: "game-activity",
+      panelWidth: 300,
+      requiresVoiceChannel: false,
+    },
+    games: DETECTABLE_GAMES,
+    iconEndpoint: "/api/plugins/game-activity/icons",
+  },
 ];
 
 export function buildPluginBundle(pluginId: string): {
@@ -78,6 +109,8 @@ export function buildPluginBundle(pluginId: string): {
     features: def.features,
     capabilities: def.capabilities,
     widget: def.widget,
+    ...(def.games ? { games: def.games } : {}),
+    ...(def.iconEndpoint ? { iconEndpoint: def.iconEndpoint } : {}),
   };
   const body = JSON.stringify(payload, null, 2);
   const bytes = Buffer.from(body, "utf8");

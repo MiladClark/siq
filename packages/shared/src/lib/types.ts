@@ -32,6 +32,13 @@ export interface UserProfileStyle {
   cardTheme?: ProfileCardThemeConfig | null;
 }
 
+export interface GameActivity {
+  gameId: string;
+  gameName: string;
+  startedAt: string;
+  iconVersion?: number;
+}
+
 /** Public profile visible to all workspace members — NEVER includes email. */
 export interface PublicUser {
   id: string;
@@ -44,6 +51,7 @@ export interface PublicUser {
   profileStyle?: UserProfileStyle | null;
   presenceStatus: PresenceStatus;
   customActivity: string | null;
+  gameActivity?: GameActivity | null;
   role: "admin" | "member";
   lastSeenAt: string;
   createdAt: string;

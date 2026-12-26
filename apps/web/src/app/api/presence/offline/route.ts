@@ -20,7 +20,7 @@ export async function POST() {
     const offlineTime = new Date(Date.now() - 10 * 60 * 1000);
     await db
       .update(users)
-      .set({ lastSeenAt: offlineTime })
+      .set({ lastSeenAt: offlineTime, gameActivity: null })
       .where(eq(users.id, user.id));
   } catch {
     // ignore beacon errors during unload
