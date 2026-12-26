@@ -21,6 +21,7 @@ import {
   X,
 } from "lucide-react";
 import { apiFetch } from "@/lib/client-api";
+import { useContextMenu, type ContextMenuEntry } from "@siq/shared/components/ui/ContextMenu";
 import type { ChannelItem } from "../../lib/types";
 import type { Catalog, MusicCommand, Song } from "../../lib/channel-music";
 import type { Music } from "./useChannelMusic";
@@ -81,7 +82,54 @@ function Art({ src }: { src: string }) {
   );
 }
 
+function openMusicVolumeMenu(
+  openMenu: ReturnType<typeof useContextMenu>["openMenu"],
+  event: React.MouseEvent,
+  music: Music,
+  label: string,
+  onOpen?: () => void
+) {
+  const entries: ContextMenuEntry[] = [
+    { type: "header", id: "sq-hdr", label },
+    ...(onOpen
+      ? [
+          {
+            type: "item" as const,
+            id: "sq-open",
+            label: "Open Siqotify",
+            icon: <Music2 className="h-3.5 w-3.5" />,
+            onSelect: onOpen,
+          },
+          { type: "divider" as const, id: "sq-div" },
+        ]
+      : []),
+    {
+      type: "slider",
+      id: "sq-vol",
+      label: "Player Volume",
+      value: music.muted ? 0 : music.volume / 100,
+      min: 0,
+      max: 1,
+      step: 0.02,
+      onChange: (next) => {
+        const pct = Math.round(Math.max(0, Math.min(1, next)) * 100);
+        music.changeVolume(pct);
+        if (pct === 0) music.mute(true);
+      },
+    },
+    {
+      type: "item",
+      id: "sq-mute",
+      label: music.muted ? "Unmute for me" : "Mute for me",
+      icon: music.muted ? <Volume2 className="h-3.5 w-3.5" /> : <VolumeX className="h-3.5 w-3.5" />,
+      onSelect: () => music.mute(!music.muted),
+    },
+  ];
+  openMenu(event, entries);
+}
+
 export function MusicDock({ music, open }: { music: Music; open: () => void }) {
+  const { openMenu } = useContextMenu();
   const { state, duration, getTime } = music;
   const song = state?.current;
   const [elapsed, setElapsed] = useState(0);
@@ -96,8 +144,11 @@ export function MusicDock({ music, open }: { music: Music; open: () => void }) {
   if (!song || !state) return null;
   const total = song.duration || duration;
   return (
-    <div className="sqm-row sqm-skin studioMusic">
-      <button type="button" className="sqm-item" onClick={open} title={song.title + " · " + song.artist}>
+    <div
+      className="sqm-row sqm-skin studioMusic"
+      onContextMenu={(e) => openMusicVolumeMenu(openMenu, e, music, song.title || "Siqotify", open)}
+    >
+      <button type="button" className="sqm-item" onClick={open} title={song.title + " · " + song.artist + " (Right-click for volume)"}>
         <Art src={song.cover} />
         <span>
           <b dir="auto">{song.title}</b>
@@ -110,9 +161,6 @@ export function MusicDock({ music, open }: { music: Music; open: () => void }) {
           {state.paused ? <Play size={14} /> : <Pause size={14} />}
         </button>
       )}
-      <button type="button" aria-label={music.muted ? "Unmute music" : "Mute music"} onClick={() => music.mute(!music.muted)}>
-        {music.muted || music.deaf ? <VolumeX size={15} /> : <Volume2 size={15} />}
-      </button>
       {total > 0 && <progress aria-label="Track progress" value={elapsed} max={total} />}
     </div>
   );
@@ -127,13 +175,22 @@ export function ChannelNowPlaying({
   channel: ChannelItem;
   open: () => void;
 }) {
+  const { openMenu } = useContextMenu();
   const here = channel.id === m.channel?.id;
   const info = (here && m.channelState) || m.summaries[channel.slug];
   const song = info?.current;
   if (!song) return null;
   return (
-    <div className="sqm-row sqm-skin">
-      <button type="button" onClick={open} className="sqm-item" title={song.title + " · " + song.artist}>
+    <div
+      className="sqm-row sqm-skin sqm-channel-widget"
+      onContextMenu={(e) => openMusicVolumeMenu(openMenu, e, m, `Siqotify · #${channel.name}`, open)}
+    >
+      <button
+        type="button"
+        onClick={open}
+        className="sqm-item"
+        title={song.title + " · " + song.artist + " (Right-click for volume)"}
+      >
         <Art src={song.cover} />
         <span>
           <b dir="auto">{song.title}</b>
@@ -141,15 +198,6 @@ export function ChannelNowPlaying({
         </span>
         {info.paused ? <Pause size={13} aria-label="Paused" /> : <Equalizer />}
       </button>
-      {here && (
-        <button
-          type="button"
-          aria-label={m.muted ? "Unmute music" : "Mute music"}
-          onClick={() => m.mute(!m.muted)}
-        >
-          {m.muted || m.deaf ? <VolumeX size={15} /> : <Volume2 size={15} />}
-        </button>
-      )}
     </div>
   );
 }
@@ -200,6 +248,7 @@ function Icon({
 }
 
 export function MusicPanel({ music: m, open, close, preview, join, userId }: PanelProps) {
+  const { openMenu } = useContextMenu();
   const [view, setView] = useState<View>("Playing");
   const [query, setQuery] = useState("");
   const [artist, setArtist] = useState<Artist>();
@@ -211,6 +260,7 @@ export function MusicPanel({ music: m, open, close, preview, join, userId }: Pan
   const [removed, setRemoved] = useState<Song>();
   const [favorites, setFavorites] = useState<Song[]>([]);
   const [added, setAdded] = useState<number>();
+  const [queuedNotice, setQueuedNotice] = useState<string | null>(null);
   const [profile, setProfile] = useState<UserMusicProfile | null>(null);
   const [playlists, setPlaylists] = useState<UserPlaylist[]>([]);
   const [newPlaylistTitle, setNewPlaylistTitle] = useState("");
@@ -305,6 +355,11 @@ export function MusicPanel({ music: m, open, close, preview, join, userId }: Pan
     const timer = setTimeout(() => setAdded(undefined), 1700);
     return () => clearTimeout(timer);
   }, [added]);
+  useEffect(() => {
+    if (!queuedNotice) return;
+    const timer = setTimeout(() => setQueuedNotice(null), 2600);
+    return () => clearTimeout(timer);
+  }, [queuedNotice]);
   useEffect(() => {
     setProblem(false);
     if (!target || !open) return;
@@ -436,9 +491,14 @@ export function MusicPanel({ music: m, open, close, preview, join, userId }: Pan
     if (!current) show("Playing");
   };
   const enqueue = async (song: Song) => {
+    const hadCurrent = Boolean(current);
     if (await m.sync({ action: "enqueue", track: song.id })) {
       setAdded(song.id);
-      if (!current) show("Playing");
+      if (!hadCurrent) {
+        show("Playing");
+      } else {
+        setQueuedNotice(song.title);
+      }
     }
   };
   function result(song: Song) {
@@ -533,6 +593,10 @@ export function MusicPanel({ music: m, open, close, preview, join, userId }: Pan
       transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
       className="siq-members-rail sqm-panel sqm-skin"
       style={theme.vars}
+      onContextMenu={(e) => {
+        if ((e.target as HTMLElement)?.closest("input, textarea")) return;
+        openMusicVolumeMenu(openMenu, e, m, current ? `Siqotify · ${current.title}` : "Siqotify Player");
+      }}
     >
       <header className="sqm-head">
         <Mark />
@@ -600,6 +664,15 @@ export function MusicPanel({ music: m, open, close, preview, join, userId }: Pan
           )}
           Join {outside.name} to listen
         </button>
+      )}
+      {queuedNotice && (
+        <div className="sqm-queued-pill" role="status">
+          <Check size={13} aria-hidden="true" />
+          <span dir="auto">Added to queue: <b>{queuedNotice}</b></span>
+          <button type="button" onClick={() => { setQueuedNotice(null); show("Queue"); }}>
+            View queue
+          </button>
+        </div>
       )}
       {!outside && (m.error || m.status === "failed" || m.status === "blocked") && (
         <button className="sqm-notice" role="status" type="button" onClick={m.retry}>
@@ -671,54 +744,67 @@ export function MusicPanel({ music: m, open, close, preview, join, userId }: Pan
           )
         ) : view === "Queue" ? (
           state?.queue.length ? (
-            state.queue.map((song, i) => (
-              <div key={song.key} className="sqm-result">
-                <button
-                  type="button"
-                  className="sqm-item"
-                  disabled={locked}
-                  title="Play next in channel"
-                  onClick={() => run({ action: "select", key: song.key })}
-                >
-                  <Art src={song.cover} />
-                  <span>
-                    <b dir="auto">{song.title}</b>
-                    <small dir="auto">
-                      {song.artist} · {song.by}
-                    </small>
-                  </span>
-                </button>
-                {state.manage && (
-                  <>
-                    <Icon
-                      name="Move up"
-                      disabled={locked || i === 0}
-                      run={() => run({ action: "up", key: song.key })}
-                    >
-                      <ArrowUp size={15} />
-                    </Icon>
-                    <Icon
-                      name="Move down"
-                      disabled={locked || i === state.queue.length - 1}
-                      run={() => run({ action: "down", key: song.key })}
-                    >
-                      <ArrowDown size={15} />
-                    </Icon>
-                    <Icon
-                      name="Remove from queue"
-                      disabled={locked}
-                      run={async () => {
-                        if (await m.sync({ action: "remove", key: song.key })) setRemoved(song);
-                      }}
-                    >
-                      <Trash2 size={15} />
-                    </Icon>
-                  </>
-                )}
+            <div className="sqm-queue-list">
+              <div className="sqm-queue-meta">
+                <span>Up next</span>
+                <span className="sqm-queue-count">{state.queue.length}</span>
               </div>
-            ))
+              {state.queue.map((song, i) => (
+                <div key={song.key} className="sqm-queue-row">
+                  <span className="sqm-queue-num" aria-hidden="true">
+                    {String(i + 1).padStart(2, "0")}
+                  </span>
+                  <button
+                    type="button"
+                    className="sqm-item"
+                    disabled={locked}
+                    title={locked ? "Only the host can reorder or skip" : "Play next"}
+                    onClick={() => run({ action: "select", key: song.key })}
+                  >
+                    <Art src={song.cover} />
+                    <span>
+                      <b dir="auto">{song.title}</b>
+                      <small dir="auto">
+                        {song.artist} · {song.by}
+                      </small>
+                    </span>
+                  </button>
+                  {state.manage && (
+                    <div className="sqm-queue-actions">
+                      <Icon
+                        name="Move up"
+                        disabled={locked || i === 0}
+                        run={() => run({ action: "up", key: song.key })}
+                      >
+                        <ArrowUp size={14} />
+                      </Icon>
+                      <Icon
+                        name="Move down"
+                        disabled={locked || i === state.queue.length - 1}
+                        run={() => run({ action: "down", key: song.key })}
+                      >
+                        <ArrowDown size={14} />
+                      </Icon>
+                      <Icon
+                        name="Remove from queue"
+                        disabled={locked}
+                        run={async () => {
+                          if (await m.sync({ action: "remove", key: song.key })) setRemoved(song);
+                        }}
+                      >
+                        <Trash2 size={14} />
+                      </Icon>
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
           ) : (
-            <p>Queue empty. Search for a song to add.</p>
+            <div className="sqm-queue-empty">
+              <ListMusic size={22} aria-hidden="true" />
+              <b>Queue is empty</b>
+              <p>Search for a song and tap + to add it to the list.</p>
+            </div>
           )
         ) : view === "Playlists" ? (
           <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
@@ -931,16 +1017,29 @@ export function MusicPanel({ music: m, open, close, preview, join, userId }: Pan
             {state.queue.length > 0 && (
               <section className="sqm-upcoming">
                 <button type="button" className="sqm-next-title" onClick={() => show("Queue")}>
-                  <span>Up next</span><span>{state.queue.length} in queue <ListMusic size={14}/></span>
+                  <span>Up next</span>
+                  <span className="sqm-queue-count">{state.queue.length}</span>
                 </button>
-                {state.queue.slice(0, 3).map(song =>
-                  <button key={song.key} className="sqm-item" type="button"
-                    onClick={() => locked ? show("Queue") : run({ action: "select", key: song.key })}>
-                    <Art src={song.cover}/>
-                    <span><b dir="auto">{song.title}</b><small dir="auto">{song.artist}</small></span>
-                    <small dir="auto">{song.by}</small>
-                  </button>
-                )}
+                <div className="sqm-queue-list">
+                  {state.queue.slice(0, 4).map((song, idx) => (
+                    <button
+                      key={song.key}
+                      className="sqm-queue-row sqm-upcoming-row"
+                      type="button"
+                      onClick={() => locked ? show("Queue") : run({ action: "select", key: song.key })}
+                    >
+                      <span className="sqm-queue-num" aria-hidden="true">
+                        {String(idx + 1).padStart(2, "0")}
+                      </span>
+                      <Art src={song.cover} />
+                      <span className="sqm-upcoming-meta">
+                        <b dir="auto">{song.title}</b>
+                        <small dir="auto">{song.artist}</small>
+                      </span>
+                      <small className="sqm-upcoming-by" dir="auto">{song.by}</small>
+                    </button>
+                  ))}
+                </div>
               </section>
             )}
           </div>
@@ -963,6 +1062,7 @@ export function MusicPanel({ music: m, open, close, preview, join, userId }: Pan
             key={current.key}
             className={full ? "sqm-full" : "sqm-mini"}
             transportLocked={locked}
+            hideVolume
             current={state.offset}
             getTime={m.getTime}
             loading={m.status === "loading"}
@@ -971,10 +1071,6 @@ export function MusicPanel({ music: m, open, close, preview, join, userId }: Pan
               clearTimeout(seek.current);
               seek.current = setTimeout(() => run({ action: "seek", seconds }), 180);
             }}
-            muted={m.muted}
-            onMutedChange={m.mute}
-            volume={m.volume}
-            onVolumeChange={m.changeVolume}
             onQueueChange={() => show(view === "Queue" ? "Playing" : "Queue")}
             queueOpen={view === "Queue"}
             onLyricsChange={(v) => show(v ? "Lyrics" : "Playing")}

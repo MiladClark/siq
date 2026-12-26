@@ -92,6 +92,8 @@ export type VdPlayerBarProps = {
   onDevice?: () => void
   /** Tapping the cover or the title opens the full player (phones). */
   onOpen?: () => void
+  /** Hides the inline volume slider & mute controls (e.g. controlled via right-click menu). */
+  hideVolume?: boolean
   transportLocked?: boolean
   disabled?: boolean
   ariaLabel?: string
@@ -298,6 +300,7 @@ export default function VdPlayerBar({
   onQueueChange,
   onDevice,
   onOpen,
+  hideVolume = false,
   transportLocked = false,
   disabled = false,
   ariaLabel,
@@ -365,15 +368,16 @@ export default function VdPlayerBar({
     paint(timeRef.current)
   }, [time, total])
 
-  // Advances the clock while playing. The fill moves every frame; the time text only
-  // re-renders on whole seconds. At the end: repeat one restarts, otherwise asks for next.
+  // Advances the clock while playing. Uses rAF when animations are on, or a low-power
+  // 500ms interval when UI Animations is off / document is hidden to minimize CPU & GPU load.
   useEffect(() => {
     if (!isPlaying || disabled) return
     let frame = 0
+    let interval: ReturnType<typeof setInterval> | undefined
     let last = performance.now()
     let shown = Math.floor(timeRef.current)
-    const tick = (now: number) => {
-      const delta = Math.min(0.1, (now - last) / 1000)
+    const step = (now: number) => {
+      const delta = Math.min(0.6, (now - last) / 1000)
       last = now
       const read = live.current.getTime
       if (scrubRef.current === null && read) {
@@ -400,11 +404,22 @@ export default function VdPlayerBar({
           setTime(next)
         }
       }
+    }
+    const reduced =
+      typeof document !== 'undefined' &&
+      (document.documentElement.dataset.motion === 'reduced' || document.hidden)
+    if (reduced) {
+      interval = setInterval(() => step(performance.now()), 500)
+    } else {
+      const tick = (now: number) => {
+        step(now)
+        frame = requestAnimationFrame(tick)
+      }
       frame = requestAnimationFrame(tick)
     }
-    frame = requestAnimationFrame(tick)
     return () => {
-      cancelAnimationFrame(frame)
+      if (frame) cancelAnimationFrame(frame)
+      if (interval) clearInterval(interval)
       setTime(timeRef.current)
     }
   }, [isPlaying, disabled, speed, total, paint])
@@ -843,6 +858,7 @@ export default function VdPlayerBar({
               </svg>
             </button>
           ) : null}
+          {!hideVolume && (
           <div className="vdh-volume" dir="ltr">
             <button
               type="button"
@@ -891,6 +907,7 @@ export default function VdPlayerBar({
               <span className="vdh-knob" aria-hidden="true" />
             </div>
           </div>
+          )}
           <button
             type="button"
             className="vdh-btn vdh-queue"

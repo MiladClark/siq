@@ -325,15 +325,13 @@
   border-top: 1px solid #ffffff14;
 }
 .sqm-panel .vdh-bar-shell {
-  grid-template-areas: "left controls" "scrub scrub" "volume volume";
-  row-gap: 5px;
-  padding: 9px 15px 0;
+  grid-template-areas: "left controls" "scrub scrub";
+  row-gap: 6px;
+  padding: 10px 15px 4px;
   border: none;
 }
 .sqm-panel .vdh-right {
-  display: flex;
-  grid-area: volume;
-  gap: 0;
+  display: none;
 }
 .sqm-panel .vdh-volume {
   flex: 1;
@@ -356,7 +354,7 @@
   display: none;
 }
 .sqm-full .vdh-bar-shell {
-  grid-template-areas: "scrub" "controls" "volume";
+  grid-template-areas: "scrub" "controls";
   grid-template-columns: minmax(0, 1fr);
 }
 .sqm-full .vdh-left { display: none; }
@@ -557,6 +555,169 @@
 .sqm-upcoming .sqm-item {width:100%;padding:7px 4px;border-radius:10px}
 .sqm-upcoming .sqm-item:hover {background:#ffffff0c}
 .sqm-upcoming .sqm-item > small {max-width:29%;margin-left:auto;color:#a9b0cf}
+.sqm-queued-pill {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 7px;
+  margin: 4px 12px 6px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  background: rgb(34 197 94 / 0.12);
+  border: 1px solid rgb(34 197 94 / 0.25);
+  color: #dcfce7;
+  font-size: 11.5px;
+}
+.sqm-queued-pill > span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sqm-queued-pill > button {
+  flex: none;
+  font-weight: 600;
+  color: #86efac;
+  font-size: 11px;
+  padding: 2px 6px;
+  border-radius: 5px;
+}
+.sqm-queued-pill > button:hover {
+  background: rgb(255 255 255 / 0.08);
+}
+.sqm-queue-list {
+  display: flex;
+  flex-direction: column;
+  padding: 0 10px 8px;
+}
+.sqm-upcoming .sqm-queue-list {
+  padding: 0;
+}
+.sqm-queue-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 6px 8px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #9ba3c4;
+}
+.sqm-queue-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.08);
+  color: #e4e6f4;
+  font-size: 10.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.sqm-queue-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 4px 6px;
+  border-radius: 8px;
+  border-bottom: 1px solid rgb(255 255 255 / 0.05);
+  transition: background-color 140ms ease;
+}
+.sqm-queue-row:last-child {
+  border-bottom: none;
+}
+.sqm-queue-row:hover {
+  background: rgb(255 255 255 / 0.055);
+}
+.sqm-queue-num {
+  flex: none;
+  width: 18px;
+  font-size: 10.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: #8b93b8;
+  text-align: center;
+}
+.sqm-queue-row .sqm-item {
+  flex: 1;
+  min-width: 0;
+  padding: 2px 0;
+}
+.sqm-queue-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+}
+.sqm-queue-actions button {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+  color: #b9bfd7;
+}
+.sqm-queue-actions button:hover:not(:disabled) {
+  background: rgb(255 255 255 / 0.1);
+  color: #fff;
+}
+.sqm-upcoming-row {
+  text-align: left;
+  padding: 6px 4px;
+}
+.sqm-upcoming-meta {
+  flex: 1;
+  min-width: 0;
+}
+.sqm-upcoming-meta b,
+.sqm-upcoming-meta small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sqm-upcoming-meta b {
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.sqm-upcoming-meta small {
+  font-size: 11.5px;
+  color: #a3aac9;
+}
+.sqm-upcoming-by {
+  flex: none;
+  max-width: 26%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 10.5px;
+  color: #8b93b8;
+}
+.sqm-queue-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 36px 20px;
+  text-align: center;
+  color: #9ba3c4;
+}
+.sqm-queue-empty b {
+  color: #e4e6f4;
+  font-size: 13px;
+}
+.sqm-queue-empty p {
+  padding: 0;
+  text-align: center;
+  font-size: 12px;
+}
 @media (max-height:650px) {
   .sqm-panel .vdb-bar {min-height:44px;padding-block:2px}
   .sqm-panel .sqm-head {padding-block:0}

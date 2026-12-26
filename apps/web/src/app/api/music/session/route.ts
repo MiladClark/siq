@@ -70,7 +70,7 @@ async function session(req: Request) {
       );
       state = { ...state, owner: participants[0].identity };
     }
-    const canManage = () => permissions.administrator || user.id === state.owner;
+    const canManage = () => user.id === state.owner;
     let startedSources: string[] | undefined;
     if (req.method === "POST") {
       if (!req.headers.get("content-type")?.startsWith("application/json"))

@@ -83,7 +83,7 @@ export function transition(
   }
   if (!s.current) throw new MusicError("Nothing is playing.");
   if (!ctx.manage && command.action !== "ended")
-    throw new MusicError("Only the host or an administrator can control playback.");
+    throw new MusicError("Only the host can control playback.");
   switch (command.action) {
     case "stop":
       return initialMusic(remember(s));

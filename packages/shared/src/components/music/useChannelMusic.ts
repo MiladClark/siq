@@ -56,12 +56,18 @@ export function useChannelMusic(channel: ChannelItem | null, deaf: boolean, outp
   const [soloError, setSoloError] = useState("");
   const [status, setStatus] = useState<AudioStatus>("ready");
   const [duration, setDuration] = useState(0);
-  const [volume, setVolume] = useState(40);
+  const [volume, setVolume] = useState(50);
   const [muted, setMuted] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const audio = useRef<HTMLAudioElement | null>(null);
   const epoch = useRef(0);
   const soloFetchSeq = useRef(0);
+  const volumeRef = useRef(volume);
+  volumeRef.current = volume;
+  const mutedRef = useRef(muted);
+  mutedRef.current = muted;
+  const deafRef = useRef(deaf);
+  deafRef.current = deaf;
 
   const state = mode === "solo" ? soloState : channelState;
   const busy = mode === "solo" ? soloBusy : channelBusy;
@@ -69,7 +75,9 @@ export function useChannelMusic(channel: ChannelItem | null, deaf: boolean, outp
 
   useEffect(() => {
     const saved = localStorage.getItem("siq.music.volume");
-    if (saved && Number(saved) >= 0 && Number(saved) <= 100) setVolume(Number(saved));
+    if (saved !== null && Number.isFinite(Number(saved)) && Number(saved) >= 0 && Number(saved) <= 100) {
+      setVolume(Number(saved));
+    }
     setMuted(localStorage.getItem("siq.music.muted") === "true");
   }, []);
 
@@ -284,30 +292,30 @@ export function useChannelMusic(channel: ChannelItem | null, deaf: boolean, outp
   const portToChannel = useCallback(async () => {
     if (!room) return false;
     const soloCurrent = soloRef.current.current;
-    // Pause solo immediately so switching never leaves solo playing in parallel.
-    if (soloCurrent && !soloRef.current.paused) {
-      const now = Date.now();
-      updateSolo({
-        ...soloRef.current,
-        offset: position(soloRef.current, now),
-        paused: true,
-        revision: soloRef.current.revision + 1,
-        serverTime: now,
-      });
+    if (!latest.current || latest.current.state.room !== room) {
+      const ready = await syncChannel();
+      if (!ready) return false;
+    }
+    if (soloCurrent) {
+      // Confirm the channel accepted the ported track before stopping solo playback.
+      const ok = await syncChannel({ action: "play", track: soloCurrent.id });
+      if (!ok) return false;
+      if (!soloRef.current.paused) {
+        const now = Date.now();
+        updateSolo({
+          ...soloRef.current,
+          offset: position(soloRef.current, now),
+          paused: true,
+          revision: soloRef.current.revision + 1,
+          serverTime: now,
+        });
+      }
     }
     setModeState("channel");
     modeRef.current = "channel";
     setAttempt(0);
     setDuration(0);
     setStatus("ready");
-
-    if (!latest.current || latest.current.state.room !== room) {
-      const ready = await syncChannel();
-      if (!ready) return false;
-    }
-    if (soloCurrent) {
-      return syncChannel({ action: "play", track: soloCurrent.id });
-    }
     return true;
   }, [room, syncChannel, updateSolo]);
 
@@ -391,7 +399,9 @@ export function useChannelMusic(channel: ChannelItem | null, deaf: boolean, outp
       return;
     }
     const el = new Audio();
-    el.volume = 0;
+    // Apply the real target volume immediately so ported/new tracks are never stuck silent.
+    el.muted = deafRef.current || mutedRef.current;
+    el.volume = Math.max(0, Math.min(1, volumeRef.current / 100));
     audio.current = el;
     setStatus("loading");
     const readDuration = () => {
@@ -425,7 +435,9 @@ export function useChannelMusic(channel: ChannelItem | null, deaf: boolean, outp
 
   useEffect(() => {
     const el = audio.current;
-    if (el?.setSinkId) void el.setSinkId(output).catch(() => undefined);
+    // Skip raw Windows WASAPI endpoint IDs which HTMLAudioElement.setSinkId cannot consume.
+    if (!el?.setSinkId || !output || output.startsWith("{0.0.0.")) return;
+    void el.setSinkId(output).catch(() => undefined);
   }, [output, key, src, paused, mode]);
 
   useEffect(() => {
