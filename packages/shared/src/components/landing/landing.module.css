@@ -69,8 +69,8 @@
   z-index: 10;
   display:grid;align-items:center;height:var(--nav);pointer-events:none;
 }
-.bar, .footer, .page main > section { width: var(--width); margin-inline: auto; }
-.bar, .tools, .brand, .bar nav, .bar a, .tools button, .release, .cta, .galleryHead, .tabs, .footer, .footer a, .gallery h2, .info, .legacy {
+.bar, .footer { width: var(--width); margin-inline: auto; }
+.bar, .tools, .brand, .bar nav, .bar a, .tools button, .release, .cta, .galleryHead, .tabs, .footer, .footer a, .galleryHead h2, .info, .legacy {
   display: flex;
   align-items: center;
 }
@@ -107,43 +107,85 @@
 .tools .menu { display: none; }
 .sign { min-height: 44px; padding-inline: 19px; color: var(--on); background: var(--accent); font-size: 13px; font-weight: 700; border-radius: 12px; }
 .page[dir="rtl"] .sign svg:last-child { scale: -1 1; }
-.hero, .feature, .voice, .downloads {
-  display: grid;
-  grid-template-columns: minmax(0, .88fr) minmax(0, 1.14fr);
-  align-items: center;
-  gap: clamp(36px, 6vw, 96px);
-}
-.hero {
-  position:relative;
-  min-height:100svh;
-  margin-top:calc(-1 * var(--nav));
-  padding-block:calc(36px + var(--nav)) 72px;
-}
-.collage {
-  direction: ltr;
-  isolation: isolate;
+.page main > section {
+  --gutter: max(5.5%, (100% - 1220px) / 2);
+  --copy-width: min(38vw, 490px);
   position: relative;
-  overflow: hidden;
-  border-radius: var(--radius);
-  min-width: 0;
+  isolation: isolate;
   width: 100%;
-  aspect-ratio: 1 / 1.1;
-  background: radial-gradient(ellipse at 32% 44%, #ffdfbb 0%, #ffa161 22%, transparent 60%),
-    radial-gradient(ellipse at 78% 75%, #ef6120, transparent 61%), linear-gradient(145deg, #6d2c1e, #e0531c 42%, #381713 97%);
+  display: grid;
+  grid-template-columns: var(--copy-width) minmax(0, 1fr);
+  gap: clamp(36px, 6vw, 96px);
+  align-items: center;
+  min-height: 100svh;
+  padding-block: clamp(56px, 8svh, 100px);
+  padding-left: var(--gutter);
 }
-.waves { position: absolute; inset: 0; width: 100%; height: 100%; color: #ffebcf; z-index: -1; }
-.collage::after {
+.page main > .left {
+  grid-template-columns: minmax(0, 1fr) var(--copy-width);
+  padding-left: 0;
+  padding-right: var(--gutter);
+}
+.left > :first-child { grid-column: 2; grid-row: 1; }
+.left > :last-child { justify-self: end; }
+.right > :last-child { justify-self: start; }
+
+/* Each glow fades out above and below the section. The page clips only the
+   outer edge of the app, never the controls featured in the foreground. */
+.page main > section::before {
   content: "";
   position: absolute;
-  inset: 0;
+  inset: -12% 0;
+  z-index: -1;
   pointer-events: none;
-  border-radius: inherit;
-  box-shadow: inset 0 0 0 1px #ffffff24;
+  background:
+    repeating-radial-gradient(ellipse at 37% 61%, transparent 0 16px, #ffb67d3b 17px, transparent 18px),
+    radial-gradient(ellipse at 36% 59%, #ff9852 0, #e05b20aa 24%, transparent 64%);
+  mask-image: radial-gradient(ellipse 70% 50% at 32% 50%, #000 18%, transparent 100%);
 }
-.collage .desktop { position: absolute; left: 9%; top: 8%; width: 86%; border: 3px solid #302623; }
-.collage .phone { position: absolute; width: 33%; left: 5.8%; top: 48.5%; border: 5px solid #191818; border-radius: 24px; }
-.music { max-width: 292px; }
-
+.hero::before, .right::before { transform: scaleX(-1); }
+.page main > .hero {
+  margin-top: calc(-1 * var(--nav));
+  padding-block: calc(36px + var(--nav)) 64px;
+}
+.page main > .hero::before { inset-block: -4% -14%; }
+.collage {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 1 / 1.02;
+}
+.collage .desktop { position: absolute; left: 3%; top: 0; width: 125.5%; border: 3px solid #302623; }
+.collage .phone { position: absolute; width: 34%; left: -1%; top: 48%; border: 5px solid #191818; border-radius: 24px; }
+.copy > svg { margin-bottom: 23px; width: 30px; height: 30px; color: var(--accent); }
+.page .edgeApp { width: 200%; border-radius: 24px; }
+.left .preview { width: 132%; min-width: 0; }
+.stack {
+  position: relative;
+  display: grid;
+  align-items: center;
+  width: 100%;
+  padding-block: 18px;
+}
+.stack .companion {
+  position: absolute;
+  width: 115%;
+  left: 26%;
+  opacity: .76;
+  pointer-events: none;
+}
+.left .companion { left: auto; right: 24%; }
+.stack .music, .stack .mobile {
+  width: min(61%, 344px);
+  margin-left: 4%;
+  border-radius: 24px;
+  box-shadow: 0 0 0 1px #ffffff38, 0 22px 70px #130b0799;
+}
+.stack .mobile {
+  width: min(58%, 340px);
+  justify-self: end;
+  margin-right: 4%;
+  border: 5px solid #191818;
+}
 .release {
   direction: ltr;
   gap: 9px;
@@ -188,46 +230,6 @@
   .page :is(.desktopOnly, .version, .info, .legacy) { display: none; }
 }
 
-
-.stage, .preview, .mobile {
-  display:grid;
-  place-items:center;
-  grid-template-columns:minmax(0,1fr);
-  border-radius:var(--radius);
-  background:radial-gradient(ellipse at 30% 115%, #ef884e, transparent 75%),#392722;
-  padding:6%;
-}
-.page main > section:not(.hero) { min-height: 100svh; padding-block: clamp(56px, 8svh, 100px); }
-.copy > svg { margin-bottom: 23px; width: 30px; height: 30px; color: var(--accent); }
-.stage { min-height: min(68svh, 630px); padding: 9% 7%; }
-.page main > .voice {
-  position: relative;
-  isolation: isolate;
-  width: 100%;
-  padding-right: max(5.5%, (100% - 1220px) / 2);
-  grid-template-columns: minmax(0, 1fr) min(38vw, 490px);
-}
-.voice::before {
-  content: "";
-  position: absolute;
-  inset: -12% 0;
-  z-index: -1;
-  pointer-events: none;
-  background:
-    repeating-radial-gradient(ellipse at 37% 61%, transparent 0 16px, #ffb67d3b 17px, transparent 18px),
-    radial-gradient(ellipse at 36% 59%, #ff9852 0, #e05b20aa 24%, transparent 64%);
-  mask-image: radial-gradient(ellipse 70% 50% at 32% 50%, #000 18%, transparent 100%);
-}
-.voice .copy { grid-column: 2; grid-row: 1; }
-.voice .voiceApp {
-  grid-column: 1;
-  grid-row: 1;
-  justify-self: end;
-  width: 200%;
-  border-radius: 24px;
-}
-.feature:nth-child(3) .stage { background: linear-gradient(152deg, #552521, #ff985f 58%, #ffdfba); }
-.gallery { display: grid; align-items: center; }
 .pinned { min-width: 0; display: flex; flex-direction: column; justify-content: center; gap: 40px; }
 @media (prefers-reduced-motion: no-preference) {
   .bytes { animation: roll .38s ease-out; }
@@ -239,10 +241,7 @@
 .tabs { gap: 4px; width: fit-content; max-width: 100%; padding: 4px; border-radius: 15px; background: var(--panel); border: 1px solid var(--line); }
 .tabs button { flex: 1; min-height: 44px; padding-inline: 18px; font-size: 13px; font-weight: 650; color: var(--muted); border-radius: 11px; }
 .tabs button[aria-pressed="true"] { color: var(--paper); background: var(--ink); }
-.chapters { display: grid; grid-template-columns: .65fr 1.5fr; gap: 6%; align-items: center; }
-.preview,.mobile {min-height:min(67svh,630px)}
-.mobile {background:radial-gradient(ellipse at 50% 0,#fe975b,transparent 69%),#381e18}
-.mobile > div {max-width:320px;box-shadow:0 22px 64px #130b0766,0 0 0 6px #1c1917;border-radius:24px}
+.chapters { min-height: 185px; }
 .info, .legacy { gap: 10px; color: var(--muted); font-size: 12px; width: fit-content; }
 .info { min-height: 42px; }
 .legacy { min-height: 44px; margin-top: 15px; text-decoration: underline; text-underline-offset: 4px; }
@@ -268,8 +267,8 @@
   .bar nav a {padding-inline:9px;font-size:12px}
   .tools { gap: 10px; }
   .cta { padding-inline: 14px; font-size: 13px; }
-  .hero, .feature, .voice, .downloads { gap: 4vw; }
-  .stage { min-height: 46vw; }
+  .page main > section { --gutter: 4%; gap: 4vw; }
+  .tabs button { padding-inline: 10px; }
 }
 @media (max-width: 930px) {
   .page { --width: 89%; --radius: 21px; }
@@ -291,19 +290,27 @@
     overflow: auto;
   }
   .bar nav a { font-size: 18px; min-height: 62px; border-bottom: 1px solid var(--line); }
-  .hero, .feature, .downloads, .chapters { grid-template-columns: minmax(0,1fr); gap: 32px; }
-  .page main > .voice { grid-template-columns: minmax(0, 1fr); gap: 40px; }
-  .voice .copy { grid-column: 1; margin-left: 5.5vw; }
-  .voice .voiceApp { grid-row: 2; border-radius: 16px; }
-  .voice::before { inset: 26% 0 -10%; }
-  .hero, .feature, .voice, .downloads, .gallery { justify-content: center; align-content: center; }
-  .hero {padding-block:calc(28px + var(--nav)) 28px;}
-  .intro, .copy { max-width: 610px; }
+  .page main > section {
+    --gutter: 5.5%;
+    grid-template-columns: minmax(0,1fr);
+    align-content: center;
+    gap: 40px;
+  }
+  .page main > .left { grid-template-columns: minmax(0,1fr); }
+  .page main > section::before, .page main > .hero::before { inset: 22% 0 -10%; }
+  .page main > .hero { padding-block: calc(28px + var(--nav)) 28px; }
+  .page main > section > :first-child {
+    grid-area: 1 / 1;
+    width: min(89vw, 610px);
+    justify-self: center;
+    margin-right: 5.5vw;
+  }
+  .page main > .left > :first-child { margin: 0 0 0 5.5vw; }
   .page :is(.intro,.copy,.chapters) p {max-width:62ch;text-wrap:wrap}
   .page main :is(h1,h2,h3) {text-wrap:pretty}
-  .collage { width: min(100%, 610px); margin: auto; }
-  .preview, .stage, .mobile {min-height:0; padding:7%}
-  .hero {grid-template-rows:auto auto}
+  .hero .collage { width: min(100%, 700px); justify-self: end; }
+  .chapters { min-height: 120px; }
+  .pinned { gap: 22px; }
   .release { margin-bottom: 4px; }
   .actions, .copy .cta { margin-top: 22px; }
 }
@@ -318,15 +325,15 @@
   .hero h1 { font-size: 36px; }
   .page[dir="rtl"] .hero h1 { font-size: 32px; }
   .page :is(.intro,.copy,.chapters) p, .page[dir="rtl"] :is(.intro,.copy,.chapters) p { margin-top: 12px; font-size: 14px; }
-  .hero {padding-block:calc(5px + var(--nav)) 16px;gap:20px}
+  .page main > .hero {padding-block:calc(5px + var(--nav)) 16px;gap:26px}
   .actions {margin-top:15px}
   .cta { width: 100%; min-height: 46px; }
-  .preview, .stage {padding:20px 10px}
-  .mobile {padding:32px 19px}
+  .page .edgeApp { border-radius: 16px; }
+  .stack .music, .stack .mobile { width: 72%; }
   .collage .desktop { border-width: 2px; border-radius: 10px; }
   .collage .phone { border-width: 3px; border-radius: 13px; }
   .galleryHead, .pinned { gap: 24px; }
-  .gallery .tabs button { padding-inline: 3px; }
+  .pinned .tabs button { padding-inline: 3px; }
   .galleryHead .tabs { width: 100%; }
   .tabs button { padding-inline: 7px; font-size: 12px; }
   .footer { min-height: 82px; }

@@ -10,9 +10,10 @@ type Props = {
   title: string;
   className?: string;
   eager?: boolean;
+  decorative?: boolean;
 };
 
-export function AppFrame({ view, width, height, title, className, eager }: Props) {
+export function AppFrame({ view, width, height, title, className, eager, decorative }: Props) {
   const surface = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -25,7 +26,7 @@ export function AppFrame({ view, width, height, title, className, eager }: Props
     return () => resize.disconnect();
   }, [width]);
 
-  return <div ref={surface} dir="ltr" className={`${s.frame} ${className ?? ""}`}
+  return <div ref={surface} dir="ltr" inert={decorative} aria-hidden={decorative} className={`${s.frame} ${className ?? ""}`}
     style={{ "--aspect": width / height, "--native-width": width + "px" } as CSSProperties}>
     <iframe src={`/live-preview/index.html?view=${view}`} title={title}
       loading={eager ? "eager" : "lazy"} sandbox="allow-scripts" referrerPolicy="no-referrer"

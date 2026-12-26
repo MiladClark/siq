@@ -13,17 +13,10 @@ import { registerPwaServiceWorker } from "../../lib/pwa-voice";
 import { latestSetup, useDesktopRelease } from "../../lib/use-desktop-release";
 import s from "./landing.module.css";
 
-function Waves() {
-  return <svg className={s.waves} viewBox="0 0 720 760" preserveAspectRatio="none" aria-hidden="true">
-    {Array.from({ length: 46 }, (_, i) => <path key={i} fill="none" stroke="currentColor"
-      strokeWidth={i % 11 ? 1 : 2} opacity={.14 + i * .011}
-      d={`M-50 ${400 + 6 * i} C200 ${590 - i * 14} 250 ${-220 + i * 8} 460 ${148 + i * 2} S720 ${200 + i * 12} 830 24`} />)}
-  </svg>;
-}
-
 export function Landing({ stable, language }: { stable: string; language: "fa" | "en" }) {
   const [lang, setLang] = useState(language);
   const fa = lang === "fa";
+  const direction = fa ? "rtl" : "ltr";
   const t = (ir: string, en: string) => fa ? ir : en;
   const [menu, setMenu] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -109,7 +102,7 @@ export function Landing({ stable, language }: { stable: string; language: "fa" |
   </>;
   const close = t("بستن", "Close");
 
-  return <div className={s.page} lang={lang} dir={fa ? "rtl" : "ltr"} id="top">
+  return <div className={s.page} lang={lang} dir={direction} id="top">
     <a className={s.skip} href="#intro">{t("رفتن به محتوا", "Skip to content")}</a>
     <header className={s.header} data-open={menu} data-scrolled={scrolled} onKeyDown={e => {
       if (e.key === "Escape") { setMenu(false); trigger.current?.focus(); }
@@ -134,9 +127,9 @@ export function Landing({ stable, language }: { stable: string; language: "fa" |
         </div>
       </div>
     </header>
-    <main inert={menu}>
+    <main dir="ltr" inert={menu}>
       <section className={s.hero} id="intro" data-enter="">
-        <div className={s.intro}>
+        <div className={s.intro} dir={direction}>
           <a className={s.release} href="#downloads"><AudioLines size={17} />Siqord {version}<ChevronDown size={14} /></a>
           <h1>{t("چت صوتی برای", "Voice chat for")}<br /><em>{t("رفقای همیشگی", "your people.")}</em></h1>
           <p>{t("بازی تموم شده، ولی هنوز کسی از تماس نرفته. توی سیکورد برای رفقات سرور بساز، با هم آهنگ گوش بدین و صفحه‌ات رو تا 4K به اشتراک بذار.", "The match ended an hour ago. Everyone’s still on the call. Make a server for your friends, share your screen in 4K and listen to music together.")}</p>
@@ -149,57 +142,57 @@ export function Landing({ stable, language }: { stable: string; language: "fa" |
           </div>
         </div>
         <div className={s.collage}>
-          <Waves />
-          <AppFrame className={s.desktop} view="chat" width={910} height={720} eager
+          <AppFrame className={s.desktop} view="chat" width={1150} height={720} eager
             title={t("سیکورد دسکتاپ", "Siqord desktop")} />
           <AppFrame className={s.phone} view="lounge" width={390} height={610} eager
             title={t("چنل صوتی موبایل", "Mobile voice channel")} />
         </div>
       </section>
-      <section id="voice" className={s.voice} dir="ltr">
-        <div className={s.copy} dir={fa ? "rtl" : "ltr"}>
+      <section id="voice" className={s.left}>
+        <div className={s.copy} dir={direction}>
           <AudioLines />
           <h2>{t("صدای رفیقت رو بشنو، حتی وسط شلوغی", "Hear the call over the clatter")}</h2>
           <p>{t("صدای فن و کلیدهای کیبورد رو روی دستگاه خودت کم کن. توی تست میکروفون، صدای خام رو با خروجی فیلتر مقایسه کن.", "Cut fan noise and keyboard clicks on your own device. Use the mic test to compare your raw voice with the filtered signal.")}</p>
           <p>{t("برای بازی سنگین، فیلتر سبک RNNoise رو انتخاب کن. برای محیط شلوغ، روی ویندوز حالت Ultra رو امتحان کن.", "Try RNNoise when a game needs the extra processing power. For a noisy space, try Ultra on Windows.")}</p>
         </div>
-        <AppFrame className={s.voiceApp} view="voice" width={1488} height={704} title={links[1][1]} />
+        <AppFrame className={s.edgeApp} view="voice" width={1488} height={704} title={links[1][1]} />
       </section>
-      <section id="screen" className={s.feature}>
-        <div className={s.copy}>
+      <section id="screen" className={s.right}>
+        <div className={s.copy} dir={direction}>
           <ScreenShare />
           <h2>{t("لحظهٔ آخر بازی رو با هم ببینین", "Watch the last round together")}</h2>
           <p>{t("یک پنجره یا کل صفحه رو با صدا به اشتراک بذار. کیفیت پخش رو با سرعت اینترنتت تنظیم کن، تا ۶۰ فریم در ثانیه روی دستگاه‌های سازگار.", "Share a window or your whole screen with sound. Match the quality to your connection, up to 60 frames per second on supported devices.")}</p>
         </div>
-        <div className={s.stage}><AppFrame view="share" width={740} height={640} title={links[2][1]} /></div>
+        <AppFrame className={s.edgeApp} view="share" width={1400} height={640} title={links[2][1]} />
       </section>
-      <section id="space" className={s.gallery}>
-        <div className={s.pinned}>
+      <section id="space" className={s.left}>
+        <div className={s.pinned} dir={direction}>
           <div className={s.galleryHead}>
             <h2><PanelsTopLeft size={25} />{t("سرور خودتون", "Your own server")}</h2>
             <div className={s.tabs} role="group" aria-label={t("بخش‌های اپ", "App features")}>
               {chapters.map(({ label }, i) => <button key={i} aria-pressed={tab === i} onClick={() => setTab(i)}>{label}</button>)}
             </div>
           </div>
-          <div className={s.chapters}>
-            <div aria-live="polite"><h3>{chapter.title}</h3><p>{chapter.text}</p></div>
-            <div className={s.preview}><ServerPreview tab={tab} title={chapter.label} /></div>
+          <div className={s.chapters} aria-live="polite">
+            <h3>{chapter.title}</h3><p>{chapter.text}</p>
           </div>
         </div>
+        <div className={s.preview}><ServerPreview tab={tab} title={chapter.label} /></div>
       </section>
-      <section id="plugins" className={s.feature}>
-        <div className={s.copy}>
+      <section id="plugins" className={s.right}>
+        <div className={s.copy} dir={direction}>
           <Music2 />
           <h2>{t("امشب نوبت کیه آهنگ بذاره؟", "Whose turn is it to pick a song?")}</h2>
           <p>{t("با افزونهٔ سیکوتیفای، آهنگ‌ها رو به صف مشترک چنل اضافه کنین و توی تماس با هم گوش بدین.", "Add Siqotify to queue tracks in your voice channel. Everyone on the call can listen together.")}</p>
           <p>{t("با افزونهٔ Game Activity در ویندوز می‌تونی به رفقات نشون بدی مشغول چه بازی‌ای هستی. نمایش بازی دست خودته.", "With Game Activity for Windows, friends can see what you’re playing. Turn sharing off whenever you want.")}</p>
         </div>
-        <div className={s.stage}>
+        <div className={s.stack}>
+          <AppFrame className={s.companion} view="chat" width={1150} height={720} title="Siqord" decorative />
           <AppFrame className={s.music} view="music" width={368} height={862} title="Siqotify" />
         </div>
       </section>
-      <section id="downloads" className={s.downloads}>
-        <div className={s.copy}>
+      <section id="downloads" className={s.left}>
+        <div className={s.copy} dir={direction}>
           <Download className={s.installerOnly} />
           <PanelsTopLeft className={s.tabletOnly} />
           <h2>{t("هر جا هستی، بیا توی تماس", "Join the call from anywhere")}</h2>
@@ -214,7 +207,10 @@ export function Landing({ stable, language }: { stable: string; language: "fa" |
             {t("دانلود نسخهٔ قدیمی ویندوز", "Legacy Windows installer")} <bdi>v{stable}</bdi>
           </a>}
         </div>
-        <div className={s.mobile}><AppFrame view="chat" width={390} height={766} title={t("سیکورد موبایل", "Siqord mobile")} /></div>
+        <div className={s.stack}>
+          <AppFrame className={s.companion} view="lounge" width={1030} height={720} title="Siqord" decorative />
+          <AppFrame className={s.mobile} view="chat" width={390} height={766} title={t("سیکورد موبایل", "Siqord mobile")} />
+        </div>
       </section>
     </main>
     <footer inert={menu} className={s.footer}><SiqordWordmark /><span dir="ltr">Designed by Clark</span><a href="#top">{t("بالای صفحه", "Back to top")}<ArrowUp size={16} /></a></footer>
