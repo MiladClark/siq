@@ -70,7 +70,7 @@
   display:grid;align-items:center;height:var(--nav);pointer-events:none;
 }
 .bar, .footer, .page main > section { width: var(--width); margin-inline: auto; }
-.bar, .tools, .brand, .bar nav, .bar a, .tools button, .ctas, .release, .primary, .secondary, .galleryHead, .tabs, .footer, .footer a, .gallery h2, .info, .legacy {
+.bar, .tools, .brand, .bar nav, .bar a, .tools button, .release, .primary, .galleryHead, .tabs, .footer, .footer a, .gallery h2, .info, .legacy {
   display: flex;
   align-items: center;
 }
@@ -101,12 +101,12 @@
 .highlight,.bar nav a::before {position:absolute;inset:0;border-radius:inherit;background:color-mix(in srgb,var(--accent) 12%,transparent);z-index:-1}
 .bar nav a::before {content:"";translate:0 105%;transition:translate .24s;background:var(--line)}
 .tools {gap:18px}
-.sign {gap:8px}
+.sign {gap:8px;white-space:nowrap}
 
 .tools button, .footer a { gap: 8px; justify-content: center; }
 .tools .menu { display: none; }
 .sign { min-height: 44px; padding-inline: 19px; color: var(--on); background: var(--accent); font-size: 13px; font-weight: 700; border-radius: 12px; }
-.page[dir="rtl"] :is(.sign, .secondary) svg:last-child { scale: -1 1; }
+.page[dir="rtl"] .sign svg:last-child { scale: -1 1; }
 .hero, .feature, .downloads {
   display: grid;
   grid-template-columns: minmax(0, .88fr) minmax(0, 1.14fr);
@@ -140,8 +140,9 @@
 }
 .release svg:first-child { color: var(--accent); }
 .version { font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
-.ctas { flex-wrap: wrap; gap: 11px; margin-top: 32px; }
-.primary, .secondary {
+.primary {
+  width: fit-content;
+  margin-top: 32px;
   font-size: 14px;
   font-weight: 700;
   padding-inline: 20px;
@@ -151,7 +152,21 @@
   min-height: 50px;
 }
 .primary { color: var(--on); background: var(--accent); }
-.secondary { background: var(--panel); border: 1px solid var(--line); }
+
+@media (width < 768px), (width > 1024px) {
+  .page .tabletOnly { display: none; }
+}
+@media (width >= 768px) {
+  .page .phoneOnly { display: none; }
+}
+@media (768px <= width <= 1024px) {
+  .page .installerOnly { display: none; }
+}
+@media (width <= 1024px) {
+  .page :is(.desktopOnly, .version, .info, .legacy) { display: none; }
+}
+
+
 .stage, .preview, .mobile {
   display:grid;
   place-items:center;
@@ -195,8 +210,7 @@
 @media (hover: hover) {
   .bar nav a:hover:not([aria-current])::before {translate:0 0}
   .bar nav a:hover, .lang:hover, .legacy:hover, .footer a:hover, .release:hover { color: var(--accent); }
-  .sign:hover, .primary:hover, .secondary:hover { transform: translateY(-2px); }
-  .secondary:hover { border-color: var(--accent); }
+  .sign:hover, .primary:hover { transform: translateY(-2px); }
   .tabs button[aria-pressed="false"]:hover { color: var(--ink); }
 }
 @media (prefers-reduced-motion: no-preference) {
@@ -210,8 +224,7 @@
   .bar nav { gap: 0; }
   .bar nav a {padding-inline:9px;font-size:12px}
   .tools { gap: 10px; }
-  .ctas { gap: 8px; }
-  .primary, .secondary { padding-inline: 14px; font-size: 13px; }
+  .primary { padding-inline: 14px; font-size: 13px; }
   .hero, .feature, .downloads { gap: 4vw; }
   .stage { min-height: 46vw; }
 }
@@ -247,7 +260,7 @@
   .waves {width:165vw;top:31%;left:-30vw;mask-image:none}
   .hero {grid-template-rows:auto auto}
   .release { margin-bottom: 4px; }
-  .ctas { margin-top: 22px; }
+  .primary { margin-top: 22px; }
 }
 @media (max-width: 580px) {
   .page { --width: calc(100% - 40px); --nav: 76px; --radius: 18px; }
@@ -261,9 +274,8 @@
   .page[dir="rtl"] .hero h1 { font-size: 32px; }
   .page :is(.intro,.copy,.chapters) p, .page[dir="rtl"] :is(.intro,.copy,.chapters) p { margin-top: 12px; font-size: 14px; }
   .hero {padding-block:calc(5px + var(--nav)) 16px;gap:20px}
-  .intro .ctas {margin-top:15px}
-  .ctas { display: grid; }
-  .primary, .secondary { width: 100%; min-height: 46px; }
+  .intro .primary {margin-top:15px}
+  .primary { width: 100%; min-height: 46px; }
   .preview, .stage {padding:20px 10px}
   .mobile {padding:32px 19px}
   .galleryHead, .pinned { gap: 24px; }
@@ -275,6 +287,8 @@
 }
 @media (max-width: 358px) {
   .tools .lang svg { display: none; }
+  .tools .sign {padding-inline:9px}
+  .tools {gap:4px}
   .tools button { gap: 4px; }
   .brand { font-size: 17px; }
   .tabs button { font-size: 11px; }

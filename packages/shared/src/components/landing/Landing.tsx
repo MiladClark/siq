@@ -99,8 +99,14 @@ export function Landing({ stable, language }: { stable: string; language: "fa" |
   }
   const login = "/login?lang=" + lang;
   const version = release && release.version !== stable && <bdi dir="ltr" className={s.version}>v{release.version}{release.prerelease && " Beta"}</bdi>;
-  const setup = <a className={s.primary} href={latestSetup} download><MonitorDown size={19} />{t("دانلود برای ویندوز", "Download for Windows")}</a>;
-  const web = <a className={s.secondary} href={login}>{t("ورود از مرورگر", "Open in browser")}<ArrowUpRight size={18} /></a>;
+  const download = <>
+    <a className={`${s.primary} ${s.desktopOnly}`} href={latestSetup} download>
+      <MonitorDown size={19} />{t("دانلود برای ویندوز", "Download for Windows")}
+    </a>
+    <a className={`${s.primary} ${s.phoneOnly}`} href="/downloads/siqord.apk" download>
+      <Smartphone size={18} />{t("دانلود اندروید", "Get Android APK")}
+    </a>
+  </>;
   const close = t("بستن", "Close");
 
   return <div className={s.page} lang={lang} dir={fa ? "rtl" : "ltr"} id="top">
@@ -114,12 +120,15 @@ export function Landing({ stable, language }: { stable: string; language: "fa" |
           {links.map(([id, label]) => <a key={id} href={"#" + id} aria-current={active === id ? "location" : undefined} onClick={() => setMenu(false)}>
             {active === id && <motion.span aria-hidden className={s.highlight} layoutId="landing-highlight"
               transition={{ duration: reduced ? 0 : .24, ease: "easeOut" }} />}
-            <span>{label}</span>
+            {id === "downloads" ? <>
+              <span className={s.installerOnly}>{label}</span>
+              <span className={s.tabletOnly}>{t("وب‌اپ", "Web app")}</span>
+            </> : <span>{label}</span>}
           </a>)}
         </nav>
         <div className={s.tools}>
           <button className={s.lang} onClick={switchLanguage} lang={fa ? "en" : "fa"}><Globe2 size={16} />{fa ? "English" : "فارسی"}</button>
-          <a className={s.sign} href={login}>{t("ورود", "Sign in")}<ArrowUpRight size={16} /></a>
+          <a className={s.sign} href={login}>{t("باز کردن اپ", "Open App")}<ArrowUpRight size={16} /></a>
           <button ref={trigger} className={s.menu} aria-label={menu ? close : t("فهرست", "Menu")} aria-controls="site-nav"
             aria-expanded={menu} onClick={() => setMenu(!menu)}>{menu ? <X /> : <Menu />}</button>
         </div>
@@ -132,7 +141,7 @@ export function Landing({ stable, language }: { stable: string; language: "fa" |
           <a className={s.release} href="#downloads"><AudioLines size={17} />Siqord {version}<ChevronDown size={14} /></a>
           <h1>{t("چت صوتی برای", "Voice chat for")}<br /><em>{t("رفقای همیشگی", "your people.")}</em></h1>
           <p>{t("بازی تموم شده، ولی هنوز کسی از تماس نرفته. توی سیکورد برای رفقات سرور بساز، با هم آهنگ گوش بدین و صفحه‌ات رو تا 4K به اشتراک بذار.", "The match ended an hour ago. Everyone’s still on the call. Make a server for your friends, share your screen in 4K and listen to music together.")}</p>
-          <div className={s.ctas}>{setup}{web}</div>
+          {download}
         </div>
         <div className={s.collage}>
           <VoicePreview fa={fa} engine={engine.name} frame={frame} song={queue[0]}/>
@@ -182,12 +191,16 @@ export function Landing({ stable, language }: { stable: string; language: "fa" |
       </section>
       <section id="downloads" className={s.downloads}>
         <div className={s.copy}>
-          <Download />
+          <Download className={s.installerOnly} />
+          <PanelsTopLeft className={s.tabletOnly} />
           <h2>{t("هر جا هستی، بیا توی تماس", "Join the call from anywhere")}</h2>
-          <p>{t("سیکورد رو برای ویندوز یا اندروید بگیر، یا همین حالا از مرورگر وارد شو.", "Get Siqord on Windows or Android, or join from your browser.")}</p>
-          <div className={s.ctas}>{setup}<a className={s.secondary} href="/downloads/siqord.apk" download><Smartphone size={18} />{t("دانلود اندروید", "Get Android APK")}</a></div>
+          <p>
+            <span className={s.desktopOnly}>{t("سیکورد رو روی ویندوز نصب کن و به چنل صوتی رفقات بپیوند.", "Install Siqord on Windows and join your friends in a voice channel.")}</span>
+            <span className={s.phoneOnly}>{t("نسخهٔ اندروید سیکورد رو بگیر و از گوشی به چنل صوتی رفقات بپیوند.", "Get Siqord for Android and join your friends from your phone.")}</span>
+            <span className={s.tabletOnly}>{t("روی تبلت، از بالای صفحه «باز کردن اپ» رو بزن و بدون نصب وارد سیکورد شو.", "Select Open App at the top of the page to use Siqord on your tablet without installing anything.")}</span>
+          </p>
+          {download}
           <div className={s.info} dir="ltr">{version}{release?.sizeBytes ? <span key={release.sizeBytes} className={s.bytes}>{(release.sizeBytes / 1048576).toFixed(1)} MB</span> : null}</div>
-          {web}
           {release?.version !== stable && <a className={s.legacy} href={latestSetup + "&version=" + stable} download>
             {t("دانلود نسخهٔ قدیمی ویندوز", "Legacy Windows installer")} <bdi>v{stable}</bdi>
           </a>}
