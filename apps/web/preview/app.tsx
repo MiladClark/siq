@@ -1,4 +1,5 @@
 import { view } from "./storage";
+import { limitInteractions } from "./interactions";
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { WorkspaceShell } from "@siq/shared/components/workspace/WorkspaceShell";
@@ -21,7 +22,6 @@ function Music({ close }: { close: () => void }) {
 }
 
 function Preview() {
-  const [closed, setClosed] = useState(false);
   const [prefs, setPrefs] = useState(loadAppPreferences);
   useEffect(() => {
     if (view !== "voice" && view !== "appearance") return;
@@ -35,8 +35,8 @@ function Preview() {
       }
     }
   }, []);
-  const onClose = () => setClosed(true);
-  if (closed || view === "chat" || view === "lounge") {
+  const onClose = () => {};
+  if (view === "chat" || view === "lounge") {
     return <WorkspaceShell initialUser={user} initialServers={[server]} initialFriends={[]}
       initialDmConversations={[]} initialMembers={users} initialVoiceOccupancy={rooms}
       initialVoiceRoomCreatedAt={started} initialCapabilities={{ livekitReady: true, blobReady: false }} />;
@@ -59,4 +59,5 @@ function Preview() {
 
 document.body.dataset.view = view;
 applyAppearancePreferences(loadAppPreferences());
+limitInteractions();
 createRoot(document.getElementById("root")!).render(<Preview />);
