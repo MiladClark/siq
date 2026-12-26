@@ -30,7 +30,7 @@ function Preview() {
     // Scroll only the modal. scrollIntoView would also move the host landing page.
     for (let panel = heading?.parentElement; heading && panel; panel = panel.parentElement) {
       if (panel.scrollHeight > panel.clientHeight && /auto|scroll/.test(getComputedStyle(panel).overflowY)) {
-        panel.scrollTop += heading.getBoundingClientRect().top - panel.getBoundingClientRect().top - 48;
+        panel.scrollTop += heading.getBoundingClientRect().top - panel.getBoundingClientRect().top - (view === "voice" ? 14 : 48);
         break;
       }
     }

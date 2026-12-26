@@ -2,20 +2,19 @@
   position: relative;
   width: 100%;
   min-width: 0;
-  aspect-ratio: var(--aspect);
+  container-type: inline-size;
+  overflow: hidden;
+  background: var(--paper);
   border-radius: 17px;
   box-shadow: 0 0 0 1px #fff3, 0 3px 0 #141314, 0 18px 42px -8px #12070085, 0 45px 85px -18px #25090066;
 }
-.surface {
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  background: var(--paper);
-  padding: 0;
-  border: 0;
-  overflow: hidden;
+/* Size from the inner width, excluding the bezel. Clip once at the frame's padding edge. */
+.frame::before {
+  content: "";
+  display: block;
+  aspect-ratio: var(--aspect);
 }
-.surface iframe {
+.frame iframe {
   display: block;
   position: absolute;
   top: 0;
@@ -25,35 +24,6 @@
   transform-origin: top left;
   transform: scale(var(--scale, 0));
 }
-.zoom {
-  position: absolute;
-  top: 9px;
-  right: 9px;
-  display: grid;
-  place-items: center;
-  width: 34px;
-  height: 34px;
-  border-radius: 50%;
-  color: #fff;
-  background: #151517e6;
-  border: 1px solid #ffffff38;
-}
-@media (hover: hover) {
-  .surface:not(:hover,:focus-within,:popover-open) .zoom { opacity: 0; }
-}
-.surface:popover-open {
-  position: fixed;
-  inset: 0;
-  margin: auto;
-  width: min(96vw, 90dvh * var(--aspect));
-  aspect-ratio: var(--aspect);
-  height: auto;
-  overflow: visible;
-  border-radius: 12px;
-}
-.surface:popover-open iframe { border-radius: 12px; }
-.surface:popover-open .zoom { top: -40px; right: 0; left: auto; }
-.surface::backdrop { background: #09090bd4; backdrop-filter: blur(9px); }
-@supports not selector(:popover-open) {
-  .zoom { display: none; }
+@supports (transform: scale(calc(1cqw / 1px))) {
+  .frame iframe { transform: scale(calc(100cqw / var(--native-width))); }
 }

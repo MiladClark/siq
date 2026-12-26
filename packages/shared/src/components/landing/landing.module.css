@@ -126,8 +126,8 @@
   overflow: hidden;
   border-radius: var(--radius);
   min-width: 0;
-  height: clamp(490px, calc(88svh - var(--nav)), 760px);
-  max-height: 54vw;
+  width: 100%;
+  aspect-ratio: 1 / 1.1;
   background: radial-gradient(ellipse at 32% 44%, #ffdfbb 0%, #ffa161 22%, transparent 60%),
     radial-gradient(ellipse at 78% 75%, #ef6120, transparent 61%), linear-gradient(145deg, #6d2c1e, #e0531c 42%, #381713 97%);
 }
@@ -140,10 +140,9 @@
   border-radius: inherit;
   box-shadow: inset 0 0 0 1px #ffffff24;
 }
-.collage .desktop { position: absolute; left: 11%; top: 14%; width: 128%; border: 3px solid #302623; }
-.collage .phone { position: absolute; width: 36%; left: 6%; bottom: 7%; border: 5px solid #191818; border-radius: 24px; }
-.desktop button[aria-expanded=false] { left: 9px; right: auto; }
-.music { max-width: 328px; }
+.collage .desktop { position: absolute; left: 9%; top: 8%; width: 86%; border: 3px solid #302623; }
+.collage .phone { position: absolute; width: 33%; left: 5.8%; top: 48.5%; border: 5px solid #191818; border-radius: 24px; }
+.music { max-width: 292px; }
 
 .release {
   direction: ltr;
@@ -279,9 +278,7 @@
   .intro, .copy { max-width: 610px; }
   .page :is(.intro,.copy,.chapters) p {max-width:62ch;text-wrap:wrap}
   .page main :is(h1,h2,h3) {text-wrap:pretty}
-  .collage { width: min(100%, 680px); margin: auto; height: min(68vw, 510px); max-height: none; }
-  .collage .desktop { top: 10%; width: 105%; left: 12%; }
-  .collage .phone { width: 30%; bottom: 7%; }
+  .collage { width: min(100%, 610px); margin: auto; }
   .preview, .stage, .mobile {min-height:0; padding:7%}
   .hero {grid-template-rows:auto auto}
   .release { margin-bottom: 4px; }
@@ -303,9 +300,8 @@
   .cta { width: 100%; min-height: 46px; }
   .preview, .stage {padding:20px 10px}
   .mobile {padding:32px 19px}
-  .collage { height: max(235px, 82vw); }
-  .collage .desktop { left: 7%; top: 10%; width: 133%; border-width: 2px; border-radius: 10px; }
-  .collage .phone { width: 33%; border: 3px solid #201e1c; border-radius: 14px; }
+  .collage .desktop { border-width: 2px; border-radius: 10px; }
+  .collage .phone { border-width: 3px; border-radius: 13px; }
   .galleryHead, .pinned { gap: 24px; }
   .gallery .tabs button { padding-inline: 3px; }
   .galleryHead .tabs { width: 100%; }

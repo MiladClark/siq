@@ -8,6 +8,12 @@
   <title>Siqord</title>
   <link rel="stylesheet" href="base.css">
   <link rel="stylesheet" href="app.css">
+  <style>
+    /* Keep the app controls inside the rounded corners of the phone bezel. */
+    @media (max-width: 400px) {
+      .siq-workspace .studioTop { padding-inline: 15px 26px; }
+    }
+  </style>
   <script defer src="app.js"></script>
 </head>
 <body class="flex min-h-[100dvh] flex-col bg-[var(--siq-frame)] text-zinc-100 antialiased">

@@ -1750,7 +1750,7 @@ html[data-mode="light"][data-theme="studio"] {
     right: 50% !important;
     width: 95vw !important;
   }
-  .studioTop .siq-header-slot {
+  .studioTop > .siq-header-slot {
     left: 50%;
   }
   .studioTop button[data-header-trigger="search"] span {
