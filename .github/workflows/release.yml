@@ -93,11 +93,17 @@ jobs:
           DF3_DLL="apps/desktop-native/src-tauri/resources/deep_filter_ladspa.dll"
           RNNOISE_BIN="apps/desktop-native/src-tauri/resources/rnnoise_weights.bin"
           prerelease_args=()
-          if [[ "$TAG" == v1.0.0 || "$TAG" == *-* ]]; then prerelease_args+=(--prerelease); fi
+          title="siqord $TAG"
+          if [[ "$TAG" == v1.0.[012] ]]; then
+            prerelease_args+=(--prerelease)
+            title+=" Beta"
+          elif [[ "$TAG" == *-* ]]; then
+            prerelease_args+=(--prerelease)
+          fi
 
           if ! gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
             gh release create "$TAG" --repo "$REPO" \
-              --draft --title "siqord $TAG" --notes "$RELEASE_NOTES" "${prerelease_args[@]}"
+              --draft --title "$title" --notes "$RELEASE_NOTES" "${prerelease_args[@]}"
           fi
 
           assets=("$INSTALLER" "release/latest.json")
