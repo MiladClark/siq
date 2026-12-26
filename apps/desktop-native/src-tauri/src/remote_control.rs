@@ -210,11 +210,16 @@ pub fn desktop_rc_grant(
         pressed_buttons: HashSet::new(),
         pressed_vks: HashSet::new(),
     });
+    // Clear any stale Escape toggle bit from before this control session began.
+    #[cfg(windows)]
+    unsafe {
+        let _ = windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState(0x1b);
+    }
     // This guard is independent of timers in WebView2 (which may be suspended).
     if std::thread::Builder::new()
         .name("siq-control-guard".into())
         .spawn(move || loop {
-            std::thread::sleep(Duration::from_millis(40));
+            std::thread::sleep(Duration::from_millis(20));
             let Ok(mut g) = state().lock() else {
                 break;
             };
@@ -223,10 +228,17 @@ pub fn desktop_rc_grant(
             }
             g.expire();
             #[cfg(windows)]
-            if unsafe { windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState(0x1b) } < 0
-                || g.target.is_none_or(|t| win::target_rect(t).is_none())
             {
-                g.revoke();
+                let esc =
+                    unsafe { windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState(0x1b) };
+                // Check both high bit (currently held) and low bit (tapped since last poll)
+                // so even a single fast Esc press immediately kicks out the controller.
+                if esc < 0
+                    || (esc & 1) != 0
+                    || g.target.is_none_or(|t| win::target_rect(t).is_none())
+                {
+                    g.revoke();
+                }
             }
         })
         .is_err()

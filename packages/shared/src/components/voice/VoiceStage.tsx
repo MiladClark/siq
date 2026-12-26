@@ -268,6 +268,7 @@ export function VoiceStage({
   const rcRequestTimerRef = useRef<number | null>(null);
   const rcPointer = useRef<number | null>(null);
   const rcLastMoveAtRef = useRef(0);
+  const rcLastMovePtRef = useRef<{ x: number; y: number } | null>(null);
   const rcControlling = remoteControlInstalled && rcState === "controlling" && Boolean(focusedSharer && !focusedSharer.isLocal && focusedSharer.identity === rcTargetIdRef.current);
 
   const sendRcPacket = useCallback(
@@ -724,6 +725,9 @@ export function VoiceStage({
       if (now - rcLastMoveAtRef.current < 16) return;
       const pt = mapClientPointToVideo(e.clientX, e.clientY, focusedVideoElRef.current, streamFit);
       if (!pt) return;
+      const prevPt = rcLastMovePtRef.current;
+      if (prevPt && prevPt.x === pt.x && prevPt.y === pt.y) return;
+      rcLastMovePtRef.current = pt;
       rcLastMoveAtRef.current = now;
       sendRcPacket(
         { action: "input", target: rcTargetIdRef.current, op: "move", x: pt.x, y: pt.y },
@@ -1005,7 +1009,7 @@ export function VoiceStage({
           }`}
         >
           <span className={`inline-flex shrink-0 rounded-full ${speaking ? "siq-speaking-ring" : ""}`}>
-            <Avatar name={fresh.name} color={fresh.avatarColor} avatarUrl={fresh.avatarUrl} size="sm" decoration={fresh.profileStyle?.avatarDecoration} animateDecoration />
+            <Avatar name={fresh.name} color={fresh.avatarColor} avatarUrl={fresh.avatarUrl} size="sm" decoration={fresh.profileStyle?.avatarDecoration} />
           </span>
           <span dir="auto" className="max-w-28 truncate text-[12px] font-medium text-zinc-200">
             {p.isLocal ? "You" : fresh.name}
