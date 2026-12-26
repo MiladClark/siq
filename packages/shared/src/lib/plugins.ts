@@ -30,6 +30,8 @@ export interface PluginHostBridge {
   listInstalled(): Promise<InstalledPluginInfo[]>;
   install(pluginId: string): Promise<InstalledPluginInfo>;
   uninstall(pluginId: string): Promise<void>;
+  clearCosmeticsCache?(): Promise<void>;
+  trimMemory?(): Promise<void>;
 }
 
 const STORAGE_KEY = "siq:installed-plugins";
@@ -37,13 +39,40 @@ const PLUGINS_CHANGED_EVENT = "siq:plugins-changed";
 
 let hostBridge: PluginHostBridge | null = null;
 
+// Single shared module-level store so mounting 100 avatars/rows never spams IPC calls.
+let cachedInstalled: InstalledPluginInfo[] = [];
+let cacheLoaded = false;
+let inflightRefresh: Promise<InstalledPluginInfo[]> | null = null;
+const storeListeners = new Set<() => void>();
+
+function notifyStoreListeners(): void {
+  for (const listener of storeListeners) listener();
+}
+
 export function registerPluginHostBridge(bridge: PluginHostBridge | null): void {
   hostBridge = bridge;
+  cacheLoaded = false;
+  inflightRefresh = null;
+  if (!bridge) {
+    cachedInstalled = [];
+    notifyStoreListeners();
+    emitPluginsChanged();
+    return;
+  }
+  void refreshInstalledPluginsStore();
   emitPluginsChanged();
 }
 
 export function isNativePluginHost(): boolean {
   return Boolean(hostBridge?.isNative);
+}
+
+export function isCosmeticsPluginInstalledSync(): boolean {
+  return cachedInstalled.some((p) => p.id === "cosmetics-pack");
+}
+
+export function requestMemoryTrim(): void {
+  void hostBridge?.trimMemory?.().catch(() => {});
 }
 
 function emitPluginsChanged(): void {
@@ -94,15 +123,29 @@ function purgePluginLocalCaches(pluginId: string): void {
   }
 }
 
+function setCachedInstalled(list: InstalledPluginInfo[]): void {
+  cachedInstalled = list;
+  cacheLoaded = true;
+  notifyStoreListeners();
+}
+
+function refreshInstalledPluginsStore(): Promise<InstalledPluginInfo[]> {
+  if (inflightRefresh) return inflightRefresh;
+  const p = (hostBridge ? hostBridge.listInstalled().catch(() => []) : Promise.resolve(readWebInstalled()))
+    .then((list) => {
+      setCachedInstalled(list);
+      return list;
+    })
+    .finally(() => {
+      inflightRefresh = null;
+    });
+  inflightRefresh = p;
+  return p;
+}
+
 export async function listInstalledPlugins(): Promise<InstalledPluginInfo[]> {
-  if (hostBridge) {
-    try {
-      return await hostBridge.listInstalled();
-    } catch {
-      return [];
-    }
-  }
-  return readWebInstalled();
+  if (cacheLoaded && !inflightRefresh) return cachedInstalled;
+  return refreshInstalledPluginsStore();
 }
 
 export async function fetchPluginCatalog(): Promise<PluginCatalogEntry[]> {
@@ -115,6 +158,7 @@ export async function fetchPluginCatalog(): Promise<PluginCatalogEntry[]> {
 export async function installPlugin(pluginId: string): Promise<InstalledPluginInfo> {
   if (hostBridge) {
     const info = await hostBridge.install(pluginId);
+    setCachedInstalled([...cachedInstalled.filter((p) => p.id !== pluginId), info]);
     emitPluginsChanged();
     return info;
   }
@@ -136,6 +180,7 @@ export async function installPlugin(pluginId: string): Promise<InstalledPluginIn
   };
   const next = [...readWebInstalled().filter((p) => p.id !== pluginId), info];
   writeWebInstalled(next);
+  setCachedInstalled(next);
   emitPluginsChanged();
   return info;
 }
@@ -143,33 +188,54 @@ export async function installPlugin(pluginId: string): Promise<InstalledPluginIn
 export async function uninstallPlugin(pluginId: string): Promise<void> {
   if (hostBridge) {
     await hostBridge.uninstall(pluginId);
+    if (pluginId === "cosmetics-pack") {
+      await hostBridge.clearCosmeticsCache?.().catch(() => {});
+    }
     purgePluginLocalCaches(pluginId);
+    setCachedInstalled(cachedInstalled.filter((p) => p.id !== pluginId));
     emitPluginsChanged();
+    void hostBridge.trimMemory?.().catch(() => {});
     return;
   }
 
   const next = readWebInstalled().filter((p) => p.id !== pluginId);
   writeWebInstalled(next);
   purgePluginLocalCaches(pluginId);
+  setCachedInstalled(next);
   emitPluginsChanged();
 }
 
 export function useInstalledPlugins() {
-  const [installed, setInstalled] = useState<InstalledPluginInfo[]>([]);
-  const [loaded, setLoaded] = useState(false);
+  const [installed, setInstalled] = useState<InstalledPluginInfo[]>(cachedInstalled);
+  const [loaded, setLoaded] = useState(cacheLoaded);
 
   const refresh = useCallback(async () => {
-    const list = await listInstalledPlugins();
+    const list = await refreshInstalledPluginsStore();
     setInstalled(list);
     setLoaded(true);
   }, []);
 
   useEffect(() => {
-    void refresh();
-    const onChange = () => void refresh();
+    const sync = () => {
+      setInstalled(cachedInstalled);
+      setLoaded(cacheLoaded);
+    };
+    storeListeners.add(sync);
+    if (!cacheLoaded) {
+      void refreshInstalledPluginsStore();
+    } else {
+      sync();
+    }
+    const onChange = () => {
+      if (cacheLoaded) sync();
+      else void refreshInstalledPluginsStore();
+    };
     window.addEventListener(PLUGINS_CHANGED_EVENT, onChange);
-    return () => window.removeEventListener(PLUGINS_CHANGED_EVENT, onChange);
-  }, [refresh]);
+    return () => {
+      storeListeners.delete(sync);
+      window.removeEventListener(PLUGINS_CHANGED_EVENT, onChange);
+    };
+  }, []);
 
   const isInstalled = useCallback(
     (pluginId: string) => installed.some((p) => p.id === pluginId),
@@ -177,4 +243,29 @@ export function useInstalledPlugins() {
   );
 
   return { installed, loaded, isInstalled, refresh };
+}
+
+/**
+ * Lightweight zero-IPC-spam hook for checking whether the Effects/Cosmetics plugin is installed.
+ * Always defaults to `false` until explicitly confirmed installed.
+ */
+export function useCosmeticsEnabled(): boolean {
+  const [enabled, setEnabled] = useState<boolean>(() => isCosmeticsPluginInstalledSync());
+
+  useEffect(() => {
+    const sync = () => setEnabled(isCosmeticsPluginInstalledSync());
+    storeListeners.add(sync);
+    if (!cacheLoaded) {
+      void refreshInstalledPluginsStore();
+    } else {
+      sync();
+    }
+    window.addEventListener(PLUGINS_CHANGED_EVENT, sync);
+    return () => {
+      storeListeners.delete(sync);
+      window.removeEventListener(PLUGINS_CHANGED_EVENT, sync);
+    };
+  }, []);
+
+  return enabled;
 }

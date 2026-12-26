@@ -2,6 +2,8 @@
 
 import { mediaUrl } from "@/lib/client-api";
 import { AvatarDecorationLayer } from "@siq/shared/components/ui/ProfileCosmetics";
+import { useCosmeticsEnabled } from "@siq/shared/lib/plugins";
+import { useUiAnimationsEnabled } from "@siq/shared/lib/profile-style";
 import type { CosmeticAssetRef, PresenceStatus } from "@siq/shared/lib/types";
 
 export type AvatarStatus = Exclude<PresenceStatus, "invisible"> | "offline";
@@ -69,6 +71,11 @@ export function Avatar({
   decoration = null,
   animateDecoration = false,
 }: AvatarProps) {
+  const cosmeticsEnabled = useCosmeticsEnabled();
+  const animationsOn = useUiAnimationsEnabled();
+  const showFrameScale = Boolean(
+    cosmeticsEnabled && animationsOn && decoration && /\/frame-\d+\.webp$/i.test(decoration.url)
+  );
   const resolvedStatus: AvatarStatus | undefined =
     status !== undefined ? status : online !== undefined ? (online ? "online" : "offline") : undefined;
 
@@ -97,14 +104,14 @@ export function Avatar({
           src={mediaUrl(avatarUrl)}
           alt={name}
           className={`block h-full w-full rounded-full object-cover select-none ${
-            decoration && /\/frame-\d+\.webp$/i.test(decoration.url) ? "scale-[0.86]" : ""
+            showFrameScale ? "scale-[0.86]" : ""
           }`}
           style={{ backgroundColor: color }}
         />
       ) : (
         <span
           className={`flex h-full w-full items-center justify-center rounded-full font-semibold tracking-tight text-zinc-950 select-none ${
-            decoration && /\/frame-\d+\.webp$/i.test(decoration.url) ? "scale-[0.86]" : ""
+            showFrameScale ? "scale-[0.86]" : ""
           }`}
           style={{ backgroundColor: color }}
           aria-hidden="true"
@@ -112,7 +119,7 @@ export function Avatar({
           {getInitials(name)}
         </span>
       )}
-      {decoration && (
+      {decoration && cosmeticsEnabled && animationsOn && (
         <AvatarDecorationLayer decoration={decoration} animate={animateDecoration} />
       )}
       {resolvedStatus !== undefined && (

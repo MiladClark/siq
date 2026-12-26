@@ -2,13 +2,14 @@
 
 import { mediaUrl } from "@/lib/client-api";
 import type { CSSProperties } from "react";
+import { useCosmeticsEnabled } from "@siq/shared/lib/plugins";
 import { getPresetId, useUiAnimationsEnabled } from "@siq/shared/lib/profile-style";
 import type { CosmeticAssetRef, DisplayNameStyleConfig } from "@siq/shared/lib/types";
 
 /**
  * Animated nameplate background rendered behind Member rows, Profile Dock, and DM rows.
- * Renders the static single-frame image at rest (`animate={false}`) and ONLY animates on
- * hover / dock / open profile — and freezes completely when UI Animations is turned off.
+ * Renders NOTHING (zero network, zero decode, zero RAM) unless the `cosmetics-pack` plugin
+ * is installed AND UI Animations is enabled.
  */
 export function NameplateLayer({
   nameplate,
@@ -19,8 +20,9 @@ export function NameplateLayer({
   animate?: boolean;
   className?: string;
 }) {
+  const cosmeticsEnabled = useCosmeticsEnabled();
   const animationsOn = useUiAnimationsEnabled();
-  if (!nameplate) return null;
+  if (!nameplate || !cosmeticsEnabled || !animationsOn) return null;
 
   const shouldAnimate = animate && animationsOn;
   const presetId = getPresetId(nameplate, "preset:nameplate");
@@ -64,6 +66,7 @@ export function NameplateLayer({
         src={src}
         alt=""
         loading="lazy"
+        decoding="async"
         referrerPolicy="no-referrer"
         className={`h-full w-full object-cover ${shouldAnimate ? "opacity-100" : "opacity-85"} transition-opacity duration-200`}
       />
@@ -74,7 +77,8 @@ export function NameplateLayer({
 
 /**
  * Overlay decoration orbiting/framing the Avatar circle.
- * Frozen to static preset / staticUrl whenever `animate={false}` or UI Animations is Off.
+ * Renders NOTHING (zero network, zero decode, zero RAM) unless `cosmetics-pack` is installed
+ * AND UI Animations is enabled.
  */
 export function AvatarDecorationLayer({
   decoration,
@@ -83,8 +87,9 @@ export function AvatarDecorationLayer({
   decoration?: CosmeticAssetRef | null;
   animate?: boolean;
 }) {
+  const cosmeticsEnabled = useCosmeticsEnabled();
   const animationsOn = useUiAnimationsEnabled();
-  if (!decoration) return null;
+  if (!decoration || !cosmeticsEnabled || !animationsOn) return null;
 
   const shouldAnimate = animate && animationsOn;
   const presetId = getPresetId(decoration, "preset:deco");
@@ -111,7 +116,8 @@ export function AvatarDecorationLayer({
       src={src}
       alt=""
       aria-hidden="true"
-      decoding="sync"
+      loading="lazy"
+      decoding="async"
       referrerPolicy="no-referrer"
       className={
         isNormalizedSvgFrame
@@ -124,7 +130,7 @@ export function AvatarDecorationLayer({
 
 /**
  * Full-card Profile Effect overlay — mounted ONLY inside an open UserProfilePopover
- * (or Settings live preview), consuming zero RAM during normal chat/voice browsing.
+ * (or Settings live preview) AND strictly requires `cosmetics-pack` + UI Animations ON.
  */
 export function ProfileEffectLayer({
   effect,
@@ -133,8 +139,9 @@ export function ProfileEffectLayer({
   effect?: CosmeticAssetRef | null;
   animate?: boolean;
 }) {
+  const cosmeticsEnabled = useCosmeticsEnabled();
   const animationsOn = useUiAnimationsEnabled();
-  if (!effect) return null;
+  if (!effect || !cosmeticsEnabled || !animationsOn) return null;
 
   const shouldAnimate = animate && animationsOn;
   const presetId = getPresetId(effect, "preset:effect");
@@ -159,6 +166,8 @@ export function ProfileEffectLayer({
       <img
         src={src}
         alt=""
+        loading="lazy"
+        decoding="async"
         referrerPolicy="no-referrer"
         className="h-full w-full object-cover opacity-100"
       />
@@ -184,7 +193,7 @@ const FONT_CLASS: Record<string, string> = {
 
 /**
  * Pure-CSS Display Name Styler (zero media bytes, zero RAM).
- * Respects role color fallback and disables prism/neon animations when UI Animations is Off.
+ * Strictly gated on `cosmetics-pack` plugin and disables animations when UI Animations is Off.
  */
 export function StyledDisplayName({
   name,
@@ -197,9 +206,10 @@ export function StyledDisplayName({
   fallbackColor?: string;
   className?: string;
 }) {
+  const cosmeticsEnabled = useCosmeticsEnabled();
   const animationsOn = useUiAnimationsEnabled();
 
-  if (!styleConfig) {
+  if (!styleConfig || !cosmeticsEnabled) {
     return (
       <span
         dir="auto"

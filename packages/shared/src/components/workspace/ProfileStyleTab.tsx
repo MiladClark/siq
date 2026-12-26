@@ -26,10 +26,12 @@ import {
   COSMETIC_COLOR_SWATCHES,
   DISPLAY_NAME_FONTS,
   DISPLAY_NAME_MODES,
+  isAnimatedImageUrl,
   useUiAnimationsEnabled,
   type BankCosmeticItem,
   type CosmeticPresetMeta,
 } from "@siq/shared/lib/profile-style";
+import { useCosmeticsEnabled } from "@siq/shared/lib/plugins";
 import type {
   CosmeticAssetRef,
   DisplayNameFontMode,
@@ -59,12 +61,18 @@ export function ProfileStyleTab({
   draft,
   setDraft,
 }: ProfileStyleTabProps) {
+  const cosmeticsEnabled = useCosmeticsEnabled();
   const animationsOn = useUiAnimationsEnabled();
   const [subTab, setSubTab] = useState<StyleSubTab>("nameplate");
   const [hoverPreview, setHoverPreview] = useState(true);
   const [bankItems, setBankItems] = useState<BankCosmeticItem[]>([]);
+  const [visibleCount, setVisibleCount] = useState(24);
 
   const loadBank = useCallback(async () => {
+    if (!cosmeticsEnabled) {
+      setBankItems([]);
+      return;
+    }
     try {
       const res = await apiFetch("/api/cosmetics/bank", { cache: "no-store" });
       if (!res.ok) return;
@@ -73,11 +81,15 @@ export function ProfileStyleTab({
     } catch {
       // ignore offline
     }
-  }, []);
+  }, [cosmeticsEnabled]);
 
   useEffect(() => {
     void loadBank();
   }, [loadBank]);
+
+  useEffect(() => {
+    setVisibleCount(24);
+  }, [subTab]);
 
   const activeSlot =
     subTab === "nameplate" || subTab === "avatarDecoration" || subTab === "profileEffect"
@@ -102,6 +114,17 @@ export function ProfileStyleTab({
   const cardTheme = draft.cardTheme ?? null;
 
   const isSelected = (candidate: CosmeticAssetRef) => selectedRef?.url === candidate.url;
+
+  if (!cosmeticsEnabled) {
+    return (
+      <div className="space-y-3 rounded-[var(--siq-r-md)] bg-[var(--siq-fill-1)] p-5">
+        <h3 className="text-[15px] font-bold text-zinc-100">Profile Style</h3>
+        <p className="text-[12.5px] leading-relaxed text-zinc-400">
+          Install the <strong className="text-zinc-200">Themes &amp; Effects Pack</strong> plugin from the Plugins tab to browse, download, and view profile frames, effects, and banners. While uninstalled, zero cosmetic assets are downloaded or kept in memory.
+        </p>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-4">
@@ -176,16 +199,20 @@ export function ProfileStyleTab({
                             active ? "ring-2 ring-emerald-400" : "hover:bg-white/[0.06]"
                           }`}
                         >
-                          {/* eslint-disable-next-line @next/next/no-img-element */}
-                          <img
-                            src={mediaUrl(animationsOn ? item.url : item.staticUrl || item.url)}
-                            alt={item.label}
-                            className={`absolute inset-0 h-full w-full ${
-                              activeSlot === "avatarDecoration"
-                                ? "object-contain p-1"
-                                : "object-cover"
-                            }`}
-                          />
+                          {animationsOn ? (
+                            // eslint-disable-next-line @next/next/no-img-element
+                            <img
+                              src={mediaUrl(item.url)}
+                              alt={item.label}
+                              loading="lazy"
+                              decoding="async"
+                              className={`absolute inset-0 h-full w-full ${
+                                activeSlot === "avatarDecoration"
+                                  ? "object-contain p-1"
+                                  : "object-cover"
+                              }`}
+                            />
+                          ) : null}
                           <span className="relative z-[1] w-full truncate bg-black/60 px-1.5 py-0.5 text-center text-[10.5px] font-medium text-zinc-100">
                             {item.label}
                           </span>
@@ -222,7 +249,7 @@ export function ProfileStyleTab({
                     None
                   </button>
 
-                  {builtInList.map((preset) => {
+                  {builtInList.slice(0, visibleCount).map((preset) => {
                     const active = isSelected(preset.asset);
                     const isAssetPreview = !preset.asset.url.startsWith("preset:");
                     return (
@@ -242,16 +269,22 @@ export function ProfileStyleTab({
                         style={isAssetPreview ? undefined : { background: preset.previewBg }}
                       >
                         {isAssetPreview ? (
-                          // eslint-disable-next-line @next/next/no-img-element
-                          <img
-                            src={mediaUrl(preset.asset.url)}
-                            alt={preset.label}
-                            loading="lazy"
-                            decoding="async"
-                            className={`h-full w-full transition-transform duration-150 group-hover:scale-105 ${
-                              activeSlot === "avatarDecoration" ? "object-contain" : "object-cover"
-                            }`}
-                          />
+                          animationsOn ? (
+                            // eslint-disable-next-line @next/next/no-img-element
+                            <img
+                              src={mediaUrl(preset.asset.url)}
+                              alt={preset.label}
+                              loading="lazy"
+                              decoding="async"
+                              className={`h-full w-full transition-transform duration-150 group-hover:scale-105 ${
+                                activeSlot === "avatarDecoration" ? "object-contain" : "object-cover"
+                              }`}
+                            />
+                          ) : (
+                            <span className="truncate px-1 text-[10.5px] font-medium text-zinc-400">
+                              {preset.label}
+                            </span>
+                          )
                         ) : (
                           <>
                             <span className="absolute inset-0 bg-black/30" />
@@ -264,6 +297,15 @@ export function ProfileStyleTab({
                     );
                   })}
                 </div>
+                {builtInList.length > visibleCount && (
+                  <button
+                    type="button"
+                    onClick={() => setVisibleCount((c) => c + 24)}
+                    className="w-full rounded-[var(--siq-r-sm)] bg-white/[0.05] py-2 text-[12px] font-semibold text-zinc-200 hover:bg-white/[0.09]"
+                  >
+                    Show more ({builtInList.length - visibleCount} remaining)
+                  </button>
+                )}
               </div>
             </>
           )}
@@ -505,7 +547,7 @@ export function ProfileStyleTab({
                   : undefined
               }
             >
-              {user.bannerUrl && (
+              {user.bannerUrl && (animationsOn || !isAnimatedImageUrl(user.bannerUrl)) && (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img
                   src={mediaUrl(user.bannerUrl)}

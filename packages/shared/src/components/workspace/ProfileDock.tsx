@@ -4,6 +4,8 @@ import { HeadphoneOff, Headphones, Mic, MicOff, Settings } from "lucide-react";
 import { Avatar } from "../ui/Avatar";
 import { NameplateLayer, ProfileEffectLayer, StyledDisplayName } from "../ui/ProfileCosmetics";
 import { useVoice } from "../voice/VoiceProvider";
+import { useCosmeticsEnabled } from "@siq/shared/lib/plugins";
+import { useUiAnimationsEnabled } from "@siq/shared/lib/profile-style";
 import type { PrivateUser, UserProfileStyle } from "@siq/shared/lib/types";
 
 type ProfileDockProps = { user: PrivateUser } & (
@@ -14,8 +16,10 @@ type ProfileDockProps = { user: PrivateUser } & (
 export function ProfileDock(props: ProfileDockProps) {
   const { user } = props;
   const voice = useVoice();
-  const style = props.preview ? props.draft : user.profileStyle;
-  const decorated = style?.nameplate || style?.profileEffect;
+  const cosmeticsEnabled = useCosmeticsEnabled();
+  const animationsOn = useUiAnimationsEnabled();
+  const style = cosmeticsEnabled && animationsOn ? (props.preview ? props.draft : user.profileStyle) : null;
+  const decorated = Boolean(style?.nameplate || style?.profileEffect);
   const status = user.presenceStatus;
   const subtitle = user.customActivity || (
     status === "idle" ? "Idle" :
@@ -30,8 +34,8 @@ export function ProfileDock(props: ProfileDockProps) {
     >
       {decorated && (
         <div className="siq-profile-backdrop pointer-events-none absolute inset-0 z-0 overflow-hidden rounded-[inherit]">
-          <NameplateLayer nameplate={style?.nameplate} animate />
-          <ProfileEffectLayer effect={style?.profileEffect} animate />
+          <NameplateLayer nameplate={style?.nameplate} animate={Boolean(props.preview)} />
+          <ProfileEffectLayer effect={style?.profileEffect} animate={Boolean(props.preview)} />
         </div>
       )}
       <button
@@ -50,7 +54,7 @@ export function ProfileDock(props: ProfileDockProps) {
             status={status === "invisible" ? "offline" : status}
             ringClassName="ring-[#141519]"
             decoration={style?.avatarDecoration}
-            animateDecoration
+            animateDecoration={Boolean(props.preview)}
           />
         </span>
         <span className="min-w-0">

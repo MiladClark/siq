@@ -229,6 +229,14 @@ export function installDesktopPluginBridge(): () => void {
       const { invoke } = await import("@tauri-apps/api/core");
       await invoke("desktop_uninstall_plugin", { pluginId });
     },
+    clearCosmeticsCache: async () => {
+      const { invoke } = await import("@tauri-apps/api/core");
+      await invoke("desktop_clear_cosmetic_cache");
+    },
+    trimMemory: async () => {
+      const { invoke } = await import("@tauri-apps/api/core");
+      await invoke("desktop_trim_memory");
+    },
   });
   registerGameActivityBridge({
     isNative: true,

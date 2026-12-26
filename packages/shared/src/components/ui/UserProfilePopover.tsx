@@ -29,6 +29,8 @@ import {
   ProfileEffectLayer,
   StyledDisplayName,
 } from "@siq/shared/components/ui/ProfileCosmetics";
+import { useCosmeticsEnabled } from "@siq/shared/lib/plugins";
+import { isAnimatedImageUrl, useUiAnimationsEnabled } from "@siq/shared/lib/profile-style";
 import { playSound } from "@siq/shared/lib/sounds";
 import type { RoleItem, UserProfileStyle } from "@siq/shared/lib/types";
 
@@ -182,6 +184,8 @@ export function UserProfilePopover({
   const [rolePickerOpen, setRolePickerOpen] = useState(false);
   const [quickMsg, setQuickMsg] = useState("");
   const [sendingQuick, setSendingQuick] = useState(false);
+  const cosmeticsEnabled = useCosmeticsEnabled();
+  const animationsOn = useUiAnimationsEnabled();
 
   useEffect(() => {
     setRolePickerOpen(false);
@@ -291,6 +295,14 @@ export function UserProfilePopover({
     }
   }
 
+  const showCosmetics = cosmeticsEnabled;
+  const effProfileStyle = showCosmetics ? target?.profileStyle : null;
+  const showBanner = Boolean(
+    showCosmetics && target?.bannerUrl && (animationsOn || !isAnimatedImageUrl(target.bannerUrl))
+  );
+  const showEffect = Boolean(showCosmetics && animationsOn && effProfileStyle?.profileEffect);
+  const showDecoration = Boolean(showCosmetics && animationsOn && effProfileStyle?.avatarDecoration);
+
   return (
     <AnimatePresence>
       {target && (
@@ -306,40 +318,42 @@ export function UserProfilePopover({
             top: coords.top,
             left: coords.left,
             transformOrigin: cardOrigin,
-            ...(target.profileStyle?.cardTheme
+            ...(effProfileStyle?.cardTheme
               ? {
-                  background: `linear-gradient(160deg, ${target.profileStyle.cardTheme.primaryHex} 0%, ${target.profileStyle.cardTheme.accentHex}44 100%)`,
+                  background: `linear-gradient(160deg, ${effProfileStyle.cardTheme.primaryHex} 0%, ${effProfileStyle.cardTheme.accentHex}44 100%)`,
                 }
               : {}),
           }}
           role="dialog"
           aria-label={`${target.displayName} profile`}
           className={`siq-float fixed z-[85] w-[320px] overflow-hidden rounded-[var(--siq-r-lg)] ${
-            target.profileStyle?.profileEffect || target.profileStyle?.cardTheme
+            showEffect || effProfileStyle?.cardTheme
               ? "siq-on-dark-cosmetic"
               : ""
           }`}
         >
-          <ProfileEffectLayer effect={target.profileStyle?.profileEffect} animate />
+          {showEffect && <ProfileEffectLayer effect={effProfileStyle?.profileEffect} animate />}
           {/* Banner Image or Accent Gradient (hidden when a full-card cover effect is active) */}
           <div
             className="relative z-[3] h-24 w-full overflow-hidden rounded-t-[var(--siq-r-lg)] [mask-image:linear-gradient(to_bottom,black_55%,transparent)]"
             style={
-              !target.bannerUrl &&
-              !(target.profileStyle?.profileEffect && !target.profileStyle.profileEffect.url.startsWith("preset:"))
+              !showBanner &&
+              !(showEffect && effProfileStyle?.profileEffect && !effProfileStyle.profileEffect.url.startsWith("preset:"))
                 ? {
-                    background: target.profileStyle?.cardTheme
-                      ? `linear-gradient(135deg, ${target.profileStyle.cardTheme.primaryHex} 0%, ${target.profileStyle.cardTheme.accentHex} 100%)`
+                    background: effProfileStyle?.cardTheme
+                      ? `linear-gradient(135deg, ${effProfileStyle.cardTheme.primaryHex} 0%, ${effProfileStyle.cardTheme.accentHex} 100%)`
                       : `radial-gradient(80% 130% at 0% 0%, ${target.avatarColor}70 0%, transparent 72%), radial-gradient(60% 90% at 100% 100%, rgb(var(--siq-accent-rgb) / 0.18), transparent 70%), linear-gradient(135deg, ${target.avatarColor}38 0%, transparent 100%)`,
                   }
                 : undefined
             }
           >
-            {target.bannerUrl && (
+            {showBanner && target.bannerUrl && (
               // eslint-disable-next-line @next/next/no-img-element
               <img
                 src={mediaUrl(target.bannerUrl)}
                 alt={`${target.displayName} banner`}
+                loading="lazy"
+                decoding="async"
                 className="h-full w-full object-cover"
               />
             )}
@@ -429,9 +443,9 @@ export function UserProfilePopover({
 
           {/* Avatar + Identity */}
           <div className="relative z-[3] space-y-3 px-4 pb-4">
-            <div className={`flex items-end justify-between ${target.profileStyle?.avatarDecoration ? "-mt-10 pl-3 pt-1" : "-mt-11"}`}>
+            <div className={`flex items-end justify-between ${showDecoration ? "-mt-10 pl-3 pt-1" : "-mt-11"}`}>
               {/* Accent glow ring (hidden when user wears an avatar frame so it never clashes behind it) */}
-              {target.profileStyle?.avatarDecoration ? (
+              {showDecoration ? (
                 <motion.div variants={AVATAR_VARIANTS} className="relative inline-flex">
                   <Avatar
                     name={target.displayName}
@@ -440,7 +454,7 @@ export function UserProfilePopover({
                     size="xl"
                     status={resolvedStatus}
                     ringClassName={CARD_CUTOUT_RING}
-                    decoration={target.profileStyle?.avatarDecoration}
+                    decoration={effProfileStyle?.avatarDecoration}
                     animateDecoration
                   />
                 </motion.div>

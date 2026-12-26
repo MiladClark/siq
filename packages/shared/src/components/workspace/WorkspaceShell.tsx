@@ -86,6 +86,7 @@ import {
 import { Avatar, resolveDisplayStatus } from "@siq/shared/components/ui/Avatar";
 import { ProfileDock } from "./ProfileDock";
 import { NameplateLayer, StyledDisplayName } from "@siq/shared/components/ui/ProfileCosmetics";
+import { useUiAnimationsEnabled } from "@siq/shared/lib/profile-style";
 import { BarVisualizer } from "@siq/shared/components/ui/BarVisualizer";
 import {
   type ContextMenuEntry,
@@ -113,7 +114,7 @@ import { useVoice, VoiceProvider } from "@siq/shared/components/voice/VoiceProvi
 import { ChannelNowPlaying, MusicDock, MusicPanel } from "../music/ChannelMusic";
 import { useChannelMusic } from "../music/useChannelMusic";
 import { PluginsHubView } from "@siq/shared/components/plugins/PluginsHubView";
-import { installPlugin, useInstalledPlugins } from "@siq/shared/lib/plugins";
+import { installPlugin, requestMemoryTrim, useInstalledPlugins } from "@siq/shared/lib/plugins";
 import {
   readGameActivityEnabled,
   useGameActivityScanner,
@@ -455,6 +456,8 @@ function WorkspaceInner({
   const isSiqotifyInstalled = isPluginInstalled("siqotify");
   const isGameActivityInstalled = isPluginInstalled("game-activity");
   const isRemoteControlInstalled = isPluginInstalled("remote-control");
+  const isCosmeticsInstalled = isPluginInstalled("cosmetics-pack");
+  const animationsOn = useUiAnimationsEnabled();
   const [rcAllowRequests, setRcAllowRequests] = useRcAllowRequests();
   const [gameActivityEnabled, setGameActivityEnabled] = useState(true);
   useEffect(() => {
@@ -2642,13 +2645,19 @@ function WorkspaceInner({
       username: matchedMember?.username ?? rawTarget.username,
       avatarColor: matchedMember?.avatarColor ?? rawTarget.avatarColor,
       avatarUrl: matchedMember ? matchedMember.avatarUrl : rawTarget.avatarUrl,
-      bannerUrl: matchedMember ? matchedMember.bannerUrl : rawTarget.bannerUrl,
+      bannerUrl: isCosmeticsInstalled
+        ? matchedMember
+          ? matchedMember.bannerUrl
+          : rawTarget.bannerUrl
+        : null,
       bio: matchedMember ? matchedMember.bio : rawTarget.bio,
-      profileStyle: isSelf
-        ? (user.profileStyle ?? null)
-        : matchedMember
-          ? (matchedMember.profileStyle ?? null)
-          : (rawTarget.profileStyle ?? null),
+      profileStyle: isCosmeticsInstalled
+        ? isSelf
+          ? (user.profileStyle ?? null)
+          : matchedMember
+            ? (matchedMember.profileStyle ?? null)
+            : (rawTarget.profileStyle ?? null)
+        : null,
       customActivity: isSelf
         ? user.customActivity
         : matchedMember
@@ -3564,7 +3573,7 @@ function WorkspaceInner({
             })}
           </ul>
         )}
-        {isSiqotifyInstalled && occupants.length > 0 && !(isLiveHere && music.mode === "channel" && music.state?.current) && (
+        {isSiqotifyInstalled && occupants.length > 0 && (
           <ChannelNowPlaying channel={channel} music={music} open={() => openMusic(channel)} />
         )}
       </li>
@@ -5592,12 +5601,12 @@ function WorkspaceInner({
                               setHoveredMemberId((cur) => (cur === member.id ? null : cur))
                             }
                             className={`siq-press group/member relative flex min-h-[48px] w-full items-center gap-2.5 rounded-[var(--siq-r-sm)] px-2.5 py-2 text-left text-xs hover:bg-white/[0.045] ${
-                              member.profileStyle?.nameplate || member.profileStyle?.profileEffect
+                              isCosmeticsInstalled && animationsOn && (member.profileStyle?.nameplate || member.profileStyle?.profileEffect)
                                 ? "siq-on-dark-cosmetic"
                                 : ""
                             }`}
                           >
-                            {(member.profileStyle?.nameplate || member.profileStyle?.profileEffect) && (
+                            {isCosmeticsInstalled && animationsOn && (member.profileStyle?.nameplate || member.profileStyle?.profileEffect) && (
                               <span className="pointer-events-none absolute inset-0 overflow-hidden rounded-[var(--siq-r-sm)]">
                                 <NameplateLayer
                                   nameplate={
@@ -5614,7 +5623,7 @@ function WorkspaceInner({
                                 avatarUrl={member.avatarUrl}
                                 size="md"
                                 status={resolveDisplayStatus(true, member.presenceStatus)}
-                                decoration={member.profileStyle?.avatarDecoration}
+                                decoration={isCosmeticsInstalled ? member.profileStyle?.avatarDecoration : null}
                                 animateDecoration={hoveredMemberId === member.id}
                               />
                             </span>
@@ -5627,7 +5636,7 @@ function WorkspaceInner({
                                 <span className="truncate">
                                   <StyledDisplayName
                                     name={member.displayName}
-                                    styleConfig={member.profileStyle?.displayNameStyle}
+                                    styleConfig={isCosmeticsInstalled ? member.profileStyle?.displayNameStyle : null}
                                     fallbackColor={topRole?.color}
                                   />
                                 </span>
@@ -5708,12 +5717,12 @@ function WorkspaceInner({
                                 setHoveredMemberId((cur) => (cur === member.id ? null : cur))
                               }
                               className={`siq-press relative flex min-h-[48px] w-full items-center gap-2.5 rounded-[var(--siq-r-sm)] px-2.5 py-2 text-left text-xs opacity-50 grayscale-[0.4] hover:bg-white/[0.04] hover:opacity-90 hover:grayscale-0 ${
-                                member.profileStyle?.nameplate || member.profileStyle?.profileEffect
+                                isCosmeticsInstalled && animationsOn && (member.profileStyle?.nameplate || member.profileStyle?.profileEffect)
                                   ? "siq-on-dark-cosmetic"
                                   : ""
                               }`}
                             >
-                              {(member.profileStyle?.nameplate || member.profileStyle?.profileEffect) && (
+                              {isCosmeticsInstalled && animationsOn && (member.profileStyle?.nameplate || member.profileStyle?.profileEffect) && (
                                 <span className="pointer-events-none absolute inset-0 overflow-hidden rounded-[var(--siq-r-sm)]">
                                   <NameplateLayer
                                     nameplate={
@@ -5730,7 +5739,7 @@ function WorkspaceInner({
                                   avatarUrl={member.avatarUrl}
                                   size="md"
                                   online={false}
-                                  decoration={member.profileStyle?.avatarDecoration}
+                                  decoration={isCosmeticsInstalled ? member.profileStyle?.avatarDecoration : null}
                                   animateDecoration={hoveredMemberId === member.id}
                                 />
                               </span>
@@ -5739,7 +5748,7 @@ function WorkspaceInner({
                                   <span className="truncate">
                                     <StyledDisplayName
                                       name={member.displayName}
-                                      styleConfig={member.profileStyle?.displayNameStyle}
+                                      styleConfig={isCosmeticsInstalled ? member.profileStyle?.displayNameStyle : null}
                                       fallbackColor={topRole?.color}
                                     />
                                   </span>
@@ -6151,7 +6160,12 @@ export function WorkspaceShell(props: WorkspaceShellProps) {
       const disabled = appReduced || Boolean(mql?.matches);
       document.documentElement.dataset.motion = disabled ? "reduced" : "full";
       MotionGlobalConfig.skipAnimations = disabled;
-      setReduceMotion(disabled);
+      setReduceMotion((prev) => {
+        if (disabled && !prev) {
+          window.setTimeout(() => requestMemoryTrim(), 250);
+        }
+        return disabled;
+      });
     };
     syncMotion();
     const onPrefsUpdated = (event: Event) => {

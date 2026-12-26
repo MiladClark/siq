@@ -262,6 +262,19 @@ export const COSMETIC_COLOR_SWATCHES: readonly string[] = [
 ];
 
 /**
+ * Identifies animated image formats/paths (GIF, APNG, animated WebP cosmetics)
+ * so they can be completely skipped/unmounted when UI Animations is off.
+ */
+export function isAnimatedImageUrl(url: string | null | undefined): boolean {
+  if (!url) return false;
+  return (
+    /\.(gif|apng)(\?|$)/i.test(url) ||
+    /\/anim-[^/]+\.webp(\?|$)/i.test(url) ||
+    /\/profile-effects\/bg-\d+\.webp(\?|$)/i.test(url)
+  );
+}
+
+/**
  * Tracks the user's "UI Animations" setting AND Windows OS reduced-motion preference live.
  * Every cosmetic animation across the app respects this flag.
  */
