@@ -86,6 +86,8 @@ function purgePluginLocalCaches(pluginId: string): void {
       for (const k of toRemove) window.localStorage.removeItem(k);
     } else if (pluginId === "game-activity") {
       window.localStorage.removeItem("siq.game-activity.enabled");
+    } else if (pluginId === "remote-control") {
+      window.localStorage.removeItem("siq.rc.allow-requests");
     }
   } catch {
     // ignore

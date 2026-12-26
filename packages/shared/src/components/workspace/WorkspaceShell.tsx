@@ -34,6 +34,7 @@ import {
   Mic,
   MicOff,
   Monitor,
+  MousePointerClick,
   Music,
   PanelRight,
   Pencil,
@@ -119,6 +120,8 @@ import {
   writeGameActivityEnabled,
 } from "@siq/shared/lib/game-activity";
 import { GameActivityBadge } from "@siq/shared/components/plugins/GameActivityBadge";
+import { RemoteControlHostOverlay } from "@siq/shared/components/plugins/RemoteControlOverlay";
+import { useRcAllowRequests } from "@siq/shared/lib/remote-control";
 import { StreamHoverPreview } from "../voice/StreamPreviewPopover";
 import { VoiceStage } from "@siq/shared/components/voice/VoiceStage";
 import { CategoryModal } from "@siq/shared/components/workspace/CategoryModal";
@@ -451,6 +454,8 @@ function WorkspaceInner({
   const { installed: installedPlugins, isInstalled: isPluginInstalled } = useInstalledPlugins();
   const isSiqotifyInstalled = isPluginInstalled("siqotify");
   const isGameActivityInstalled = isPluginInstalled("game-activity");
+  const isRemoteControlInstalled = isPluginInstalled("remote-control");
+  const [rcAllowRequests, setRcAllowRequests] = useRcAllowRequests();
   const [gameActivityEnabled, setGameActivityEnabled] = useState(true);
   useEffect(() => {
     setGameActivityEnabled(readGameActivityEnabled());
@@ -651,6 +656,7 @@ function WorkspaceInner({
           voice.activeChannel.slug === `dm-${activeDm.id}`))
   );
 
+  const { setWatchTargetIdentity } = voice;
   useEffect(() => {
     if (
       !isVoiceConnected ||
@@ -660,18 +666,19 @@ function WorkspaceInner({
     ) {
       return;
     }
+    const watched = voice.watchTargetIdentity;
     const stillLive = voice.participants.some(
-      (p) => p.identity === voice.watchTargetIdentity && p.isScreenSharing
+      (p) => p.identity === watched && p.isScreenSharing
     );
     if (!stillLive) {
-      voice.setWatchTargetIdentity(null);
+      setWatchTargetIdentity(null);
     }
   }, [
     isViewingActiveVoiceStage,
     isVoiceConnected,
     voice.isUpdatingScreenShare,
     voice.participants,
-    voice.setWatchTargetIdentity,
+    setWatchTargetIdentity,
     voice.watchTargetIdentity,
   ]);
 
@@ -4204,6 +4211,25 @@ function WorkspaceInner({
                 },
               };
             }
+            if (plugin.id === "remote-control") {
+              return {
+                id: plugin.id,
+                label: rcAllowRequests ? "Remote Control (On)" : "Remote Control (Off)",
+                active: rcAllowRequests,
+                icon: <MousePointerClick className="h-[18px] w-[18px]" strokeWidth={2.1} />,
+                onSelect: () => {
+                  const next = !rcAllowRequests;
+                  setRcAllowRequests(next);
+                  pushSystemNotification({
+                    kind: "info",
+                    title: next ? "Remote control enabled" : "Remote control paused",
+                    message: next
+                      ? "Viewers can send you control requests while you share your screen."
+                      : "Incoming remote control requests are automatically declined.",
+                  });
+                },
+              };
+            }
             return {
               id: plugin.id,
               label: plugin.name || plugin.id,
@@ -5432,6 +5458,7 @@ function WorkspaceInner({
                 onChat={toggleChat}
                 previews={callPreviews}
                 togglePreviews={() => setCallPreviews(v => !v)}
+                remoteControlInstalled={isRemoteControlInstalled}
               />
             )
           ) : (
@@ -5826,6 +5853,15 @@ function WorkspaceInner({
       </AnimatePresence>
 
       {/* Modals, Popovers & Toast Stack */}
+      <RemoteControlHostOverlay
+        installed={isRemoteControlInstalled}
+        allowRequests={rcAllowRequests}
+        currentUserId={user.id}
+        onNotify={(title, message, kind = "info") =>
+          pushSystemNotification({ kind, title, message })
+        }
+      />
+
       <ServerInvites
         open={inviteOpen}
         serverId={inviteServer?.id ?? activeServer?.id ?? null}

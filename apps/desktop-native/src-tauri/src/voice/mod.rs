@@ -148,8 +148,9 @@ pub async fn native_voice_publish_data(
     engine: State<'_, NativeVoiceEngine>,
     payload: String,
     reliable: bool,
+    destination: Option<String>,
 ) -> Result<(), String> {
-    engine.publish_data(payload, reliable).await
+    engine.publish_data(payload, reliable, destination).await
 }
 
 #[tauri::command]

@@ -6,6 +6,7 @@ import {
   FolderOpen,
   Gamepad2,
   Loader2,
+  MousePointerClick,
   Music2,
   Puzzle,
   RefreshCw,
@@ -206,6 +207,8 @@ export function PluginsHubView({
                           <Gamepad2 className="size-7" />
                         ) : plugin.id === "cosmetics-pack" ? (
                           <Sparkles className="size-7" />
+                        ) : plugin.id === "remote-control" ? (
+                          <MousePointerClick className="size-7" />
                         ) : (
                           <Puzzle className="size-7" />
                         )}

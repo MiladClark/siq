@@ -9,6 +9,10 @@ import {
   registerGameActivityBridge,
   type DetectedGameInfo,
 } from "@siq/shared/lib/game-activity";
+import {
+  registerRemoteControlBridge,
+  type RcStatus,
+} from "@siq/shared/lib/remote-control";
 import type { VoiceControls } from "@siq/shared/lib/voice-controls";
 import { desktopServerOrigin } from "./client-api";
 import { createNativeVoiceBridge } from "./native-voice";
@@ -247,9 +251,44 @@ export function installDesktopPluginBridge(): () => void {
       );
     },
   });
+  registerRemoteControlBridge({
+    isNative: true,
+    status: async () => {
+      const { invoke } = await import("@tauri-apps/api/core");
+      return await invoke<RcStatus>("desktop_rc_status");
+    },
+    grant: async (controllerId: string, controllerName: string, session: string) => {
+      const { invoke } = await import("@tauri-apps/api/core");
+      return await invoke<RcStatus>("desktop_rc_grant", {
+        controllerId,
+        controllerName, session,
+      });
+    },
+    revoke: async (session: string) => {
+      const { invoke } = await import("@tauri-apps/api/core");
+      return await invoke<RcStatus>("desktop_rc_revoke", { session });
+    },
+    onRevoked: (handler: (session: string) => void) => {
+      let disposed = false;
+      let unlisten: (() => void) | null = null;
+      void import("@tauri-apps/api/event").then(({ listen }) =>
+        listen<string>("siq://rc-revoked", (event) => {
+          handler(String(event.payload ?? ""));
+        }).then((fn) => {
+          if (disposed) fn();
+          else unlisten = fn;
+        })
+      );
+      return () => {
+        disposed = true;
+        unlisten?.();
+      };
+    },
+  });
   return () => {
     registerPluginHostBridge(null);
     registerGameActivityBridge(null);
+    registerRemoteControlBridge(null);
   };
 }
 

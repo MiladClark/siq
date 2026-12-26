@@ -1074,6 +1074,12 @@ mod imp {
                 }
             }
 
+            let shared_target = match req.source_kind {
+                CaptureSourceKind::Monitor => crate::remote_control::SharedTarget::Monitor(raw_handle),
+                CaptureSourceKind::Window => crate::remote_control::SharedTarget::Window(raw_handle),
+            };
+            crate::remote_control::set_shared_target(Some(shared_target));
+
             Ok((
                 Self {
                     preview_key,
@@ -1104,6 +1110,7 @@ mod imp {
         }
 
         pub async fn stop(mut self, room: &Room) {
+            crate::remote_control::set_shared_target(None);
             // Halt frame dispatch immediately, then unpublish FIRST so capture thread shutdown
             // delays/timeouts can never leave a stale LIVE track on the LiveKit server.
             self.stop_flag.store(true, Ordering::SeqCst);
@@ -1126,6 +1133,7 @@ mod imp {
 
         pub fn stop_capture_only(&mut self) {
             self.stop_flag.store(true, Ordering::SeqCst);
+            crate::remote_control::set_shared_target(None);
             self.mailbox.1.notify_all();
             if let Some(mut lb) = self.loopback.take() {
                 lb.stop();

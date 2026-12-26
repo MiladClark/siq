@@ -17,6 +17,7 @@ mod memory;
 #[cfg(windows)]
 mod notify;
 mod plugins;
+mod remote_control;
 mod session;
 #[cfg(windows)]
 mod share_bar;
@@ -559,6 +560,7 @@ pub fn run() {
       // standalone portable .exe installs) and prewarm them off the UI thread.
       #[cfg(windows)]
       voice::models::ensure_models_background();
+      remote_control::init_app_handle(app.handle().clone());
 
       // siq shows its own LIVE state and Stop control; WebView2's bar would only duplicate it
       #[cfg(windows)]
@@ -673,6 +675,9 @@ pub fn run() {
       game_activity::desktop_clear_game_icons,
       cosmetics_pack::desktop_get_cosmetic_asset,
       cosmetics_pack::desktop_clear_cosmetic_cache,
+      remote_control::desktop_rc_status,
+      remote_control::desktop_rc_grant,
+      remote_control::desktop_rc_revoke,
       session::desktop_load_session,
       session::desktop_save_session,
       updater::desktop_check_updates,

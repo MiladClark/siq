@@ -201,6 +201,7 @@ interface VoiceContextValue {
   watchTargetIdentity: string | null;
   setWatchTargetIdentity: (identity: string | null) => void;
   sendCallReaction: (emoji: string) => Promise<void>;
+  publishVoiceData: (payload: string, reliable?: boolean, destination?: string) => Promise<void>;
   joinVoiceChannel: (channel: ChannelItem, options?: JoinVoiceOptions) => Promise<void>;
   leaveVoiceChannel: (options?: { silent?: boolean }) => Promise<void>;
   toggleMute: () => Promise<void>;
@@ -779,16 +780,26 @@ export function VoiceProvider({
   const activeSpeakerIdsRef = useRef<Set<string>>(activeSpeakerIds);
   activeSpeakerIdsRef.current = activeSpeakerIds;
 
+  const publishVoiceData = useCallback(async (payload: string, reliable = true, destination?: string) => {
+    const native = voiceControls?.nativeEngine;
+    if (native && nativeActiveRef.current) {
+      await native.publishData(payload, reliable, destination);
+    } else if (roomRef.current) {
+      await roomRef.current.localParticipant.publishData(new TextEncoder().encode(payload), {
+        destinationIdentities: destination ? [destination] : undefined,
+        reliable,
+      });
+    } else {
+      throw new Error("Voice disconnected");
+    }
+  }, []);
+
   const sendCallReaction = useCallback(async (emoji: string) => {
     const channelId = activeChannelRef.current?.id;
     if (!channelId) return;
     const payload = JSON.stringify({ type: "siq-reaction", emoji, channelId });
-    const native = voiceControls?.nativeEngine;
-    if (native && nativeActiveRef.current) await native.publishData(payload, true);
-    else if (roomRef.current) {
-      await roomRef.current.localParticipant.publishData(new TextEncoder().encode(payload), { reliable: true });
-    } else throw new Error("Voice disconnected");
-  }, []);
+    await publishVoiceData(payload, true);
+  }, [publishVoiceData]);
 
   /** On-demand screen share subscription: always subscribe to Mic & Camera,
    *  and ONLY subscribe to remote ScreenShare video/audio when the user explicitly
@@ -1132,6 +1143,10 @@ export function VoiceProvider({
             };
             if (msg.type === "siq-reaction") {
               receiveCallReaction(msg.channelId, msg.sender, msg.emoji);
+              return;
+            }
+            if (msg.type === "siq-rc") {
+              window.dispatchEvent(new CustomEvent("siq:rc-event", { detail: msg }));
               return;
             }
             if (msg.type === "siq-music") {
@@ -2547,6 +2562,8 @@ export function VoiceProvider({
             try {
               const decoded = new TextDecoder().decode(payload);
               const msg = JSON.parse(decoded) as {
+                action?: string;
+                target?: string;
                 emoji?: string;
                 type?: string;
                 byDisplayName?: string;
@@ -2556,6 +2573,15 @@ export function VoiceProvider({
               };
               if (msg.type === "siq-reaction") {
                 receiveCallReaction(msg.channelId, sender?.identity, msg.emoji);
+                return;
+              }
+              if (msg.type === "siq-rc") {
+                if (!sender || msg.target !== room.localParticipant.identity || msg.action === "input" || msg.action === "heartbeat") return;
+                window.dispatchEvent(
+                  new CustomEvent("siq:rc-event", {
+                    detail: { ...msg, sender: sender?.identity },
+                  })
+                );
                 return;
               }
               if (msg.type === "siq-music") {
@@ -3631,6 +3657,7 @@ export function VoiceProvider({
       watchTargetIdentity,
       setWatchTargetIdentity,
       sendCallReaction,
+      publishVoiceData,
       joinVoiceChannel,
       leaveVoiceChannel,
       toggleMute,
@@ -3700,6 +3727,7 @@ export function VoiceProvider({
       watchTargetIdentity,
       setWatchTargetIdentity,
       sendCallReaction,
+      publishVoiceData,
       joinVoiceChannel,
       leaveVoiceChannel,
       toggleMute,

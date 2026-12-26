@@ -911,9 +911,11 @@ mod imp {
                                     Self::ensure_remote_track_tasks(active, &pb_arc, &vs_clone);
                                 }
                                 ConnectionState::Reconnecting => {
+                                    crate::remote_control::revoke_all();
                                     active.reconnecting_since.get_or_insert_with(Instant::now);
                                 }
                                 ConnectionState::Disconnected => {
+                                    crate::remote_control::revoke_all();
                                     active.reconnecting_since = None;
                                 }
                             }
@@ -921,6 +923,7 @@ mod imp {
                             let _ = app_ev.emit(EV_STATE, snap);
                         }
                         RoomEvent::Reconnecting => {
+                            crate::remote_control::revoke_all();
                             active.reconnecting_since.get_or_insert_with(Instant::now);
                             let snap = Self::build_snapshot(active);
                             let _ = app_ev.emit(EV_STATE, snap);
@@ -971,6 +974,7 @@ mod imp {
                             let _ = app_ev.emit(EV_STATE, snap);
                         }
                         RoomEvent::ParticipantDisconnected(rp) => {
+                            crate::remote_control::peer_left(&rp.identity().0);
                             let id = rp.identity().0;
                             if active.watch_identity.as_ref() == Some(&id) {
                                 active.watch_identity = None;
@@ -1025,6 +1029,8 @@ mod imp {
                         | RoomEvent::ParticipantMetadataChanged { .. }
                         | RoomEvent::LocalTrackPublished { .. }
                         | RoomEvent::LocalTrackUnpublished { .. } => {
+                            let host = active.room.local_participant().identity().0;
+                            crate::remote_control::retain_viewers(|id| active.room.remote_participants().values().any(|p| p.identity().0 == id && p.attributes().get("watchingStream") == Some(&host)));
                             let snap = Self::build_snapshot(active);
                             let _ = app_ev.emit(EV_STATE, snap);
                         }
@@ -1076,6 +1082,35 @@ mod imp {
                         } => {
                             if let Ok(text) = String::from_utf8(payload.as_ref().clone()) {
                                 if let Ok(mut v) = serde_json::from_str::<serde_json::Value>(&text) {
+                                    if v.get("type").and_then(|t| t.as_str()) == Some("siq-rc") {
+                                        if let Some(rp) = participant {
+                                            let sender_id = rp.identity().0;
+                                            let host = active.room.local_participant().identity().0;
+                                            if v["target"].as_str() != Some(host.as_str()) { continue; }
+                                            let Some(session) = v["session"].as_str().filter(|id| crate::remote_control::valid_session_id(id)) else { continue; };
+                                            let action = v["action"].as_str();
+                                            if matches!(action, Some("request" | "input" | "heartbeat")) {
+                                                if active.screen_share.as_ref().is_none_or(|s| s.is_closed())
+                                                    || rp.attributes().get("watchingStream") != Some(&host) {
+                                                    continue;
+                                                }
+                                                if action == Some("input") {
+                                                    crate::remote_control::handle_incoming_input(&sender_id, &v);
+                                                    continue;
+                                                }
+                                                if action == Some("heartbeat") {
+                                                    crate::remote_control::touch_heartbeat(&sender_id, session);
+                                                    continue;
+                                                }
+                                                crate::remote_control::remember_request(&sender_id, session);
+                                            } else if action == Some("stop") {
+                                                crate::remote_control::stop_session(&sender_id, session);
+                                            }
+                                            v["sender"] = serde_json::Value::String(sender_id);
+                                            let _ = app_ev.emit(EV_DATA, v.to_string());
+                                        }
+                                        continue;
+                                    }
                                     if v.get("type").and_then(|t| t.as_str()) == Some("siq-reaction") {
                                         if let Some(rp) = participant {
                                             v["sender"] = serde_json::Value::String(rp.identity().0);
@@ -1108,6 +1143,7 @@ mod imp {
                             }
                         }
                         RoomEvent::Disconnected { .. } => {
+                            crate::remote_control::set_shared_target(None);
                             Self::teardown_active_call(active, &pb_arc, &vs_clone);
                             *guard = None;
                             drop(guard);
@@ -1516,7 +1552,7 @@ mod imp {
             }
         }
 
-        pub async fn publish_data(&self, payload: String, reliable: bool) -> Result<(), String> {
+        pub async fn publish_data(&self, payload: String, reliable: bool, destination: Option<String>) -> Result<(), String> {
             let room = {
                 let guard = self.call.lock().await;
                 let Some(active) = guard.as_ref() else {
@@ -1526,6 +1562,7 @@ mod imp {
             };
             room.local_participant()
                 .publish_data(DataPacket {
+                    destination_identities: destination.into_iter().map(ParticipantIdentity).collect(),
                     payload: payload.into_bytes(),
                     reliable,
                     ..Default::default()

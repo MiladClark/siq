@@ -113,6 +113,33 @@ const PLUGIN_DEFINITIONS: readonly PluginDefinition[] = [
     },
     iconEndpoint: "/api/plugins/cosmetics-pack/assets",
   },
+  {
+    id: "remote-control",
+    name: "Remote Control",
+    version: "1.0.0",
+    description:
+      "AnyDesk-style live screen control over LiveKit DataChannel. Request mouse & keyboard control while watching a friend's screen share with explicit host consent and instant revoke.",
+    author: "Siqord",
+    category: "Screen & Collaboration",
+    features: [
+      "Request Control button right in the live stream control bar",
+      "Explicit Allow / Deny consent prompt — never auto-accepts",
+      "Low-latency Win32 SendInput for mouse, scroll & keyboard",
+      "Accurate multi-monitor & single-window bounds mapping",
+      "Instant Stop button, Esc safety revoke & automatic key release",
+    ],
+    capabilities: [
+      "live-screen-control",
+      "mouse-keyboard-input",
+      "explicit-host-consent",
+      "win32-sendinput",
+    ],
+    widget: {
+      entry: "remote-control",
+      panelWidth: 300,
+      requiresVoiceChannel: true,
+    },
+  },
 ];
 
 export function buildPluginBundle(pluginId: string): {

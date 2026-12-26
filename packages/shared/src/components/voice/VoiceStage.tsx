@@ -11,11 +11,13 @@ import {
   HeadphoneOff,
   Headphones,
   LayoutGrid,
+  Loader2,
   Maximize2,
   Mic,
   MicOff,
   Minimize,
   Minimize2,
+  MousePointerClick,
   PhoneOff,
   PictureInPicture2,
   Play,
@@ -52,6 +54,13 @@ import {
   useVoice,
   type VoiceParticipantView,
 } from "@siq/shared/components/voice/VoiceProvider";
+import { useSystemNotify } from "@siq/shared/components/ui/NotificationCenter";
+import {
+  domKeyToWin32Vk,
+  mapClientPointToVideo,
+  normalizeWheelDelta,
+  type RcDataEvent,
+} from "@siq/shared/lib/remote-control";
 import type { ChannelItem, PublicUser, VoiceParticipantSummary } from "@siq/shared/lib/types";
 
 function VideoTrackCanvas({
@@ -113,6 +122,7 @@ interface VoiceStageProps {
   onChat: () => void;
   previews: boolean;
   togglePreviews: () => void;
+  remoteControlInstalled?: boolean;
 }
 
 function clampZoom(val: number): number {
@@ -139,6 +149,7 @@ export function VoiceStage({
   onChat,
   previews,
   togglePreviews,
+  remoteControlInstalled = false,
 }: VoiceStageProps) {
   const [view, updateView] = useState(initialCallView);
   const { react, overlay } = useCallReactions(channel.id);
@@ -162,6 +173,7 @@ export function VoiceStage({
     setUserVolume,
     watchTargetIdentity,
     setWatchTargetIdentity,
+    publishVoiceData,
     toggleMute,
     toggleDeafen,
     toggleCamera,
@@ -248,6 +260,183 @@ export function VoiceStage({
   const focusedSharer: VoiceParticipantView | null = watchTargetIdentity
     ? (screenSharers.find((s) => s.identity === watchTargetIdentity) ?? null)
     : null;
+  const [rcState, setRcState] = useState<"idle" | "pending" | "controlling">("idle");
+  const rcNotice = useSystemNotify();
+  const rcLastAck = useRef(0);
+  const rcSession = useRef<string | null>(null);
+  const rcTargetIdRef = useRef<string | null>(null);
+  const rcRequestTimerRef = useRef<number | null>(null);
+  const rcPointer = useRef<number | null>(null);
+  const rcLastMoveAtRef = useRef(0);
+  const rcControlling = remoteControlInstalled && rcState === "controlling" && Boolean(focusedSharer && !focusedSharer.isLocal && focusedSharer.identity === rcTargetIdRef.current);
+
+  const sendRcPacket = useCallback(
+    (msg: Omit<RcDataEvent, "type" | "session">, reliable = true) => {
+      const session = rcSession.current;
+      if (!session || !msg.target || msg.target !== rcTargetIdRef.current) return;
+      void publishVoiceData(JSON.stringify({ type: "siq-rc", session, ...msg }), reliable, msg.target).catch(() => {
+        if (rcSession.current === session && reliable) {
+          rcTargetIdRef.current = null;
+          rcSession.current = null;
+          setRcState("idle");
+        }
+      });
+    },
+    [publishVoiceData]
+  );
+
+  const releaseRemoteControl = useCallback(
+    (notifyHost = true) => {
+      if (rcRequestTimerRef.current !== null) {
+        window.clearTimeout(rcRequestTimerRef.current);
+        rcRequestTimerRef.current = null;
+      }
+      const targetId = rcTargetIdRef.current;
+      if (notifyHost && targetId) {
+        sendRcPacket({ action: "input", target: targetId, op: "release_all" }, true);
+        sendRcPacket({ action: "stop", target: targetId }, true);
+      }
+      rcTargetIdRef.current = null;
+      rcSession.current = null;
+      setRcState("idle");
+    },
+    [sendRcPacket]
+  );
+
+  const toggleRemoteControlRequest = useCallback(() => {
+    if (!focusedSharer || focusedSharer.isLocal || !remoteControlInstalled) return;
+    if (rcState === "pending" || rcState === "controlling") {
+      releaseRemoteControl(true);
+      return;
+    }
+    const targetId = focusedSharer.identity;
+    rcSession.current = crypto.randomUUID();
+    rcTargetIdRef.current = targetId;
+    setRcState("pending");
+    sendRcPacket(
+      { action: "request", target: targetId },
+      true
+    );
+    if (rcRequestTimerRef.current !== null) window.clearTimeout(rcRequestTimerRef.current);
+    rcRequestTimerRef.current = window.setTimeout(() => {
+      if (rcTargetIdRef.current === targetId) {
+        releaseRemoteControl(true);
+      }
+    }, 26_000);
+  }, [focusedSharer, remoteControlInstalled, rcState, releaseRemoteControl, sendRcPacket]);
+
+  // Cancel remote control if user switches stream, leaves channel, or uninstalls plugin.
+  useEffect(() => {
+    if (
+      !remoteControlInstalled || !isInThisChannel || connectionState !== ConnectionState.Connected ||
+      !focusedSharer ||
+      focusedSharer.isLocal ||
+      (rcTargetIdRef.current && rcTargetIdRef.current !== focusedSharer.identity)
+    ) {
+      if (rcTargetIdRef.current) releaseRemoteControl(true);
+    }
+  }, [remoteControlInstalled, isInThisChannel, connectionState, focusedSharer, releaseRemoteControl]);
+
+  useEffect(() => () => releaseRemoteControl(true), [releaseRemoteControl]);
+
+  // Handle host accept / deny / stop signaling packets.
+  useEffect(() => {
+    const onRcEvent = (event: Event) => {
+      const detail = (event as CustomEvent<RcDataEvent>).detail;
+      if (!detail || detail.target !== currentUser.id) return;
+      const targetId = rcTargetIdRef.current;
+      if (!targetId || detail.sender !== targetId || detail.session !== rcSession.current) return;
+
+      if (detail.action === "alive" || detail.action === "accept") rcLastAck.current = Date.now();
+      if (detail.action === "accept") {
+        if (rcRequestTimerRef.current !== null) {
+          window.clearTimeout(rcRequestTimerRef.current);
+          rcRequestTimerRef.current = null;
+        }
+        setRcState("controlling");
+        return;
+      }
+      if (detail.action === "deny" || detail.action === "stop") {
+        releaseRemoteControl(false);
+        if (detail.action === "deny") rcNotice({
+          kind: "info", title: "Remote control", sound: false,
+          message: detail.reason === "busy" ? "Another request or controller is active. You can keep watching." :
+            detail.reason === "unavailable" ? "The host is not accepting control requests." : "Control request declined.",
+        });
+      }
+    };
+    window.addEventListener("siq:rc-event", onRcEvent);
+    return () => window.removeEventListener("siq:rc-event", onRcEvent);
+  }, [currentUser.id, releaseRemoteControl, rcNotice]);
+
+  // Heartbeat + layout-independent keyboard forwarding while actively controlling.
+  useEffect(() => {
+    if (!rcControlling) return;
+    const targetId = rcTargetIdRef.current;
+    if (!targetId) return;
+
+    const hb = window.setInterval(() => {
+      if (Date.now() - rcLastAck.current >= 15000) {
+        releaseRemoteControl(true);
+        return;
+      }
+      sendRcPacket({ action: "heartbeat", target: targetId }, false);
+    }, 4000);
+
+    const isEditable = (el: EventTarget | null) => {
+      if (!(el instanceof HTMLElement)) return false;
+      const tag = el.tagName;
+      return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || el.isContentEditable;
+    };
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        releaseRemoteControl(true);
+        return;
+      }
+      if (isEditable(e.target) || e.target instanceof HTMLElement && e.target.closest('[role="dialog"],[role="alertdialog"]')) return;
+      const mapped = domKeyToWin32Vk(e);
+      if (!mapped) return;
+      e.preventDefault();
+      e.stopPropagation();
+      sendRcPacket(
+        { action: "input", target: targetId, op: "kdown", vk: mapped.vk, ext: mapped.ext },
+        true
+      );
+    };
+
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (isEditable(e.target)) return;
+      const mapped = domKeyToWin32Vk(e);
+      if (!mapped) return;
+      e.preventDefault();
+      e.stopPropagation();
+      sendRcPacket(
+        { action: "input", target: targetId, op: "kup", vk: mapped.vk, ext: mapped.ext },
+        true
+      );
+    };
+
+    const releaseAll = () => {
+      sendRcPacket({ action: "input", target: targetId, op: "release_all" }, true);
+    };
+
+    window.addEventListener("keydown", onKeyDown, true);
+    window.addEventListener("keyup", onKeyUp, true);
+    window.addEventListener("blur", releaseAll);
+    const onFocus = (e: FocusEvent) => { if (isEditable(e.target)) releaseAll(); };
+    window.addEventListener("focusin", onFocus);
+    document.addEventListener("visibilitychange", releaseAll);
+    return () => {
+      window.clearInterval(hb);
+      window.removeEventListener("keydown", onKeyDown, true);
+      window.removeEventListener("keyup", onKeyUp, true);
+      window.removeEventListener("blur", releaseAll);
+      window.removeEventListener("focusin", onFocus);
+      document.removeEventListener("visibilitychange", releaseAll);
+    };
+  }, [rcControlling, sendRcPacket, releaseRemoteControl]);
   const isCinemaLayout = Boolean(focusedSharer && (isStageMaximized || isBrowserFullscreen));
   const [cinemaStrip, setCinemaStrip] = useState(false);
   const stripVisible = isCinemaLayout ? cinemaStrip : showParticipantsStrip;
@@ -471,6 +660,14 @@ export function VoiceStage({
 
   function handleVideoWheel(e: ReactWheelEvent<HTMLDivElement> | WheelEvent) {
     if (!focusedSharer?.screenTrack) return;
+    if (rcControlling && rcTargetIdRef.current) {
+      e.preventDefault();
+      const { dx, dy } = normalizeWheelDelta(e instanceof WheelEvent ? e : e.nativeEvent);
+      if (dx !== 0 || dy !== 0) {
+        sendRcPacket({ action: "input", target: rcTargetIdRef.current, op: "wheel", dx, dy }, false);
+      }
+      return;
+    }
     if (e.ctrlKey || e.metaKey || streamZoom > 1 || isStageMaximized || isBrowserFullscreen) {
       e.preventDefault();
       const delta = e.deltaY < 0 ? 0.2 : -0.2;
@@ -497,6 +694,18 @@ export function VoiceStage({
   }, [focusedScreenTrack]);
 
   function handleVideoPointerDown(e: ReactPointerEvent<HTMLDivElement>) {
+    if (rcControlling && rcTargetIdRef.current) {
+      const pt = mapClientPointToVideo(e.clientX, e.clientY, focusedVideoElRef.current, streamFit);
+      if (!pt) return;
+      e.preventDefault();
+      rcPointer.current = e.pointerId;
+      e.currentTarget.setPointerCapture(e.pointerId);
+      sendRcPacket(
+        { action: "input", target: rcTargetIdRef.current, op: "mdown", x: pt.x, y: pt.y, btn: e.button },
+        true
+      );
+      return;
+    }
     if (e.button !== 0 || streamZoom <= 1) return;
     e.currentTarget.setPointerCapture(e.pointerId);
     setIsPanning(true);
@@ -510,6 +719,18 @@ export function VoiceStage({
 
   function handleVideoPointerMove(e: ReactPointerEvent<HTMLDivElement>) {
     wakeHud();
+    if (rcControlling && rcTargetIdRef.current) {
+      const now = performance.now();
+      if (now - rcLastMoveAtRef.current < 16) return;
+      const pt = mapClientPointToVideo(e.clientX, e.clientY, focusedVideoElRef.current, streamFit);
+      if (!pt) return;
+      rcLastMoveAtRef.current = now;
+      sendRcPacket(
+        { action: "input", target: rcTargetIdRef.current, op: "move", x: pt.x, y: pt.y },
+        false
+      );
+      return;
+    }
     if (!isPanning || !panStartRef.current) return;
     const dx = e.clientX - panStartRef.current.startX;
     const dy = e.clientY - panStartRef.current.startY;
@@ -523,6 +744,22 @@ export function VoiceStage({
   }
 
   function handleVideoPointerUp(e: ReactPointerEvent<HTMLDivElement>) {
+    if (rcControlling && rcTargetIdRef.current) {
+      rcPointer.current = null;
+      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      }
+      const pt = mapClientPointToVideo(e.clientX, e.clientY, focusedVideoElRef.current, streamFit);
+      if (pt && e.type !== "pointercancel" && e.button >= 0 && e.button <= 2) {
+        sendRcPacket(
+          { action: "input", target: rcTargetIdRef.current, op: "mup", x: pt.x, y: pt.y, btn: e.button },
+          true
+        );
+      } else {
+        sendRcPacket({ action: "input", target: rcTargetIdRef.current, op: "release_all" });
+      }
+      return;
+    }
     if (isPanning) {
       if (e.currentTarget.hasPointerCapture(e.pointerId)) {
         e.currentTarget.releasePointerCapture(e.pointerId);
@@ -964,18 +1201,30 @@ export function VoiceStage({
               onPointerMove={handleVideoPointerMove}
               onPointerUp={handleVideoPointerUp}
               onPointerCancel={handleVideoPointerUp}
+              onLostPointerCapture={e => {
+                if (rcControlling && rcTargetIdRef.current && rcPointer.current === e.pointerId) {
+                  rcPointer.current = null;
+                  sendRcPacket({ action: "input", target: rcTargetIdRef.current, op: "release_all" });
+                }
+              }}
+              onContextMenu={(e) => {
+                if (rcControlling) e.preventDefault();
+              }}
               onDoubleClick={() => {
+                if (rcControlling) return;
                 if (streamZoom > 1) resetZoomAndPan();
                 else toggleBrowserFullscreen();
               }}
               className={`relative flex min-h-0 flex-1 items-center justify-center overflow-hidden select-none ${
-                !toolbarVisible
-                  ? "cursor-none"
-                  : streamZoom > 1
-                    ? isPanning
-                      ? "cursor-grabbing"
-                      : "cursor-grab"
-                    : "cursor-default"
+                rcControlling
+                  ? "cursor-crosshair ring-2 ring-inset ring-emerald-400/60"
+                  : !toolbarVisible
+                    ? "cursor-none"
+                    : streamZoom > 1
+                      ? isPanning
+                        ? "cursor-grabbing"
+                        : "cursor-grab"
+                      : "cursor-default"
               }`}
             >
               {pauseLocalPreview ? (
@@ -1017,6 +1266,21 @@ export function VoiceStage({
             </div>
 
             {/* Top overlay: who + quality, return to participants */}
+            {rcControlling && (
+              <div className="pointer-events-none absolute inset-x-0 top-3 z-20 flex justify-center px-3">
+                <div className="pointer-events-auto flex items-center gap-2.5 rounded-full border border-emerald-400/35 bg-[#111614]/95 pl-3 pr-1.5 py-1 text-[12px] font-medium text-emerald-200 shadow-[0_12px_28px_rgba(0,0,0,0.45)]">
+                  <MousePointerClick className="size-3.5 text-emerald-400" />
+                  <span>Controlling {focusedVisual.name}&apos;s screen</span>
+                  <button
+                    type="button"
+                    onClick={() => releaseRemoteControl(true)}
+                    className="rounded-full bg-rose-500 px-2.5 py-0.5 text-[11px] font-semibold text-white transition-colors hover:bg-rose-400"
+                  >
+                    Release
+                  </button>
+                </div>
+              </div>
+            )}
             <div
               inert={!toolbarVisible}
               className={`studioStreamHead pointer-events-none absolute inset-x-0 top-0 flex items-start justify-between gap-3 bg-gradient-to-b from-black/60 to-transparent p-3 pb-10 transition-opacity duration-200 ${
@@ -1195,6 +1459,28 @@ export function VoiceStage({
                 ) : (
                   <StageToolButton label="No stream audio" disabled>
                     <VolumeX className="size-4" />
+                  </StageToolButton>
+                )}
+
+                {!focusedSharer.isLocal && remoteControlInstalled && (
+                  <StageToolButton
+                    label={
+                      rcState === "controlling"
+                        ? "Release remote control"
+                        : rcState === "pending"
+                          ? "Cancel control request"
+                          : "Request control"
+                    }
+                    active={rcState === "controlling"}
+                    onClick={toggleRemoteControlRequest}
+                  >
+                    {rcState === "pending" ? (
+                      <Loader2 className="size-4 animate-spin text-amber-300" />
+                    ) : (
+                      <MousePointerClick
+                        className={`size-4 ${rcState === "controlling" ? "text-emerald-300" : ""}`}
+                      />
+                    )}
                   </StageToolButton>
                 )}
 

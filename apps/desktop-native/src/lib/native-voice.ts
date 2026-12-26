@@ -713,9 +713,9 @@ export function createNativeVoiceBridge(): NativeVoiceBridge {
       );
     },
 
-    async publishData(payload: string, reliable: boolean): Promise<void> {
+    async publishData(payload: string, reliable: boolean, destination?: string): Promise<void> {
       const { invoke } = await import("@tauri-apps/api/core");
-      await invoke("native_voice_publish_data", { payload, reliable });
+      await invoke("native_voice_publish_data", { payload, reliable, destination });
     },
 
     async playSoundboardPcm16(pcmBytes: Uint8Array, gain: number): Promise<void> {

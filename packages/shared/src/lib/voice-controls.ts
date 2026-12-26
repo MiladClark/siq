@@ -201,7 +201,7 @@ export interface NativeVoiceBridge {
   updateMicTest(params: NativeMicTestUpdateParams): Promise<void>;
   stopMicTest(): Promise<void>;
   subscribeMicTest(onSample: (sample: NativeMicTestSample) => void): Promise<() => void>;
-  publishData(payload: string, reliable: boolean): Promise<void>;
+  publishData(payload: string, reliable: boolean, destination?: string): Promise<void>;
   playSoundboardPcm16(pcmBytes: Uint8Array, gain: number): Promise<void>;
 }
 
