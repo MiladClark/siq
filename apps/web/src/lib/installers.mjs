@@ -28,10 +28,10 @@ export function selectInstaller(releases) {
     if (compare(version, latest.version) <= 0) continue;
     const fileName = `siqord-v${version}-windows-setup.exe`;
     const asset = release.assets?.find(a => a.name === fileName && a.state === "uploaded");
-    if (!asset?.size) continue;
+    if (!asset?.size || !/^sha256:[a-f0-9]{64}$/i.test(asset.digest ?? "")) continue;
     latest = {
       version, fileName, sizeBytes: asset.size,
-      sha256: asset.digest?.replace(/^sha256:/, "") ?? "",
+      sha256: asset.digest.slice(7).toLowerCase(),
       releasedAt: release.published_at ?? null,
       releaseNotes: release.body || null,
       required: false,
@@ -46,19 +46,23 @@ let pending;
 
 // Use a tagged manifest if the GitHub API is rate-limited. /latest excludes betas.
 async function manifestFallback() {
-  for (const tag of ["latest/download", "download/v1.0.0"]) {
+  // Keep the API attempt and all fallbacks inside the desktop client's 15s timeout.
+  const tags = ["latest/download", "download/v1.0.1", "download/v1.0.0"];
+  const manifests = await Promise.all(tags.map(async tag => {
     try {
       const response = await fetch("https://github.com/MiladClark/siq/releases/" + tag + "/latest.json", {
         cache: "no-store", signal: AbortSignal.timeout(3500),
       });
-      if (!response.ok) continue;
+      if (!response.ok) return;
       const data = await response.json();
-      if (compare(data.version, stable.version) > 0 &&
+      if (typeof data.version === "string" && compare(data.version, stable.version) > 0 &&
+          Number.isSafeInteger(data.sizeBytes) && data.sizeBytes > 0 &&
           data.fileName === "siqord-v" + data.version + "-windows-setup.exe" &&
           /^[a-f0-9]{64}$/i.test(data.sha256)) return data;
-    } catch { /* Try the next known manifest. */ }
-  }
-  return stable;
+    } catch { /* Other mirrors may still be available. */ }
+  }));
+  return manifests.reduce((best, item) =>
+    item && compare(item.version, best.version) > 0 ? item : best, stable);
 }
 
 export async function newestInstaller(forceRefresh = false) {
@@ -68,12 +72,15 @@ export async function newestInstaller(forceRefresh = false) {
       headers: { "User-Agent": "siqord-web" }, cache: "no-store", signal: AbortSignal.timeout(6000),
     }).then(async res => {
       if (!res.ok) throw new Error("Cannot read releases");
-      cached = selectInstaller(await res.json());
+      const selected = selectInstaller(await res.json());
+      if (selected === stable) throw new Error("No verified update asset");
+      cached = selected;
       expires = Date.now() + 180000;
       return cached;
     }).catch(async () => {
       expires = Date.now() + 60000;
-      if (!cached || cached === stable) cached = await manifestFallback();
+      const fallback = await manifestFallback();
+      if (!cached || compare(fallback.version, cached.version) > 0) cached = fallback;
       return cached;
     }).finally(() => { pending = undefined; });
   }

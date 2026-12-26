@@ -1329,7 +1329,7 @@ pub async fn desktop_install_update(
                 "-WindowStyle",
                 "Hidden",
                 "-Command",
-                &format!("Start-Sleep -Milliseconds 600; Start-Process -FilePath '{escaped}' -ArgumentList '/S'"),
+                &format!("Wait-Process -Id {} -Timeout 15 -ErrorAction SilentlyContinue; Start-Process -FilePath '{escaped}' -ArgumentList '/S','/UPDATE','/R'", std::process::id()),
             ])
             .spawn();
 

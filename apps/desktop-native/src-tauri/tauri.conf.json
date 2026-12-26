@@ -1,7 +1,7 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "siq",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "identifier": "app.siq.desktop.native",
   "build": {
     "beforeDevCommand": "pnpm run ui",
@@ -55,6 +55,7 @@
     "windows": {
       "nsis": {
         "installMode": "currentUser",
+        "installerHooks": "installer-hooks.nsh",
         "displayLanguageSelector": false
       }
     },
