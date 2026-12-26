@@ -476,10 +476,13 @@ function WorkspaceInner({
   useEffect(() => {
     if (viewMode !== "server" || isStageMaximized || !isSiqotifyInstalled) setMusicOpen(false);
   }, [viewMode, isStageMaximized, isSiqotifyInstalled]);
+  // A temporary LiveKit reconnect is still the same room. Clearing it selects Solo.
+  const inMusicRoom =
+    voice.connectionState === ConnectionState.Connected ||
+    voice.connectionState === ConnectionState.Reconnecting ||
+    voice.connectionState === ConnectionState.SignalReconnecting;
   const music = useChannelMusic(
-    isSiqotifyInstalled &&
-      voice.connectionState === ConnectionState.Connected &&
-      voice.activeChannel?.serverId
+    isSiqotifyInstalled && inMusicRoom && voice.activeChannel?.serverId
       ? voice.activeChannel
       : null,
     voice.isDeafened,
@@ -500,6 +503,8 @@ function WorkspaceInner({
     if (!isSiqotifyInstalled) return;
     setChatId(null);
     musicTrigger.current = document.activeElement as HTMLElement;
+    // Select the widget's session before opening, without porting a personal track.
+    if (channel && channel.id === music.channel?.id) setMusicMode("channel");
     setMusicPreview(channel);
     setMobileMembersOpen(false);
     setMobileMenuOpen(false);

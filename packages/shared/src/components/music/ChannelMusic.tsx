@@ -252,6 +252,10 @@ export function MusicPanel({ music: m, open, close, preview, join, userId }: Pan
     setConfirm(false);
   }
   useEffect(() => {
+    // A channel widget can be clicked while this panel is already showing a search.
+    if (preview) show("Playing");
+  }, [preview]);
+  useEffect(() => {
     try {
       setFavorites(JSON.parse(localStorage.getItem(savedKey) || "[]"));
     } catch {
@@ -561,7 +565,7 @@ export function MusicPanel({ music: m, open, close, preview, join, userId }: Pan
             onClick={() => m.setMode("solo")}
           >
             <Headphones size={12} aria-hidden="true" />
-            Solo
+            Switch to Solo
           </button>
         ) : (
           <button
