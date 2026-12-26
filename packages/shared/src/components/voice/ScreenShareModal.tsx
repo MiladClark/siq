@@ -15,6 +15,7 @@ import {
 import { AnimatePresence, motion } from "motion/react";
 import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
+import { RESOLUTIONS, FRAME_RATES, RECOMMENDED_MBPS } from "../../lib/screen-quality";
 import { useVoice } from "@siq/shared/components/voice/VoiceProvider";
 import { SelectDropdown } from "../ui/SelectDropdown";
 import { CapsuleSlider } from "@siq/shared/components/ui/CapsuleSlider";
@@ -40,28 +41,12 @@ interface ScreenShareModalProps {
 
 type Surface = "monitor" | "window";
 
-const RESOLUTIONS: Array<{ id: ScreenResolutionOption; label: string }> = [
-  { id: "720p", label: "720p" },
-  { id: "1080p", label: "1080p" },
-  { id: "1440p", label: "1440p" },
-  { id: "2160p", label: "4K" },
-  { id: "source", label: "Native" },
-];
-const FRAME_RATES: ScreenFpsOption[] = [15, 30, 60];
 const CODECS: Array<{ id: ScreenCodecOption; label: string }> = [
   { id: "h264", label: "H.264" },
   { id: "vp9", label: "VP9" },
   { id: "vp8", label: "VP8" },
 ];
 
-/** Bitrate that keeps the picture clean for a given size and frame rate (Mbps) */
-const RECOMMENDED_MBPS: Record<ScreenResolutionOption, Record<ScreenFpsOption, number>> = {
-  "720p": { 15: 2, 30: 3, 60: 5 },
-  "1080p": { 15: 3, 30: 5, 60: 8 },
-  "1440p": { 15: 5, 30: 8, 60: 12 },
-  "2160p": { 15: 8, 30: 14, 60: 22 },
-  source: { 15: 8, 30: 14, 60: 22 },
-};
 const MIN_MBPS = 1;
 const MAX_MBPS = 30;
 
