@@ -12,26 +12,14 @@ import {
 } from "drizzle-orm/pg-core";
 
 import type { MusicState } from "@siq/shared/lib/channel-music";
+import type { RolePermissions } from "@siq/shared/lib/types";
+export type { RolePermissions } from "@siq/shared/lib/types";
 
 export interface MessageAttachment {
   url: string;
   name: string;
   contentType: string;
   size: number;
-}
-
-export interface RolePermissions {
-  administrator?: boolean;
-  manageServer?: boolean;
-  manageChannels?: boolean;
-  manageRoles?: boolean;
-  createInvites?: boolean;
-  kickMembers?: boolean;
-  muteMembers?: boolean;
-  manageMessages?: boolean;
-  sendMessages?: boolean;
-  connectVoice?: boolean;
-  streamScreen?: boolean;
 }
 
 export const users = pgTable("users", {

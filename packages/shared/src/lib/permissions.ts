@@ -5,20 +5,7 @@ import type {
   ServerDetail,
 } from "@siq/shared/lib/types";
 
-export interface EffectivePermissions {
-  administrator: boolean;
-  manageServer: boolean;
-  manageChannels: boolean;
-  manageRoles: boolean;
-  createInvites: boolean;
-  kickMembers: boolean;
-  muteMembers: boolean;
-  moveMembers: boolean;
-  manageMessages: boolean;
-  sendMessages: boolean;
-  connectVoice: boolean;
-  streamScreen: boolean;
-}
+export type EffectivePermissions = Required<RolePermissions>;
 
 export const ALL_PERMISSIONS_TRUE: EffectivePermissions = {
   administrator: true,

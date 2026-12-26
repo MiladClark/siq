@@ -1,4 +1,5 @@
 import { asc, eq, isNull, sql } from "drizzle-orm";
+import { ALL_PERMISSIONS_TRUE, EMPTY_PERMISSIONS } from "@siq/shared/lib/permissions";
 import { getDb, isDatabaseConfigured } from "@/db";
 import {
   channelCategories,
@@ -14,32 +15,11 @@ import {
 let ensuredPromise: Promise<void> | null = null;
 
 export const DEFAULT_EVERYONE_PERMISSIONS = {
-  administrator: false,
-  manageServer: false,
-  manageChannels: false,
-  manageRoles: false,
+  ...EMPTY_PERMISSIONS,
   createInvites: true,
-  kickMembers: false,
-  muteMembers: false,
-  manageMessages: false,
-  sendMessages: true,
-  connectVoice: true,
-  streamScreen: true,
 };
 
-export const ADMIN_ROLE_PERMISSIONS = {
-  administrator: true,
-  manageServer: true,
-  manageChannels: true,
-  manageRoles: true,
-  createInvites: true,
-  kickMembers: true,
-  muteMembers: true,
-  manageMessages: true,
-  sendMessages: true,
-  connectVoice: true,
-  streamScreen: true,
-};
+export const ADMIN_ROLE_PERMISSIONS = ALL_PERMISSIONS_TRUE;
 
 /** Idempotently ensures ALL Phase 1-4 tables, columns, and default-server data migration
  *  exist cleanly on both local Docker Postgres and Production Neon Postgres with zero data loss. */

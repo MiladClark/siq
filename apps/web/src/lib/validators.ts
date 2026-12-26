@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { RolePermissions } from "@siq/shared/lib/types";
 
 const mediaUrlSchema = z
   .string()
@@ -259,11 +260,12 @@ export const rolePermissionsSchema = z.object({
   createInvites: z.boolean().optional(),
   kickMembers: z.boolean().optional(),
   muteMembers: z.boolean().optional(),
+  moveMembers: z.boolean().optional(),
   manageMessages: z.boolean().optional(),
   sendMessages: z.boolean().optional(),
   connectVoice: z.boolean().optional(),
   streamScreen: z.boolean().optional(),
-});
+} satisfies Record<keyof RolePermissions, z.ZodOptional<z.ZodBoolean>>);
 
 export const createRoleSchema = z.object({
   name: z.string().trim().min(1, "Role name is required.").max(48),

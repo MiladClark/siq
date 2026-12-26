@@ -5,6 +5,7 @@ import { roles } from "@/db/schema";
 import { getCurrentUser } from "@/lib/auth";
 import { getServerMemberPermissions } from "@/lib/server-auth";
 import { updateRoleSchema } from "@/lib/validators";
+import { loadUserServers } from "@/lib/workspace-data";
 
 export async function PATCH(
   request: Request,
@@ -67,7 +68,7 @@ export async function PATCH(
       .where(eq(roles.id, roleId))
       .returning();
 
-    return NextResponse.json({ role: updated });
+    return NextResponse.json({ role: updated, servers: await loadUserServers(user.id) });
   } catch (error) {
     console.error("[roles PATCH]", error);
     return NextResponse.json({ error: "Failed to update role." }, { status: 500 });
