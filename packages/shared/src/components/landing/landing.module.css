@@ -6,7 +6,7 @@
   --accent: #ff9159;
   --on: #251309;
   --line: color-mix(in srgb, var(--ink) 12%, transparent);
-  --width: min(1320px, 90%);
+  --width: min(1220px, 89%);
   overflow-x: clip;
   --nav: 96px;
   --radius: 26px;
@@ -118,15 +118,32 @@
   min-height:100svh;
   margin-top:calc(-1 * var(--nav));
   padding-block:calc(36px + var(--nav)) 72px;
-  grid-template-columns:minmax(0,.82fr) minmax(0,1.24fr);
-  gap:5%;
 }
-.intro {position:relative}
-.hero::before {content:"";position:absolute;inset:-10% auto 0 -24%;width:105%;background:radial-gradient(ellipse closest-side,#ff884c26,transparent 85%);pointer-events:none;z-index:-1}
-.page[dir=ltr] .hero::before {left:auto;right:-24%}
-.waves {position:absolute;pointer-events:none;z-index:-1;top:23%;height:61%;left:-24vw;width:105vw;color:var(--accent);opacity:.21;mask-image:linear-gradient(to right,black 50%,transparent 82%)}
-.page[dir=ltr] .waves {left:auto;right:-24vw;scale:-1 1}
-.collage {min-width:0;direction:ltr}
+.collage {
+  direction: ltr;
+  isolation: isolate;
+  position: relative;
+  overflow: hidden;
+  border-radius: var(--radius);
+  min-width: 0;
+  height: clamp(490px, calc(88svh - var(--nav)), 760px);
+  max-height: 54vw;
+  background: radial-gradient(ellipse at 32% 44%, #ffdfbb 0%, #ffa161 22%, transparent 60%),
+    radial-gradient(ellipse at 78% 75%, #ef6120, transparent 61%), linear-gradient(145deg, #6d2c1e, #e0531c 42%, #381713 97%);
+}
+.waves { position: absolute; inset: 0; width: 100%; height: 100%; color: #ffebcf; z-index: -1; }
+.collage::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px #ffffff24;
+}
+.collage .desktop { position: absolute; left: 11%; top: 14%; width: 128%; border: 3px solid #302623; }
+.collage .phone { position: absolute; width: 36%; left: 6%; bottom: 7%; border: 5px solid #191818; border-radius: 24px; }
+.desktop button[aria-expanded=false] { left: 9px; right: auto; }
+.music { max-width: 328px; }
 
 .release {
   direction: ltr;
@@ -206,7 +223,7 @@
 .chapters { display: grid; grid-template-columns: .65fr 1.5fr; gap: 6%; align-items: center; }
 .preview,.mobile {min-height:min(67svh,630px)}
 .mobile {background:radial-gradient(ellipse at 50% 0,#fe975b,transparent 69%),#381e18}
-.mobile > div {max-width:320px;padding:18px;height:min(66svh,540px);min-height:420px;box-shadow:0 22px 64px #130b0766,0 0 0 6px #1c1917;border-radius:24px}
+.mobile > div {max-width:320px;box-shadow:0 22px 64px #130b0766,0 0 0 6px #1c1917;border-radius:24px}
 .info, .legacy { gap: 10px; color: var(--muted); font-size: 12px; width: fit-content; }
 .info { min-height: 42px; }
 .legacy { min-height: 44px; margin-top: 15px; text-decoration: underline; text-underline-offset: 4px; }
@@ -262,9 +279,10 @@
   .intro, .copy { max-width: 610px; }
   .page :is(.intro,.copy,.chapters) p {max-width:62ch;text-wrap:wrap}
   .page main :is(h1,h2,h3) {text-wrap:pretty}
-  .collage {width:min(100%,680px);margin:auto}
+  .collage { width: min(100%, 680px); margin: auto; height: min(68vw, 510px); max-height: none; }
+  .collage .desktop { top: 10%; width: 105%; left: 12%; }
+  .collage .phone { width: 30%; bottom: 7%; }
   .preview, .stage, .mobile {min-height:0; padding:7%}
-  .waves {width:165vw;top:31%;left:-30vw;mask-image:none}
   .hero {grid-template-rows:auto auto}
   .release { margin-bottom: 4px; }
   .actions, .copy .cta { margin-top: 22px; }
@@ -285,6 +303,9 @@
   .cta { width: 100%; min-height: 46px; }
   .preview, .stage {padding:20px 10px}
   .mobile {padding:32px 19px}
+  .collage { height: max(235px, 82vw); }
+  .collage .desktop { left: 7%; top: 10%; width: 133%; border-width: 2px; border-radius: 10px; }
+  .collage .phone { width: 33%; border: 3px solid #201e1c; border-radius: 14px; }
   .galleryHead, .pinned { gap: 24px; }
   .gallery .tabs button { padding-inline: 3px; }
   .galleryHead .tabs { width: 100%; }

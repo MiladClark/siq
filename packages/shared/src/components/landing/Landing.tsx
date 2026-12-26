@@ -7,17 +7,17 @@ import {
 } from "lucide-react";
 import { motion, useReducedMotion } from "motion/react";
 import { SiqordWordmark, markAppReady } from "../ui/SplashScreen";
-import { Chat, VoicePreview } from "./VoicePreview";
-import { NoisePreview, QueuePreview, ScreenPreview, ServerPreview } from "./FeaturePreviews";
-import { NOISE_ENGINES } from "../../lib/noise-engines";
+import { AppFrame } from "./AppFrame";
+import { ServerPreview } from "./FeaturePreviews";
 import { registerPwaServiceWorker } from "../../lib/pwa-voice";
 import { latestSetup, useDesktopRelease } from "../../lib/use-desktop-release";
 import s from "./landing.module.css";
 
 function Waves() {
-  return <svg className={s.waves} viewBox="0 0 1000 460" preserveAspectRatio="none" aria-hidden="true">
-    {Array.from({length:36}, (_,i) => <path key={i} fill="none" stroke="currentColor" strokeWidth=".9"
-      d={`M-10 ${125+i*4} C160 ${520-i*7} 220 ${-150+i*5} 420 ${230+i*4} S700 ${110-i*6} 820 ${190+i*2} S950 320 1020 ${200+i*3}`} />)}
+  return <svg className={s.waves} viewBox="0 0 720 760" preserveAspectRatio="none" aria-hidden="true">
+    {Array.from({ length: 46 }, (_, i) => <path key={i} fill="none" stroke="currentColor"
+      strokeWidth={i % 11 ? 1 : 2} opacity={.14 + i * .011}
+      d={`M-50 ${400 + 6 * i} C200 ${590 - i * 14} 250 ${-220 + i * 8} 460 ${148 + i * 2} S720 ${200 + i * 12} 830 24`} />)}
   </svg>;
 }
 
@@ -28,9 +28,6 @@ export function Landing({ stable, language }: { stable: string; language: "fa" |
   const [menu, setMenu] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const [tab, setTab] = useState(0);
-  const [engine, setEngine] = useState(NOISE_ENGINES[0]);
-  const [frame, setFrame] = useState(3);
-  const [queue, setQueue] = useState(["Tehran Nights", "Morning Run", "After Hours"]);
   const [active, setActive] = useState("intro");
   const [scrolled, setScrolled] = useState(false);
   const reduced = useReducedMotion();
@@ -139,7 +136,6 @@ export function Landing({ stable, language }: { stable: string; language: "fa" |
     </header>
     <main inert={menu}>
       <section className={s.hero} id="intro" data-enter="">
-        <Waves />
         <div className={s.intro}>
           <a className={s.release} href="#downloads"><AudioLines size={17} />Siqord {version}<ChevronDown size={14} /></a>
           <h1>{t("چت صوتی برای", "Voice chat for")}<br /><em>{t("رفقای همیشگی", "your people.")}</em></h1>
@@ -153,7 +149,11 @@ export function Landing({ stable, language }: { stable: string; language: "fa" |
           </div>
         </div>
         <div className={s.collage}>
-          <VoicePreview fa={fa} engine={engine.name} frame={frame} song={queue[0]}/>
+          <Waves />
+          <AppFrame className={s.desktop} view="chat" width={1150} height={720} eager
+            fa={fa} title={t("سیکورد دسکتاپ", "Siqord desktop")} />
+          <AppFrame className={s.phone} view="lounge" width={390} height={610} eager
+            fa={fa} title={t("چنل صوتی موبایل", "Mobile voice channel")} />
         </div>
       </section>
       <section id="voice" className={s.feature}>
@@ -163,7 +163,7 @@ export function Landing({ stable, language }: { stable: string; language: "fa" |
           <p>{t("صدای فن و کلیدهای کیبورد رو روی دستگاه خودت کم کن. توی تست میکروفون، صدای خام رو با خروجی فیلتر مقایسه کن.", "Cut fan noise and keyboard clicks on your own device. Use the mic test to compare your raw voice with the filtered signal.")}</p>
           <p>{t("برای بازی سنگین، فیلتر سبک RNNoise رو انتخاب کن. برای محیط شلوغ، روی ویندوز حالت Ultra رو امتحان کن.", "Try RNNoise when a game needs the extra processing power. For a noisy space, try Ultra on Windows.")}</p>
         </div>
-        <div className={s.stage}><NoisePreview engine={engine} onChange={setEngine}/></div>
+        <div className={s.stage}><AppFrame view="voice" width={1020} height={720} fa={fa} title={links[1][1]} /></div>
       </section>
       <section id="screen" className={s.feature}>
         <div className={s.copy}>
@@ -171,7 +171,7 @@ export function Landing({ stable, language }: { stable: string; language: "fa" |
           <h2>{t("لحظهٔ آخر بازی رو با هم ببینین", "Watch the last round together")}</h2>
           <p>{t("یک پنجره یا کل صفحه رو با صدا به اشتراک بذار. کیفیت پخش رو با سرعت اینترنتت تنظیم کن، تا ۶۰ فریم در ثانیه روی دستگاه‌های سازگار.", "Share a window or your whole screen with sound. Match the quality to your connection, up to 60 frames per second on supported devices.")}</p>
         </div>
-        <div className={s.stage}><ScreenPreview/></div>
+        <div className={s.stage}><AppFrame view="share" width={740} height={640} fa={fa} title={links[2][1]} /></div>
       </section>
       <section id="space" className={s.gallery}>
         <div className={s.pinned}>
@@ -183,7 +183,7 @@ export function Landing({ stable, language }: { stable: string; language: "fa" |
           </div>
           <div className={s.chapters}>
             <div aria-live="polite"><h3>{chapter.title}</h3><p>{chapter.text}</p></div>
-            <div className={s.preview}><ServerPreview tab={tab} fa={fa} frame={frame} changeFrame={setFrame}/></div>
+            <div className={s.preview}><ServerPreview tab={tab} title={chapter.label} fa={fa} /></div>
           </div>
         </div>
       </section>
@@ -195,7 +195,7 @@ export function Landing({ stable, language }: { stable: string; language: "fa" |
           <p>{t("با افزونهٔ Game Activity در ویندوز می‌تونی به رفقات نشون بدی مشغول چه بازی‌ای هستی. نمایش بازی دست خودته.", "With Game Activity for Windows, friends can see what you’re playing. Turn sharing off whenever you want.")}</p>
         </div>
         <div className={s.stage}>
-          <QueuePreview queue={queue} onChange={setQueue}/>
+          <AppFrame className={s.music} view="music" width={368} height={620} fa={fa} title="Siqotify" />
         </div>
       </section>
       <section id="downloads" className={s.downloads}>
@@ -214,7 +214,7 @@ export function Landing({ stable, language }: { stable: string; language: "fa" |
             {t("دانلود نسخهٔ قدیمی ویندوز", "Legacy Windows installer")} <bdi>v{stable}</bdi>
           </a>}
         </div>
-        <div className={s.mobile}><Chat mobile fa={fa}/></div>
+        <div className={s.mobile}><AppFrame view="chat" width={390} height={766} fa={fa} title={t("سیکورد موبایل", "Siqord mobile")} /></div>
       </section>
     </main>
     <footer inert={menu} className={s.footer}><SiqordWordmark /><span dir="ltr">Designed by Clark</span><a href="#top">{t("بالای صفحه", "Back to top")}<ArrowUp size={16} /></a></footer>
