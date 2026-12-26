@@ -1,6 +1,6 @@
 {
   "name": "@siq/desktop-native",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "private": true,
   "scripts": {
     "ui": "next build && siq-sync-assets out --desktop-clean",
