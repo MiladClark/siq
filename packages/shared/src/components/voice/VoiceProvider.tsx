@@ -448,6 +448,7 @@ export function VoiceProvider({
 }) {
   const notify = useSystemNotify();
   const roomRef = useRef<Room | null>(null);
+  const canStreamVideoRef = useRef(true);
   const nativeActiveRef = useRef<boolean>(false);
   const nativeSeenIcePingRef = useRef<boolean>(false);
   const switchingRef = useRef<boolean>(false);
@@ -2358,6 +2359,8 @@ export function VoiceProvider({
         ]);
         if (attemptId !== joinAttemptIdRef.current) return;
         if (!response.ok) throw new Error(data.error ?? "Could not connect to voice server.");
+        canStreamVideoRef.current = data.canStreamVideo !== false;
+        const startWithVideo = canStreamVideoRef.current && Boolean(options?.startWithVideo);
 
         try {
           const parsedUrl = new URL(data.url);
@@ -2401,7 +2404,7 @@ export function VoiceProvider({
             packetLossRecovery: currentAudio.packetLossRecovery,
             startMuted,
             deafened: isDeafenedRef.current,
-            startWithVideo: Boolean(options?.startWithVideo),
+            startWithVideo,
             userVolumes,
           });
           if (attemptId !== joinAttemptIdRef.current) {
@@ -2672,7 +2675,7 @@ export function VoiceProvider({
               await localTrack.mute().catch(() => {});
             }
           }
-          if (options?.startWithVideo) {
+          if (startWithVideo) {
             await room.localParticipant
               .setCameraEnabled(true, {
                 resolution: VideoPresets.h720.resolution,
@@ -2849,6 +2852,10 @@ export function VoiceProvider({
   }, [isDeafened, isMuted, syncParticipants]);
 
   const toggleCamera = useCallback(async () => {
+    if (!canStreamVideoRef.current && !isCameraOn) {
+      setError("Your roles don't allow camera video in this server.");
+      return;
+    }
     const native = voiceControls?.nativeEngine;
     if (native) {
       if (!nativeActiveRef.current) return;
@@ -2979,6 +2986,10 @@ export function VoiceProvider({
 
   const enableCameraWithFacing = useCallback(
     async (facing: CameraFacingMode): Promise<boolean> => {
+      if (!canStreamVideoRef.current) {
+        setError("Your roles don't allow camera video in this server.");
+        return false;
+      }
       const native = voiceControls?.nativeEngine;
       if (native) {
         if (!nativeActiveRef.current) return false;
@@ -3052,6 +3063,10 @@ export function VoiceProvider({
       override?: Partial<ScreenShareConfig>,
       opts?: { surface?: "monitor" | "window"; nativeTarget?: NativeScreenShareTarget; forceSwitchSource?: boolean }
     ): Promise<boolean> => {
+      if (!canStreamVideoRef.current) {
+        setError("Your roles don't allow screen sharing in this server.");
+        return false;
+      }
       const cfg: ScreenShareConfig = { ...screenShareConfig, ...(override ?? {}) };
       if (isUpdatingScreenShareRef.current) return false;
       const wasSharing = localIsScreenSharingRef.current;

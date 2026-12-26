@@ -1,4 +1,4 @@
-import { AccessToken, RoomServiceClient } from "livekit-server-sdk";
+import { AccessToken, RoomServiceClient, TrackSource } from "livekit-server-sdk";
 import {
   pickAvatarColor,
   type VoiceOccupancyMap,
@@ -39,6 +39,7 @@ export async function createLiveKitRoomToken(params: {
   avatarUrl: string | null;
   bannerUrl: string | null;
   role: "admin" | "member";
+  canStreamVideo: boolean;
 }): Promise<string> {
   const apiKey = process.env.LIVEKIT_API_KEY?.trim();
   const apiSecret = process.env.LIVEKIT_API_SECRET?.trim();
@@ -63,6 +64,7 @@ export async function createLiveKitRoomToken(params: {
     roomJoin: true,
     room: params.roomName,
     canPublish: true,
+    canPublishSources: params.canStreamVideo ? undefined : [TrackSource.MICROPHONE],
     canSubscribe: true,
     canPublishData: true,
     // lets the client publish its deafen state as a participant attribute

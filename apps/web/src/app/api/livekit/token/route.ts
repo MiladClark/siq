@@ -57,6 +57,7 @@ export async function POST(request: Request) {
       const roomName = `dm-${conv.id}`;
       const token = await createLiveKitRoomToken({
         roomName,
+        canStreamVideo: true,
         userId: user.id,
         displayName: user.displayName,
         username: user.username,
@@ -91,6 +92,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Voice channel not found." }, { status: 404 });
     }
 
+    let canStreamVideo = true;
     if (channel.serverId) {
       const { isMember, permissions, assignedRoleIds } =
         await getServerMemberPermissions(channel.serverId, user.id);
@@ -109,6 +111,7 @@ export async function POST(request: Request) {
         );
       }
 
+      canStreamVideo = permissions.streamScreen;
       const canAccess = canUserAccessChannel({
         channel: {
           isPrivate: Boolean(channel.isPrivate),
@@ -128,6 +131,7 @@ export async function POST(request: Request) {
 
     const token = await createLiveKitRoomToken({
       roomName: channel.slug,
+      canStreamVideo,
       userId: user.id,
       displayName: user.displayName,
       username: user.username,
@@ -139,6 +143,7 @@ export async function POST(request: Request) {
 
     return NextResponse.json({
       token,
+      canStreamVideo,
       url: process.env.NEXT_PUBLIC_LIVEKIT_URL!.trim(),
       roomName: channel.slug,
       channelName: channel.name,
