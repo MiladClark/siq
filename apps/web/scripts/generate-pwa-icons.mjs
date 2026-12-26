@@ -1,20 +1,29 @@
-// Generates the monochrome PWA icons from the full-colour logo:
-//   public/icons/badge-96.png        -> Android status-bar notification icon (white on transparent)
-//   public/icons/icon-monochrome-512.png -> manifest "monochrome" icon (themed launcher icons)
+// Compile the same SIQ artwork used for desktop, Android and the installed PWA.
 // Run: node apps/web/scripts/generate-pwa-icons.mjs
 import { createRequire } from "node:module";
-import { readdirSync } from "node:fs";
-import { join, dirname } from "node:path";
-import { fileURLToPath } from "node:url";
+import { join } from "node:path";
 
-const here = dirname(fileURLToPath(import.meta.url));
-const root = join(here, "..", "..", "..");
-const pnpmDir = join(root, "node_modules", ".pnpm");
-const sharpDir = readdirSync(pnpmDir).find((d) => d.startsWith("sharp@"));
-const sharp = createRequire(join(pnpmDir, sharpDir, "node_modules", "sharp", "package.json"))("sharp");
+const require = createRequire(import.meta.url);
+const sharp = createRequire(require.resolve("next/package.json"))("sharp");
+const artwork = join(import.meta.dirname, "../../desktop-native/src-tauri/icons/app-icon.svg");
+const out = join(import.meta.dirname, "../public/icons");
 
-const src = join(here, "..", "public", "icons", "icon-512.png");
-const out = join(here, "..", "public", "icons");
+// Leave a safe margin for OS masks and provide an opaque background on iOS.
+for (const [file, size, padding] of [
+  ["icon-192.png", 192, 0],
+  ["icon-512.png", 512, 0],
+  ["apple-touch-icon.png", 180, 25],
+  ["icon-maskable-512.png", 512, 72],
+]) {
+  const icon = sharp(artwork).resize(size - 2 * padding);
+  if (padding) {
+    const background = "#101012";
+    icon.flatten({ background }).extend({ top: padding, right: padding, bottom: padding, left: padding, background });
+  }
+  await icon.png().toFile(join(out, file));
+}
+
+const src = join(out, "icon-512.png");
 
 // Letters of the logo only (skip the rounded frame), keep bright pixels, paint them white.
 const crop = { left: 40, top: 130, width: 435, height: 250 };

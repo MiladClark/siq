@@ -1,11 +1,12 @@
 /* siqord: no account, message or authenticated navigation data is cached. */
-const CACHE = "siqord-pwa-v3";
+const CACHE = "siqord-pwa-v4";
 const CALL = "siq-voice-call";
 
 self.addEventListener("install", (event) => {
   event.waitUntil((async () => {
     const cache = await caches.open(CACHE);
-    await cache.addAll(["/offline.html", "/icons/icon-192.png", "/icons/badge-96.png"]);
+    const assets = ["/offline.html", "/icons/icon-192.png", "/icons/badge-96.png"];
+    await cache.addAll(assets.map(url => new Request(url, { cache: "reload" })));
     await self.skipWaiting();
   })());
 });

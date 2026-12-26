@@ -70,7 +70,7 @@ function worker(maxActions = 3) {
     },
   };
   const caches = {
-    keys: async () => ["other-app", "siqord-pwa-v2", "siqord-pwa-v3"],
+    keys: async () => ["other-app", "siqord-pwa-v2", "siqord-pwa-v3", "siqord-pwa-v4"],
     delete: async (key) => deleted.push(key),
     match: async (key) => key,
   };
@@ -138,7 +138,7 @@ test("no action support, a closed tab and rapid leave are safe", async () => {
 test("only navigation gets offline HTML and unrelated caches survive", async () => {
   const w = worker();
   await w.fire("activate");
-  assert.deepEqual(w.deleted, ["siqord-pwa-v2"]);
+  assert.deepEqual(w.deleted, ["siqord-pwa-v2", "siqord-pwa-v3"]);
   const request = (path) => w.fire("fetch", {
     request: { url: "https://example.test" + path, method: "GET", mode: "navigate" },
   });
