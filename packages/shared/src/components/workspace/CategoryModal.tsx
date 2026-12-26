@@ -6,6 +6,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { FormEvent, useEffect, useState } from "react";
 import { useSystemNotify } from "@siq/shared/components/ui/NotificationCenter";
 import { useDialogEscape } from "@siq/shared/lib/use-dialog-escape";
+import { SettingsSaveBar } from "./SettingsSaveBar";
 import type { CategoryItem } from "@siq/shared/lib/types";
 
 const HEADER_TILE =
@@ -102,9 +103,9 @@ export function CategoryModal({
             exit={{ opacity: 0, scale: 0.97, y: 8 }}
             transition={{ type: "spring", stiffness: 420, damping: 32 }}
             onClick={(e) => e.stopPropagation()}
-            className="siq-glass siq-edge-light relative w-full max-w-sm overflow-hidden rounded-3xl"
+            className="siq-glass siq-edge-light relative flex max-h-[calc(100dvh-2rem)] w-full flex-col max-w-sm overflow-hidden rounded-3xl"
           >
-            <div className="flex items-center justify-between gap-3 border-b border-white/[0.06] bg-gradient-to-b from-white/[0.035] to-transparent px-5 py-4">
+            <div className="flex shrink-0 items-center justify-between gap-3 border-b border-white/[0.06] bg-gradient-to-b from-white/[0.035] to-transparent px-5 py-4">
               <div className="flex min-w-0 items-center gap-3">
                 <span className={HEADER_TILE}>
                   <FolderPlus className="h-4 w-4" />
@@ -123,7 +124,11 @@ export function CategoryModal({
               </button>
             </div>
 
-            <form onSubmit={handleSubmit} className="space-y-4 p-5">
+            <form
+              id="settings-category"
+              onSubmit={handleSubmit}
+              className="min-h-0 space-y-4 overflow-y-auto overscroll-contain p-5"
+            >
               <div className="space-y-2">
                 <label htmlFor="cat-name" className="block text-xs font-semibold text-zinc-300">
                   Category name
@@ -140,24 +145,17 @@ export function CategoryModal({
                   className={FIELD}
                 />
               </div>
-
-              <div className="-mx-5 -mb-5 flex justify-end gap-2 border-t border-white/[0.06] bg-black/20 px-5 py-4">
-                <button
-                  type="button"
-                  onClick={onClose}
-                  className="siq-press rounded-xl border border-white/[0.09] bg-white/[0.03] px-4 py-2 text-xs font-semibold text-zinc-300 hover:border-white/[0.16] hover:bg-white/[0.06] hover:text-zinc-100"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={saving || !name.trim()}
-                  className="siq-cta !rounded-xl px-5 py-2 text-xs disabled:cursor-not-allowed disabled:opacity-50"
-                >
-                  {saving ? "Saving..." : editingCategory ? "Rename" : "Create"}
-                </button>
-              </div>
             </form>
+            <SettingsSaveBar
+              label={editingCategory ? "Rename" : "Create Category"}
+              form="settings-category"
+              saving={saving}
+              disabled={!name.trim()}
+            >
+              <button type="button" className="siq-btn siq-btn-ghost pointer-coarse:h-12" onClick={onClose}>
+                Cancel
+              </button>
+            </SettingsSaveBar>
           </motion.div>
         </motion.div>
       )}

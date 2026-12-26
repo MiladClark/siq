@@ -3,17 +3,15 @@
 import { apiFetch, mediaUrl } from "@/lib/client-api";
 import {
   Ban,
-  Check,
   Image as ImageIcon,
   Palette,
-  RotateCcw,
   Sparkles,
   Type,
   Wand2,
 } from "lucide-react";
 import { ColorPicker } from "../ui/ColorPicker";
 import { ProfileDock } from "./ProfileDock";
-import { useCallback, useEffect, useState } from "react";
+import { type Dispatch, type SetStateAction, useCallback, useEffect, useState } from "react";
 import { Avatar } from "@siq/shared/components/ui/Avatar";
 import {
   NameplateLayer,
@@ -44,8 +42,8 @@ type StyleSubTab = "nameplate" | "avatarDecoration" | "profileEffect" | "display
 
 interface ProfileStyleTabProps {
   user: PrivateUser;
-  onUserUpdated: (user: PrivateUser) => void;
-  onNotify: (msg: { kind: "success" | "error"; title: string; message: string }) => void;
+  draft: UserProfileStyle;
+  setDraft: Dispatch<SetStateAction<UserProfileStyle>>;
 }
 
 const SUB_TABS: ReadonlyArray<{ id: StyleSubTab; label: string; icon: typeof Sparkles }> = [
@@ -58,19 +56,13 @@ const SUB_TABS: ReadonlyArray<{ id: StyleSubTab; label: string; icon: typeof Spa
 
 export function ProfileStyleTab({
   user,
-  onUserUpdated,
-  onNotify,
+  draft,
+  setDraft,
 }: ProfileStyleTabProps) {
   const animationsOn = useUiAnimationsEnabled();
   const [subTab, setSubTab] = useState<StyleSubTab>("nameplate");
-  const [draft, setDraft] = useState<UserProfileStyle>(() => ({ ...(user.profileStyle ?? {}) }));
-  const [saving, setSaving] = useState(false);
   const [hoverPreview, setHoverPreview] = useState(true);
   const [bankItems, setBankItems] = useState<BankCosmeticItem[]>([]);
-
-  useEffect(() => {
-    setDraft({ ...(user.profileStyle ?? {}) });
-  }, [user.id, user.profileStyle]);
 
   const loadBank = useCallback(async () => {
     try {
@@ -86,35 +78,6 @@ export function ProfileStyleTab({
   useEffect(() => {
     void loadBank();
   }, [loadBank]);
-
-  const handleSave = async () => {
-    setSaving(true);
-    try {
-      const res = await apiFetch("/api/auth/me", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ profileStyle: draft }),
-      });
-      const data = (await res.json().catch(() => ({}))) as { user?: PrivateUser; error?: string };
-      if (!res.ok || !data.user) {
-        throw new Error(data.error || "Could not save profile style.");
-      }
-      onUserUpdated(data.user);
-      onNotify({
-        kind: "success",
-        title: "Profile Style Saved",
-        message: "Your new look is now live across every server.",
-      });
-    } catch (err) {
-      onNotify({
-        kind: "error",
-        title: "Save Failed",
-        message: err instanceof Error ? err.message : "Could not save profile style.",
-      });
-    } finally {
-      setSaving(false);
-    }
-  };
 
   const activeSlot =
     subTab === "nameplate" || subTab === "avatarDecoration" || subTab === "profileEffect"
@@ -636,34 +599,6 @@ export function ProfileStyleTab({
               </div>
             </div>
           </div>
-        </div>
-      </div>
-
-      {/* Sticky bottom Save / Reset bar */}
-      <div className="sticky -bottom-4 z-20 -mx-4 flex items-center justify-between gap-3 border-t border-white/[0.08] bg-[#141418]/95 px-4 py-3 shadow-[0_-8px_24px_rgba(0,0,0,0.45)] backdrop-blur-md md:-bottom-6 md:-mx-7 md:px-7">
-        <span className="truncate text-[11.5px] text-zinc-400">
-          {activeSlot === "avatarDecoration"
-            ? `${builtInList.length} frames available`
-            : "Changes apply across all servers"}
-        </span>
-        <div className="flex shrink-0 items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setDraft({})}
-            className="inline-flex h-8 items-center gap-1.5 rounded-[var(--siq-r-sm)] bg-white/[0.06] px-3 text-[12px] font-medium text-zinc-300 transition-colors hover:bg-white/[0.12] hover:text-white"
-          >
-            <RotateCcw className="size-3.5" />
-            Reset
-          </button>
-          <button
-            type="button"
-            disabled={saving}
-            onClick={() => void handleSave()}
-            className="inline-flex h-8 items-center gap-1.5 rounded-[var(--siq-r-sm)] bg-emerald-500 px-4 text-[12px] font-semibold text-white transition-colors hover:bg-emerald-400 disabled:opacity-50"
-          >
-            <Check className="size-3.5" />
-            {saving ? "Saving..." : "Save Style"}
-          </button>
         </div>
       </div>
     </div>

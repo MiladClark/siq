@@ -84,7 +84,8 @@ import {
   type SiqVoiceTone,
 } from "@siq/shared/lib/siq-audio-worklet";
 import { getSoundPrefs, playSound, setSoundPrefs } from "@siq/shared/lib/sounds";
-import { AVATAR_PALETTE, type PrivateUser } from "@siq/shared/lib/types";
+import { AVATAR_PALETTE, type PrivateUser, type UserProfileStyle } from "@siq/shared/lib/types";
+import { SettingsSaveBar } from "./SettingsSaveBar";
 
 export type SettingsTab =
   | "account"
@@ -336,6 +337,7 @@ export function SettingsModal({
   onSignOut,
 }: SettingsModalProps) {
   const voice = useVoice();
+  const { refreshDevices } = voice;
   const notify = useSystemNotify();
   const confirm = useConfirm();
   const themePreset = APP_THEME_PRESETS.find((preset) => preset.id === appPrefs.theme)
@@ -357,6 +359,8 @@ export function SettingsModal({
     null
   );
   const [savingAccount, setSavingAccount] = useState(false);
+  const [styleDraft, setStyleDraft] = useState<UserProfileStyle>(user.profileStyle ?? {});
+  const [savingStyle, setSavingStyle] = useState(false);
 
   // Change password state
   const [currentPassword, setCurrentPassword] = useState("");
@@ -491,21 +495,20 @@ export function SettingsModal({
     accountDraftRef.current = { userId: user.id, initialTab };
     setTab(initialTab);
     setDisplayName(user.displayName);
+    setStyleDraft(user.profileStyle ?? {});
     setEmail(user.email ?? "");
     setBio(user.bio ?? "");
     setCustomActivity(user.customActivity ?? "");
     setAvatarColor(user.avatarColor);
     setAvatarUrl(user.avatarUrl);
     setBannerUrl(user.bannerUrl);
-    setAccountMsg(null);
-    setPasswordMsg(null);
     setCurrentPassword("");
     setNewPassword("");
     const sp = getSoundPrefs();
     setSoundEnabled(sp.enabled);
     setSoundVolume(sp.volume);
-    void voice.refreshDevices();
-  }, [open, initialTab, user, voice.refreshDevices]);
+    void refreshDevices();
+  }, [open, initialTab, user, refreshDevices]);
 
   // Escape closes only the topmost layer: the image cropper first, then the modal.
   // Nested dialogs that register themselves (confirm, dropdowns) consume Escape first.
@@ -659,7 +662,7 @@ export function SettingsModal({
         body: JSON.stringify(body),
       });
       const data = await res.json();
-      if (!res.ok) {
+      if (!res.ok || !data.user) {
         setAccountMsg({ type: "err", text: data.error ?? "Failed to update profile." });
       } else {
         onUserUpdated(data.user);
@@ -669,6 +672,38 @@ export function SettingsModal({
       setAccountMsg({ type: "err", text: "Network error while saving profile." });
     } finally {
       setSavingAccount(false);
+    }
+  }
+
+  async function handleSaveStyle() {
+    if (savingStyle) return;
+    setSavingStyle(true);
+    try {
+      const res = await apiFetch("/api/auth/me", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ profileStyle: styleDraft }),
+      });
+      const data = (await res.json().catch(() => ({}))) as { user?: PrivateUser; error?: string };
+      if (!res.ok || !data.user) {
+        throw new Error(data.error || "Could not save profile style.");
+      }
+      onUserUpdated(data.user);
+      notify({
+        source: "Profile Style",
+        kind: "success",
+        title: "Profile Style Saved",
+        message: "Your new look is now live across every server.",
+      });
+    } catch (err) {
+      notify({
+        source: "Profile Style",
+        kind: "error",
+        title: "Save Failed",
+        message: err instanceof Error ? err.message : "Could not save profile style.",
+      });
+    } finally {
+      setSavingStyle(false);
     }
   }
 
@@ -815,7 +850,7 @@ export function SettingsModal({
             </aside>
 
             {/* Right Content Pane */}
-            <div className="flex min-h-0 flex-1 flex-col">
+            <div className="flex min-h-0 min-w-0 flex-1 flex-col">
               {/* Top Content Header */}
               <div className="hidden h-16 shrink-0 items-center justify-between gap-3 border-b border-white/[0.06] bg-gradient-to-b from-white/[0.03] to-transparent px-7 md:flex">
                 <div className="flex min-w-0 items-center gap-3">
@@ -870,24 +905,13 @@ export function SettingsModal({
                   >
                     {/* PROFILE STYLE TAB */}
                     {shownTab === "profile" && (
-                      <ProfileStyleTab
-                        user={user}
-                        onUserUpdated={onUserUpdated}
-                        onNotify={(msg) =>
-                          notify({
-                            kind: msg.kind,
-                            title: msg.title,
-                            message: msg.message,
-                            source: "Profile Style",
-                          })
-                        }
-                      />
+                      <ProfileStyleTab user={user} draft={styleDraft} setDraft={setStyleDraft} />
                     )}
 
                     {/* ACCOUNT TAB */}
                     {shownTab === "account" && (
                       <>
-                        <form onSubmit={handleSaveAccount} className="space-y-5">
+                        <form id="settings-account" onSubmit={handleSaveAccount} className="space-y-5">
                           {/* Profile Card Preview with Banner + Avatar Croppers */}
                           <div className={`${CARD} overflow-hidden`}>
                             <div
@@ -1095,6 +1119,7 @@ export function SettingsModal({
                                 <input
                                   id="settings-email"
                                   type="email"
+                                  required={Boolean(user.email)}
                                   value={email}
                                   onChange={(e) => setEmail(e.target.value.toLowerCase())}
                                   placeholder="you@example.com"
@@ -1184,19 +1209,6 @@ export function SettingsModal({
                                 );
                               })}
                             </div>
-                          </div>
-
-                          <div className="sticky -bottom-4 z-20 -mx-4 flex items-center justify-between gap-3 border-t border-white/[0.08] bg-[#141418]/95 px-4 py-3 shadow-[0_-8px_24px_rgba(0,0,0,0.45)] backdrop-blur-md md:-bottom-6 md:-mx-7 md:px-7">
-                            <span className="truncate text-[11.5px] text-zinc-400">
-                              Profile changes apply across all servers
-                            </span>
-                            <button
-                              type="submit"
-                              disabled={savingAccount || uploadingMedia !== null}
-                              className="siq-cta shrink-0 !rounded-xl px-5 py-2 text-xs disabled:cursor-not-allowed disabled:opacity-50"
-                            >
-                              {savingAccount ? "Saving..." : "Save Profile"}
-                            </button>
                           </div>
                         </form>
 
@@ -3303,6 +3315,33 @@ export function SettingsModal({
                   </motion.div>
                 </AnimatePresence>
               </div>
+              {shownTab === "account" && (
+                <SettingsSaveBar
+                  label="Save Profile"
+                  form="settings-account"
+                  hint="Applies across all servers"
+                  saving={savingAccount}
+                  disabled={uploadingMedia !== null}
+                />
+              )}
+              {shownTab === "profile" && (
+                <SettingsSaveBar
+                  label="Save Style"
+                  hint={<span className="hidden sm:inline">Applies across all servers</span>}
+                  saving={savingStyle}
+                  onSave={handleSaveStyle}
+                >
+                  <button
+                    type="button"
+                    className="siq-btn siq-btn-ghost pointer-coarse:h-12"
+                    disabled={savingStyle}
+                    onClick={() => setStyleDraft({})}
+                  >
+                    <RotateCcw aria-hidden className="size-3.5" />
+                    Reset
+                  </button>
+                </SettingsSaveBar>
+              )}
             </div>
           </motion.div>
 

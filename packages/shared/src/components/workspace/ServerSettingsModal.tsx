@@ -11,7 +11,6 @@ import {
   KeyRound,
   Link2,
   Plus,
-  Save,
   Search,
   Settings,
   Shield,
@@ -28,6 +27,7 @@ import { useConfirm } from "@siq/shared/components/ui/ConfirmDialog";
 import { type CropMode, ImageCropModal } from "@siq/shared/components/ui/ImageCropModal";
 import { useSystemNotify } from "@siq/shared/components/ui/NotificationCenter";
 import { SelectDropdown } from "@siq/shared/components/ui/SelectDropdown";
+import { SettingsSaveBar } from "./SettingsSaveBar";
 import { useDialogEscape } from "@siq/shared/lib/use-dialog-escape";
 import {
   type EffectivePermissions,
@@ -38,11 +38,11 @@ import {
   AVATAR_PALETTE,
   type PublicUser,
   type RoleItem,
-  type RolePermissions,
   type ServerDetail,
 } from "@siq/shared/lib/types";
 
 export type ServerSettingsTab = "overview" | "roles" | "members" | "invites";
+type RoleDraft = Partial<Pick<RoleItem, "name" | "color" | "permissions">>;
 
 interface InviteRow {
   id: string;
@@ -171,9 +171,7 @@ export function ServerSettingsModal({
 
   // Roles state
   const [selectedRoleId, setSelectedRoleId] = useState<string | null>(null);
-  const [roleName, setRoleName] = useState("");
-  const [roleColor, setRoleColor] = useState("#10B981");
-  const [rolePerms, setRolePerms] = useState<RolePermissions>({});
+  const [roleDrafts, setRoleDrafts] = useState<Record<string, RoleDraft>>({});
   const [savingRole, setSavingRole] = useState(false);
   const [creatingRole, setCreatingRole] = useState(false);
 
@@ -234,19 +232,23 @@ export function ServerSettingsModal({
 
     const sortedRoles = [...server.roles].sort((a, b) => b.position - a.position);
     const first = sortedRoles[0] ?? null;
+    setRoleDrafts({});
     setSelectedRoleId(first?.id ?? null);
   }, [open, initialTab, server]);
 
-  // Keep role editor synced when selectedRoleId or server.roles changes
+  // Overlay only edited fields so workspace refreshes can update the rest.
   const activeRole: RoleItem | null =
     server?.roles.find((r) => r.id === selectedRoleId) ?? null;
+  const draft = activeRole ? roleDrafts[activeRole.id] : undefined;
+  const roleName = draft?.name ?? activeRole?.name ?? "";
+  const roleColor = draft?.color ?? activeRole?.color ?? "#10B981";
+  const rolePerms = { ...activeRole?.permissions, ...draft?.permissions };
 
-  useEffect(() => {
-    if (!activeRole) return;
-    setRoleName(activeRole.name);
-    setRoleColor(activeRole.color);
-    setRolePerms({ ...(activeRole.permissions ?? {}) });
-  }, [activeRole]);
+  function editRole(patch: RoleDraft) {
+    if (!activeRole || savingRole) return;
+    const { id } = activeRole;
+    setRoleDrafts((prev) => ({ ...prev, [id]: { ...prev[id], ...patch } }));
+  }
 
   const loadInvites = useCallback(async () => {
     if (!server) return;
@@ -371,7 +373,7 @@ export function ServerSettingsModal({
       notify({
         kind: "success",
         title: "Server Saved",
-        message: "Server branding updated.",
+        message: "Server settings updated.",
         source: srvName.trim() || server.name,
       });
     } catch {
@@ -467,29 +469,38 @@ export function ServerSettingsModal({
   }
 
   async function handleSaveRole() {
-    if (!server || !activeRole || !canManageRoles || savingRole) return;
+    if (!server || !activeRole || !draft || !canManageRoles || savingRole) return;
     setSavingRole(true);
     try {
       const res = await apiFetch(`/api/servers/${server.id}/roles/${activeRole.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          name: activeRole.isDefault ? undefined : roleName.trim(),
-          color: roleColor,
-          permissions: rolePerms,
+          ...draft,
+          name: activeRole.isDefault ? undefined : draft.name?.trim(),
         }),
       });
       const data = await res.json();
-      if (!res.ok) {
+      const saved: RoleItem | undefined = data.role;
+      const permissionsMatch = PERMISSION_DEFINITIONS.every(({ key }) =>
+        draft.permissions?.[key] === undefined || saved?.permissions?.[key] === draft.permissions[key]
+      );
+      if (!res.ok || saved?.id !== activeRole.id || !permissionsMatch) {
         notify({
           kind: "error",
           title: "Save Role",
-          message: data.error ?? "Failed to save role.",
+          message: data.error ?? "The server did not confirm your role changes. Please retry.",
           source: server.name,
         });
         return;
       }
-      await onRefreshServers();
+      await onRefreshServers(data.servers);
+      setRoleDrafts((prev) => {
+        if (prev[activeRole.id] !== draft) return prev;
+        const next = { ...prev };
+        delete next[activeRole.id];
+        return next;
+      });
       notify({
         kind: "success",
         title: "Role Saved",
@@ -1040,10 +1051,11 @@ export function ServerSettingsModal({
 
                     <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                       <div className="space-y-2">
-                        <label className={LABEL}>
+                        <label htmlFor="settings-server-name" className={LABEL}>
                           Server Name
                         </label>
                         <input
+                          id="settings-server-name"
                           type="text"
                           dir="auto"
                           disabled={!canManageServer}
@@ -1055,10 +1067,11 @@ export function ServerSettingsModal({
                       </div>
 
                       <div className="space-y-2">
-                        <label className={LABEL}>
+                        <label htmlFor="settings-server-tag" className={LABEL}>
                           Server Tag (Badge)
                         </label>
                         <input
+                          id="settings-server-tag"
                           type="text"
                           disabled={!canManageServer}
                           value={srvTag}
@@ -1114,20 +1127,6 @@ export function ServerSettingsModal({
                       </div>
                     </div>
 
-                    {canManageServer && (
-                      <div className="flex justify-end border-t border-white/[0.06] pt-5">
-                        <button
-                          type="button"
-                          disabled={savingOverview || uploadingAsset || srvName.trim().length < 2}
-                          onClick={() => void handleSaveOverview()}
-                          className={CTA_BUTTON}
-                        >
-                          <Save className="h-3.5 w-3.5" />
-                          <span>{savingOverview ? "Saving..." : "Save Changes"}</span>
-                        </button>
-                      </div>
-                    )}
-
                     {/* Narrow layout danger zone (the wide layout keeps it at the bottom of the nav rail) */}
                     {isOwner && (
                       <div className="rounded-2xl border border-rose-500/20 bg-rose-500/[0.04] p-4 md:hidden">
@@ -1162,7 +1161,7 @@ export function ServerSettingsModal({
                           type="button"
                           disabled={creatingRole}
                           onClick={() => void handleCreateRole()}
-                          className={`${CTA_BUTTON} shrink-0 !px-3 md:w-full`}
+                          className="siq-btn siq-btn-sm md:w-full"
                         >
                           <Plus className="h-3.5 w-3.5" />
                           <span>{creatingRole ? "Adding..." : "Create Role"}</span>
@@ -1202,27 +1201,28 @@ export function ServerSettingsModal({
                     </div>
 
                     {/* Role editor column */}
-                    <div className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain p-4 md:px-6 md:py-5">
+                    <div className="flex min-h-0 min-w-0 flex-1 flex-col">
                       {activeRole ? (
                         <motion.div
                           key={activeRole.id}
                           initial={{ opacity: 0, x: 10 }}
                           animate={{ opacity: 1, x: 0 }}
                           transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
-                          className="space-y-6"
+                          className="min-h-0 flex-1 space-y-6 overflow-y-auto overscroll-contain p-4 md:px-6 md:py-5"
                         >
                           <div className="flex items-start justify-between gap-3">
                             <div className="flex-1 space-y-2">
-                              <label className={LABEL}>
+                              <label htmlFor="settings-role-name" className={LABEL}>
                                 Role Name
                               </label>
                               <input
+                                id="settings-role-name"
                                 type="text"
                                 dir="auto"
-                                disabled={!canManageRoles || activeRole.isDefault}
+                                disabled={!canManageRoles || savingRole || activeRole.isDefault}
                                 value={roleName}
-                                onChange={(e) => setRoleName(e.target.value)}
-                                maxLength={32}
+                                onChange={(e) => editRole({ name: e.target.value })}
+                                maxLength={48}
                                 className={`${FIELD} px-3.5 py-2.5 text-xs font-semibold disabled:cursor-not-allowed disabled:opacity-55`}
                               />
                             </div>
@@ -1230,6 +1230,7 @@ export function ServerSettingsModal({
                               <button
                                 type="button"
                                 onClick={() => void handleDeleteRole(activeRole)}
+                                disabled={savingRole}
                                 title="Delete role"
                                 className={`siq-icon-btn mt-6 !h-[38px] !w-[38px] !rounded-xl ${ROW_ACTION_DANGER}`}
                               >
@@ -1242,9 +1243,9 @@ export function ServerSettingsModal({
                             key={activeRole.id}
                             label="Role color"
                             value={roleColor}
-                            onChange={setRoleColor}
+                            onChange={(color) => editRole({ color })}
                             presets={ROLE_COLORS}
-                            disabled={!canManageRoles}
+                            disabled={!canManageRoles || savingRole}
                           />
 
                           <div className="space-y-2.5 border-t border-white/[0.06] pt-5">
@@ -1266,7 +1267,7 @@ export function ServerSettingsModal({
                                       <p className="text-xs font-semibold text-zinc-200">
                                         {def.label}
                                       </p>
-                                      <p className="mt-0.5 text-[11px] leading-relaxed text-zinc-500">
+                                      <p className="mt-0.5 text-xs leading-relaxed text-zinc-400">
                                         {def.description}
                                       </p>
                                     </div>
@@ -1275,12 +1276,11 @@ export function ServerSettingsModal({
                                       role="switch"
                                       aria-checked={enabled}
                                       aria-label={def.label}
-                                      disabled={!canManageRoles}
+                                      disabled={!canManageRoles || savingRole}
                                       onClick={() =>
-                                        setRolePerms((prev) => ({
-                                          ...prev,
-                                          [def.key]: !prev[def.key],
-                                        }))
+                                        editRole({
+                                          permissions: { ...draft?.permissions, [def.key]: !enabled },
+                                        })
                                       }
                                       className={`relative h-6 w-11 shrink-0 rounded-full transition-[background-color,box-shadow] duration-300 disabled:cursor-not-allowed disabled:opacity-50 ${
                                         enabled
@@ -1288,6 +1288,7 @@ export function ServerSettingsModal({
                                           : "bg-white/[0.1] shadow-[inset_0_0_0_1px_rgb(255_255_255/0.08)]"
                                       }`}
                                     >
+                                      <span aria-hidden className="absolute -inset-x-0.5 -inset-y-3 pointer-fine:hidden" />
                                       <span
                                         className={`absolute left-1 top-1 h-4 w-4 rounded-full bg-white shadow-[0_2px_6px_rgb(0_0_0/0.45)] transition-transform duration-300 ease-[cubic-bezier(0.34,1.56,0.64,1)] ${
                                           enabled ? "translate-x-5" : "translate-x-0"
@@ -1299,25 +1300,20 @@ export function ServerSettingsModal({
                               })}
                             </div>
                           </div>
-
-                          {canManageRoles && (
-                            <div className="flex justify-end">
-                              <button
-                                type="button"
-                                disabled={savingRole}
-                                onClick={() => void handleSaveRole()}
-                                className={CTA_BUTTON}
-                              >
-                                <Save className="h-3.5 w-3.5" />
-                                <span>{savingRole ? "Saving..." : "Save Role"}</span>
-                              </button>
-                            </div>
-                          )}
                         </motion.div>
                       ) : (
                         <p className="py-12 text-center text-xs text-zinc-500">
                           Select a role to view or configure permissions.
                         </p>
+                      )}
+                      {canManageRoles && activeRole && (
+                        <SettingsSaveBar
+                          label="Save Role"
+                          hint={roleName.trim() || activeRole.name}
+                          saving={savingRole}
+                          disabled={!draft || (!activeRole.isDefault && !roleName.trim())}
+                          onSave={handleSaveRole}
+                        />
                       )}
                     </div>
                   </motion.div>
@@ -1680,6 +1676,15 @@ export function ServerSettingsModal({
                   </motion.div>
                 )}
                 </AnimatePresence>
+                {tab === "overview" && canManageServer && (
+                  <SettingsSaveBar
+                    label="Save Changes"
+                    hint={srvName.trim() || server.name}
+                    saving={savingOverview}
+                    disabled={uploadingAsset || srvName.trim().length < 2}
+                    onSave={handleSaveOverview}
+                  />
+                )}
               </div>
             </motion.div>
           </motion.div>
