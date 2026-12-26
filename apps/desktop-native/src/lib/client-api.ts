@@ -32,7 +32,8 @@ export function apiFetch(path: string, init?: RequestInit): Promise<Response> {
 }
 
 export function mediaUrl<T extends string | null | undefined>(url: T): T | string {
-  return desktopServerOrigin && url?.startsWith("/api/uploads/")
+  return desktopServerOrigin &&
+    (url?.startsWith("/api/uploads/") || url?.startsWith("/cosmetics/"))
     ? `${desktopServerOrigin}${url}`
     : url;
 }

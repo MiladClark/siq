@@ -87,6 +87,32 @@ const PLUGIN_DEFINITIONS: readonly PluginDefinition[] = [
     games: DETECTABLE_GAMES,
     iconEndpoint: "/api/plugins/game-activity/icons",
   },
+  {
+    id: "cosmetics-pack",
+    name: "Themes & Effects Pack",
+    version: "1.0.0",
+    description:
+      "Profile effects, avatar decorations, and visual backdrops downloaded strictly on demand from the server so the desktop app stays ~66 MB lighter.",
+    author: "Siqord",
+    category: "Appearance",
+    features: [
+      "Removes 66+ MB of bundled decorations & effects from the installer",
+      "On-demand download — only assets you or your friends use are fetched",
+      "Cached locally under plugins/cosmetics-pack/cache with immutable headers",
+      "One-click cache cleanup when uninstalling the plugin",
+    ],
+    capabilities: [
+      "on-demand-cosmetics-cache",
+      "avatar-decorations",
+      "profile-effects",
+    ],
+    widget: {
+      entry: "cosmetics-pack",
+      panelWidth: 300,
+      requiresVoiceChannel: false,
+    },
+    iconEndpoint: "/api/plugins/cosmetics-pack/assets",
+  },
 ];
 
 export function buildPluginBundle(pluginId: string): {

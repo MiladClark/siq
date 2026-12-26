@@ -9,6 +9,7 @@ import {
   Music2,
   Puzzle,
   RefreshCw,
+  Sparkles,
   Trash2,
 } from "lucide-react";
 import { motion } from "motion/react";
@@ -203,6 +204,8 @@ export function PluginsHubView({
                           <Music2 className="size-7" />
                         ) : plugin.id === "game-activity" ? (
                           <Gamepad2 className="size-7" />
+                        ) : plugin.id === "cosmetics-pack" ? (
+                          <Sparkles className="size-7" />
                         ) : (
                           <Puzzle className="size-7" />
                         )}
