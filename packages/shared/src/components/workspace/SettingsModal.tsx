@@ -65,6 +65,7 @@ import type { NoiseCancellationMode } from "@siq/shared/lib/noise-processor";
 import { NOISE_ENGINE_NAME, NOISE_ENGINES } from "@siq/shared/lib/noise-engines";
 import {
   APP_THEME_PRESETS,
+  systemColorMode,
   CUSTOM_ACCENT_SWATCHES,
   CUSTOM_DARK_BG_SWATCHES,
   CUSTOM_GRADIENT_PRESETS_DARK,
@@ -340,6 +341,13 @@ export function SettingsModal({
   const { refreshDevices } = voice;
   const notify = useSystemNotify();
   const confirm = useConfirm();
+  const [systemMode, setSystemMode] = useState(systemColorMode);
+  useEffect(() => {
+    const media = window.matchMedia("(prefers-color-scheme: light)");
+    const sync = () => setSystemMode(systemColorMode());
+    media.addEventListener("change", sync);
+    return () => media.removeEventListener("change", sync);
+  }, []);
   const themePreset = APP_THEME_PRESETS.find((preset) => preset.id === appPrefs.theme)
     ?? APP_THEME_PRESETS.find((preset) => preset.id === DEFAULT_APP_THEME);
   const [customPickerSlot, setCustomPickerSlot] = useState<"bgStart" | "bgEnd" | "accent" | null>(null);
@@ -2615,7 +2623,8 @@ export function SettingsModal({
                     )}
 
                     {shownTab === "appearance" && (() => {
-                      const isLight = (appPrefs.colorMode ?? "dark") === "light";
+                      const mode = appPrefs.colorMode === "system" ? systemMode : appPrefs.colorMode;
+                      const isLight = mode === "light";
                       const activeModePalette = themePreset
                         ? isLight
                           ? themePreset.lightMode
@@ -2652,12 +2661,16 @@ export function SettingsModal({
                                 Color Mode
                               </p>
                               <p className="mt-0.5 text-[11px] text-zinc-500">
-                                Every theme ships with dedicated Dark &amp; Light multi-layer gradients.
+                                <button type="button" className="py-1 text-zinc-300 underline underline-offset-4"
+                                  aria-pressed={appPrefs.colorMode === "system"}
+                                  onClick={() => onUpdatePrefs({ colorMode: "system" })}>
+                                  {appPrefs.colorMode === "system" ? "Following system" : "Use system setting"}
+                                </button>
                               </p>
                             </div>
                             <div role="radiogroup" aria-label="Color mode" className="siq-seg">
                               {(["dark", "light"] as const).map((m) => {
-                                const active = (appPrefs.colorMode ?? "dark") === m;
+                                const active = mode === m;
                                 return (
                                   <button
                                     key={m}
@@ -2775,82 +2788,33 @@ export function SettingsModal({
                           </div>
 
                           <div className="studioPalette">
-                            {APP_THEME_PRESETS.map((themeItem, index) => {
+                            {APP_THEME_PRESETS.map((themeItem) => {
                               const active = !isCustomActive && appPrefs.theme === themeItem.id;
                               const palette = isLight ? themeItem.lightMode : themeItem.dark;
                               const accentHex = isLight ? themeItem.lightPrimary : themeItem.primary;
                               return (
-                                <motion.div key={themeItem.id} {...staggerIn(index)} className="h-full">
-                                  <motion.button
-                                    type="button"
-                                    whileTap={{ scale: 0.96 }}
-                                    aria-pressed={active}
-                                    onClick={() => {
-                                      setCustomPickerSlot(null);
-                                      onUpdatePrefs({
-                                        theme: themeItem.id,
-                                        customAccentHex: null,
-                                        customBgHex: null,
-                                        customBgSecondaryHex: null,
-                                      });
-                                    }}
-                                    className={`group relative flex h-full w-full flex-col rounded-[var(--siq-r-md)] p-2 text-left transition-colors duration-150 ${
-                                      active ? OPTION_ON : OPTION_OFF
-                                    }`}
-                                  >
-                                    {/* Gradient Swatch Preview Tile */}
-                                    <div
-                                      className="siq-keep-border relative h-14 w-full overflow-hidden rounded-lg border transition-transform duration-200 group-hover:scale-[1.02]"
-                                      style={{
-                                        background: palette.swatchGradient,
-                                        borderColor: active
-                                          ? accentHex
-                                          : isLight
-                                            ? "rgba(15,23,42,0.12)"
-                                            : "rgba(255,255,255,0.1)",
-                                      }}
-                                    >
-                                      {/* Mini Dock + Accent indicator inside swatch */}
-                                      <span
-                                        aria-hidden="true"
-                                        className="absolute bottom-1.5 left-1.5 h-3 w-7 rounded-[4px] shadow-sm"
-                                        style={{ backgroundColor: palette.dock }}
-                                      />
-                                      <span
-                                        aria-hidden="true"
-                                        className="siq-keep-border absolute bottom-1.5 right-1.5 size-3 rounded-full border border-white/40 shadow-sm"
-                                        style={{ backgroundColor: accentHex }}
-                                      />
-
-                                      <AnimatePresence initial={false}>
-                                        {active && (
-                                          <motion.span
-                                            initial={{ opacity: 0, scale: 0.3 }}
-                                            animate={{ opacity: 1, scale: 1 }}
-                                            exit={{ opacity: 0, scale: 0.3 }}
-                                            transition={{ type: "spring", stiffness: 600, damping: 26 }}
-                                            className="absolute right-1.5 top-1.5 flex size-4 items-center justify-center rounded-full shadow-md"
-                                            style={{
-                                              backgroundColor: accentHex,
-                                              color: palette.accentFg,
-                                            }}
-                                          >
-                                            <Check className="h-2.5 w-2.5 stroke-[3]" />
-                                          </motion.span>
-                                        )}
-                                      </AnimatePresence>
-                                    </div>
-
-                                    <div className="mt-2 px-0.5">
-                                      <p className="truncate text-[11px] font-bold text-zinc-100">
-                                        {themeItem.name}
-                                      </p>
-                                      <p className="truncate text-[9.5px] text-zinc-500">
-                                        {themeItem.vibe}
-                                      </p>
-                                    </div>
-                                  </motion.button>
-                                </motion.div>
+                                <motion.button
+                                  key={themeItem.id}
+                                  type="button"
+                                  whileTap={{ scale: 0.96 }}
+                                  aria-pressed={active}
+                                  onClick={() => {
+                                    setCustomPickerSlot(null);
+                                    onUpdatePrefs({
+                                      theme: themeItem.id,
+                                      customAccentHex: null,
+                                      customBgHex: null,
+                                      customBgSecondaryHex: null,
+                                    });
+                                  }}
+                                  title={themeItem.vibe}
+                                >
+                                  <span className="studioSwatch" style={{ background: palette.swatchGradient }}>
+                                    <span style={{ background: accentHex }} />
+                                  </span>
+                                  <span>{themeItem.name}</span>
+                                  {active && <Check size={13} aria-hidden="true" />}
+                                </motion.button>
                               );
                             })}
                           </div>
@@ -2868,7 +2832,7 @@ export function SettingsModal({
                                   Custom Gradient Studio
                                 </p>
                                 <p className="mt-0.5 text-[11px] text-zinc-500">
-                                  Craft your own multi-layer gradient background, accent, intensity, and flow angle.
+                                  Choose your colors. Set intensity to 100% for exact endpoints or 0% for a solid start color.
                                 </p>
                               </div>
                             </div>
@@ -2951,6 +2915,17 @@ export function SettingsModal({
                                 </button>
                               );
                             })}
+                          </div>
+
+                          <div className="flex flex-wrap gap-2">
+                            <button type="button" className="siq-btn siq-btn-ghost"
+                              onClick={() => onUpdatePrefs({ customBgHex: customStart, customBgSecondaryHex: customStart })}>
+                              Use solid start color
+                            </button>
+                            <button type="button" className="siq-btn siq-btn-ghost"
+                              onClick={() => onUpdatePrefs({ customBgHex: "#000000", customBgSecondaryHex: "#000000" })}>
+                              <span className="size-4 rounded-full border border-white/40 bg-black" /> Pure black
+                            </button>
                           </div>
 
                           {/* 3 Color Slot Cards + Swap */}
@@ -3071,18 +3046,19 @@ export function SettingsModal({
                                     if (customPickerSlot === "bgStart") {
                                       onUpdatePrefs({
                                         customBgHex: hex,
-                                        customBgSecondaryHex: appPrefs.customBgSecondaryHex ?? customEnd,
+                                        customBgSecondaryHex: !appPrefs.customBgSecondaryHex || customStart === customEnd ? hex : customEnd,
                                       });
                                     } else if (customPickerSlot === "bgEnd") {
                                       onUpdatePrefs({
                                         customBgHex: appPrefs.customBgHex ?? customStart,
                                         customBgSecondaryHex: hex,
+                                        surfaceTintStrength: 100,
                                       });
                                     } else {
                                       onUpdatePrefs({ customAccentHex: hex });
                                     }
                                   }}
-                                  presets={customPresetsForSlot}
+                                  presets={Array.from(new Set(["#000000", "#FFFFFF", ...customPresetsForSlot]))}
                                   hideHeaderToggle
                                 />
                               </motion.div>

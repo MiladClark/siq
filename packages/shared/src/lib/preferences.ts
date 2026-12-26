@@ -1,5 +1,7 @@
 "use client";
 
+import { computeCustomSurfaceTokens, mixRgb, parseHexToRgb, relativeLuminance } from "./surface-colors";
+export { computeCustomSurfaceTokens, type ComputedSurfaceTokens } from "./surface-colors";
 import { MotionGlobalConfig } from "motion/react";
 import type { NoiseCancellationMode } from "@siq/shared/lib/noise-processor";
 import { isMobileWeb } from "@siq/shared/lib/mobile";
@@ -498,7 +500,7 @@ export interface AppPreferences {
   androidCallAlerts: boolean;
   messageDensity: MessageDensity;
   textScale: TextScale;
-  colorMode: AppColorMode;
+  colorMode: AppColorMode | "system";
   theme: AppThemeId;
   customAccentHex: string | null;
   /** Optional custom gradient start background color */
@@ -552,7 +554,7 @@ export const DEFAULT_APP_PREFERENCES: AppPreferences = {
   androidCallAlerts: false,
   messageDensity: "comfortable",
   textScale: "md",
-  colorMode: "dark",
+  colorMode: "system",
   theme: DEFAULT_APP_THEME,
   customAccentHex: null,
   customBgHex: null,
@@ -677,7 +679,7 @@ function parsePreferencesJson(raw: string | null): { prefs: AppPreferences; upda
     const prefs: AppPreferences = {
       ...DEFAULT_APP_PREFERENCES,
       ...parsed,
-      colorMode: parsed.colorMode === "light" ? "light" : "dark",
+      colorMode: parsed.colorMode === "light" || parsed.colorMode === "dark" ? parsed.colorMode : "system",
       theme: normalizeThemeId(parsed.theme),
       customAccentHex: normalizeHex(parsed.customAccentHex),
       customBgHex: normalizeHex(parsed.customBgHex),
@@ -771,158 +773,11 @@ function parsePreferencesJson(raw: string | null): { prefs: AppPreferences; upda
   }
 }
 
-function parseHexToRgb(hex: string): [number, number, number] | null {
-  const clean = hex.trim().replace(/^#/, "");
-  if (!/^[0-9a-fA-F]{6}$/.test(clean)) return null;
-  return [
-    parseInt(clean.slice(0, 2), 16),
-    parseInt(clean.slice(2, 4), 16),
-    parseInt(clean.slice(4, 6), 16),
-  ];
-}
-
-function mixRgb(
-  a: [number, number, number],
-  b: [number, number, number],
-  weightB: number
-): string {
-  const w = Math.max(0, Math.min(1, weightB));
-  const r = Math.round(a[0] * (1 - w) + b[0] * w);
-  const g = Math.round(a[1] * (1 - w) + b[1] * w);
-  const bl = Math.round(a[2] * (1 - w) + b[2] * w);
-  return `#${r.toString(16).padStart(2, "0")}${g.toString(16).padStart(2, "0")}${bl.toString(16).padStart(2, "0")}`;
-}
-
 export const PREFS_UPDATED_EVENT = "siq:prefs-updated";
 
-function relativeLuminance(rgb: [number, number, number]): number {
-  const [r, g, b] = rgb.map((v) => {
-    const c = v / 255;
-    return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
-  });
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-}
-
-function mixRgbTuple(
-  a: [number, number, number],
-  b: [number, number, number],
-  weightB: number
-): [number, number, number] {
-  const w = Math.max(0, Math.min(1, weightB));
-  return [
-    Math.round(a[0] * (1 - w) + b[0] * w),
-    Math.round(a[1] * (1 - w) + b[1] * w),
-    Math.round(a[2] * (1 - w) + b[2] * w),
-  ];
-}
-
-function rgbTupleToHex(rgb: [number, number, number]): string {
-  return `#${rgb[0].toString(16).padStart(2, "0")}${rgb[1].toString(16).padStart(2, "0")}${rgb[2].toString(16).padStart(2, "0")}`;
-}
-
-export interface ComputedSurfaceTokens {
-  frame: string;
-  sidebar: string;
-  content: string;
-  raised: string;
-  sunken: string;
-  dock: string;
-  frameBg: string;
-  sidebarBg: string;
-  contentBg: string;
-  dockBg: string;
-}
-
-export function computeCustomSurfaceTokens(opts: {
-  mode: AppColorMode;
-  primaryHex: string | null;
-  secondaryHex: string | null;
-  accentHex: string | null;
-  strengthPct: number;
-  angleDeg: number;
-}): ComputedSurfaceTokens | null {
-  const primaryRgb = opts.primaryHex ? parseHexToRgb(opts.primaryHex) : null;
-  const secondaryRgb = opts.secondaryHex ? parseHexToRgb(opts.secondaryHex) : null;
-  const accentRgb = opts.accentHex ? parseHexToRgb(opts.accentHex) : null;
-
-  if (!primaryRgb && !secondaryRgb && !accentRgb) return null;
-
-  const strength = Math.max(0, Math.min(100, opts.strengthPct)) / 100;
-  const angle = ((Math.round(opts.angleDeg) % 360) + 360) % 360;
-
-  const rawA = primaryRgb ?? secondaryRgb ?? accentRgb!;
-  const rawB = secondaryRgb ?? (primaryRgb ? mixRgbTuple(primaryRgb, accentRgb ?? [12, 14, 24], 0.35) : accentRgb!);
-
-  const normalizeSurfaceRgb = (rgb: [number, number, number]): [number, number, number] => {
-    const lum = relativeLuminance(rgb);
-    if (opts.mode === "light") {
-      // Keep light surfaces airy and readable even if user picks deep tones
-      const target = lum < 0.5 ? mixRgbTuple(rgb, [246, 248, 252], 0.72) : rgb;
-      return mixRgbTuple([244, 246, 249], target, strength);
-    }
-    // Keep dark surfaces comfortable and readable even if user picks bright tones
-    const target = lum > 0.16 ? mixRgbTuple(rgb, [11, 12, 17], 0.56) : rgb;
-    return mixRgbTuple([18, 19, 24], target, strength);
-  };
-
-  const stopA = normalizeSurfaceRgb(rawA);
-  const stopB = normalizeSurfaceRgb(rawB);
-  const mid = mixRgbTuple(stopA, stopB, 0.5);
-
-  if (opts.mode === "light") {
-    const frame = mixRgbTuple(stopA, [15, 23, 42], 0.045);
-    const frameEnd = mixRgbTuple(stopB, [15, 23, 42], 0.03);
-    const sidebarStart = mixRgbTuple(stopA, [255, 255, 255], 0.28);
-    const sidebarEnd = mixRgbTuple(stopB, [255, 255, 255], 0.38);
-    const contentStart = mixRgbTuple(stopA, [255, 255, 255], 0.58);
-    const contentMid = mixRgbTuple(mid, [255, 255, 255], 0.68);
-    const contentEnd = mixRgbTuple(stopB, [255, 255, 255], 0.78);
-    const raised = mixRgbTuple(mid, [255, 255, 255], 0.9);
-    const sunken = mixRgbTuple(stopA, [15, 23, 42], 0.08);
-    const dockA = mixRgbTuple(stopA, accentRgb ?? stopB, 0.22 + 0.16 * strength);
-    const dockB = mixRgbTuple(stopB, [255, 255, 255], 0.35);
-
-    return {
-      frame: rgbTupleToHex(frame),
-      sidebar: rgbTupleToHex(sidebarStart),
-      content: rgbTupleToHex(contentMid),
-      raised: rgbTupleToHex(raised),
-      sunken: rgbTupleToHex(sunken),
-      dock: rgbTupleToHex(dockA),
-      frameBg: `linear-gradient(180deg, ${rgbTupleToHex(frame)} 0%, ${rgbTupleToHex(frameEnd)} 100%)`,
-      sidebarBg: `linear-gradient(180deg, ${rgbTupleToHex(sidebarStart)} 0%, ${rgbTupleToHex(sidebarEnd)} 100%)`,
-      contentBg: `linear-gradient(${angle}deg, ${rgbTupleToHex(contentStart)} 0%, ${rgbTupleToHex(contentMid)} 52%, ${rgbTupleToHex(contentEnd)} 100%)`,
-      dockBg: `linear-gradient(135deg, ${rgbTupleToHex(dockA)} 0%, ${rgbTupleToHex(dockB)} 100%)`,
-    };
-  }
-
-  const frameStart = mixRgbTuple(stopA, [0, 0, 0], 0.28);
-  const frameEnd = mixRgbTuple(stopB, [0, 0, 0], 0.34);
-  const sidebarStart = mixRgbTuple(stopA, [255, 255, 255], 0.035);
-  const sidebarEnd = mixRgbTuple(stopB, [0, 0, 0], 0.12);
-  const contentStart = mixRgbTuple(stopA, [255, 255, 255], 0.02);
-  const contentMid = mixRgbTuple(mid, [255, 255, 255], 0.04);
-  const contentEnd = mixRgbTuple(stopB, [0, 0, 0], 0.2);
-  const raised = mixRgbTuple(mid, [255, 255, 255], 0.1);
-  const sunken = mixRgbTuple(stopA, [0, 0, 0], 0.32);
-  const dockTint = accentRgb ?? rawA;
-  const dockA = mixRgbTuple(stopA, dockTint, 0.26 * strength + 0.12);
-  const dockB = mixRgbTuple(stopB, [255, 255, 255], 0.04);
-  const glowAlpha = (0.04 + 0.18 * strength).toFixed(2);
-  const glowRgb = accentRgb ?? rawA;
-
-  return {
-    frame: rgbTupleToHex(frameStart),
-    sidebar: rgbTupleToHex(sidebarStart),
-    content: rgbTupleToHex(contentMid),
-    raised: rgbTupleToHex(raised),
-    sunken: rgbTupleToHex(sunken),
-    dock: rgbTupleToHex(dockA),
-    frameBg: `linear-gradient(180deg, ${rgbTupleToHex(frameStart)} 0%, ${rgbTupleToHex(frameEnd)} 100%)`,
-    sidebarBg: `linear-gradient(180deg, ${rgbTupleToHex(sidebarStart)} 0%, ${rgbTupleToHex(sidebarEnd)} 100%)`,
-    contentBg: `radial-gradient(95% 85% at 85% 15%, rgb(${glowRgb[0]} ${glowRgb[1]} ${glowRgb[2]} / ${glowAlpha}) 0%, transparent 58%), linear-gradient(${angle}deg, ${rgbTupleToHex(contentStart)} 0%, ${rgbTupleToHex(contentMid)} 50%, ${rgbTupleToHex(contentEnd)} 100%)`,
-    dockBg: `linear-gradient(135deg, ${rgbTupleToHex(dockA)} 0%, ${rgbTupleToHex(dockB)} 100%)`,
-  };
+export function systemColorMode(): AppColorMode {
+  return typeof window !== "undefined" && window.matchMedia?.("(prefers-color-scheme: light)").matches
+    ? "light" : "dark";
 }
 
 export function isMotionDisabled(prefs?: { reduceMotion?: boolean }): boolean {
@@ -949,7 +804,7 @@ export function applyAppearancePreferences(
 ): void {
   if (typeof document === "undefined") return;
   const root = document.documentElement;
-  const mode: AppColorMode = prefs.colorMode === "light" ? "light" : "dark";
+  const mode = prefs.colorMode === "system" ? systemColorMode() : prefs.colorMode;
   root.dataset.mode = mode;
   root.classList.toggle("dark", mode === "dark");
   root.classList.toggle("light", mode === "light");
@@ -965,7 +820,7 @@ export function applyAppearancePreferences(
     const lighter300 = mixRgb(accentRgb, [255, 255, 255], 0.42);
     const light400 = mixRgb(accentRgb, [255, 255, 255], 0.22);
     const deep600 = mixRgb(accentRgb, [0, 0, 0], 0.18);
-    const accentFg = relativeLuminance(accentRgb) > 0.42 ? "#09090b" : "#ffffff";
+    const accentFg = relativeLuminance(accentRgb) > 0.179 ? "#09090b" : "#ffffff";
     root.style.setProperty("--color-emerald-200", lighter200);
     root.style.setProperty("--color-emerald-300", lighter300);
     root.style.setProperty("--color-emerald-400", light400);
@@ -993,6 +848,7 @@ export function applyAppearancePreferences(
   });
 
   if (customSurfaces) {
+    root.dataset.surfaceTone = customSurfaces.tone;
     root.style.setProperty("--siq-frame", customSurfaces.frame);
     root.style.setProperty("--siq-sidebar", customSurfaces.sidebar);
     root.style.setProperty("--siq-content", customSurfaces.content);
@@ -1004,6 +860,7 @@ export function applyAppearancePreferences(
     root.style.setProperty("--siq-content-bg", customSurfaces.contentBg);
     root.style.setProperty("--siq-dock-bg", customSurfaces.dockBg);
   } else {
+    delete root.dataset.surfaceTone;
     root.style.removeProperty("--siq-frame");
     root.style.removeProperty("--siq-sidebar");
     root.style.removeProperty("--siq-content");

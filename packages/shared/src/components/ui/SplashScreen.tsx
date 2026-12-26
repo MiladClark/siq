@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { applyAppearancePreferences, loadAppPreferences } from "../../lib/preferences";
+import { useEffect, useLayoutEffect, useState } from "react";
 
 /** "siqord" in the logo's own letterforms (Q keeps the accent, like the siq mark). */
 export function SiqordWordmark({ className }: { className?: string }) {
@@ -40,6 +41,14 @@ const LEAVE_MS = 400;
  * half-loaded.
  */
 export function SplashScreen() {
+  useLayoutEffect(() => {
+    const media = window.matchMedia("(prefers-color-scheme: light)");
+    const sync = () => applyAppearancePreferences(loadAppPreferences());
+    sync();
+    media.addEventListener("change", sync);
+    return () => media.removeEventListener("change", sync);
+  }, []);
+
   const [phase, setPhase] = useState<"show" | "leave" | "gone">("show");
 
   useEffect(() => {

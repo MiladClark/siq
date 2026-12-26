@@ -1670,55 +1670,39 @@ html[data-mode="light"][data-theme="studio"] {
 }
 .siq-settings-dialog .studioPalette {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(158px, 100%), 1fr));
-  gap: 10px;
+  grid-template-columns: repeat(auto-fit, minmax(min(144px, 100%), 1fr));
+  gap: 6px;
 }
-.studioPalette button[aria-pressed] {
-  padding: 0;
-  overflow: hidden;
-  isolation: isolate;
-  min-height: 84px;
-  justify-content: end;
-  box-shadow: none;
-  background: none;
-  border: 0;
+.studioPalette button {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 36px;
+  padding: 5px 7px;
+  border: 1px solid transparent;
+  background: var(--siq-fill-1);
+  border-radius: 8px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--siq-text-1);
 }
-.studioPalette button[aria-pressed] > div:first-child {
-  position: absolute;
-  inset: 0;
-  height: 100%;
-  border: 0;
-  border-radius: inherit;
-  z-index: -1;
-  background-origin: border-box;
+.studioPalette button:hover { background: var(--siq-fill-3); }
+.studioPalette button[aria-pressed="true"] {
+  border-color: rgb(var(--siq-accent-rgb));
+  background: rgb(var(--siq-accent-rgb) / .09);
 }
-.studioPalette button[aria-pressed] > div:first-child > span:first-child {
-  display: none;
+.studioPalette svg { margin-left: auto; flex: none; }
+.studioSwatch {
+  display: grid;
+  place-items: center;
+  width: 21px;
+  height: 21px;
+  flex: none;
+  border-radius: 6px;
+  box-shadow: inset 0 0 0 1px var(--siq-fill-4);
 }
-.studioPalette button[aria-pressed] > div:first-child > span:nth-child(2) {
-  inset: 12px auto auto 12px;
-  border: 0;
-}
-.studioPalette button[aria-pressed] > div:last-child {
-  padding: 10px 12px;
-}
-.studioPalette button[aria-pressed] > div:last-child p:first-child {
-  font-size: 13px;
-}
-.studioPalette button[aria-pressed] > div:last-child p:last-child {
-  display: none;
-}
-.studioPalette button[aria-pressed]:after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  box-shadow: inset 0 0 0 1px #ffffff18;
-  pointer-events: none;
-}
-.studioPalette button[aria-pressed="true"]:after {
-  box-shadow: inset 0 0 0 2px rgb(var(--siq-accent-rgb));
-}
+.studioSwatch span { width: 8px; height: 8px; border-radius: 50%; }
+@media (pointer: coarse) { .studioPalette button { min-height: 44px; } }
 .siq-settings-dialog .siq-menu-item {
   gap: 10px;
   border-radius: 10px;
@@ -2198,3 +2182,36 @@ body:has(.siq-workspace) {
   .studioStreamInfo > span:nth-child(3):not(:last-child) { display: none; }
   .studioCallGrid.grid-cols-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+.studioLogo svg path:nth-child(-n+2) { fill: #fff; }
+html.light .studioLogo svg path:nth-child(-n+2) { fill: #171719; }
+.studioLogo svg path:nth-child(n+3) { fill: var(--color-emerald-500); }
+
+/* A custom surface can be brighter or darker than the selected system theme.
+   Adapt foregrounds without changing the saved mode or either color stop. */
+html.light[data-surface-tone="dark"] {
+  --siq-text-1: #fafafa;
+  --siq-text-2: #d4d4d8;
+  --siq-text-3: #a1a1aa;
+  --siq-fill-1: #ffffff0a;
+  --siq-fill-2: #ffffff12;
+  --siq-fill-3: #ffffff1a;
+  --siq-fill-4: #ffffff26;
+}
+html.dark[data-surface-tone="light"] {
+  --siq-text-1: #111114;
+  --siq-text-2: #35353a;
+  --siq-text-3: #52525b;
+  --siq-fill-1: #0000000a;
+  --siq-fill-2: #00000012;
+  --siq-fill-3: #0000001a;
+  --siq-fill-4: #00000026;
+  --color-zinc-50: var(--siq-text-1);
+  --color-zinc-100: var(--siq-text-1);
+  --color-zinc-200: var(--siq-text-1);
+  --color-zinc-300: var(--siq-text-2);
+  --color-zinc-400: var(--siq-text-2);
+  --color-zinc-500: var(--siq-text-3);
+}
+html[data-surface-tone="dark"] .studioLogo svg path:nth-child(-n+2) { fill: #fff; }
+html[data-surface-tone="light"] .studioLogo svg path:nth-child(-n+2) { fill: #171719; }
