@@ -1276,10 +1276,11 @@ body {
   color: var(--siq-text-1) !important;
 }
 
-/* In-app toasts (NotificationCenter.tsx): glass cards top-right under the header */
+/* In-app toasts (NotificationCenter.tsx): bottom-right stack */
 .siq-toast-stack {
   position: fixed;
-  right: 16px;
+  right: max(16px, env(safe-area-inset-right));
+  bottom: calc(16px + env(safe-area-inset-bottom));
   z-index: 110;
   display: flex;
   width: 352px;

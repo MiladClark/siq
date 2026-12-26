@@ -359,28 +359,25 @@ const TOAST_DURATION_MS = 6000;
 const MAX_VISIBLE_TOASTS = 4;
 
 /*
- * In-app toasts: a column of glass cards pinned top-right, under the header,
- * newest on top. They render through a portal so the blur samples the page.
+ * In-app toasts: a column of glass cards pinned bottom-right,
+ * newest at the bottom. They render through a portal so the blur samples the page.
  * Hovering the column pauses every timer. Entrance moves with transform only
  * (opacity on a glass element switches its blur off while it animates).
  */
 export function NotificationToasts({
   toasts,
-  topOffset = 64,
   onDismiss,
   onOpenChannel,
   onOpenNotification,
 }: {
   toasts: NotificationItem[];
-  /** distance from the top of the window, so the column clears the header and an incoming-call card */
-  topOffset?: number;
   onDismiss: (id: string) => void;
   onOpenChannel: (channelId: string, toastId: string) => void;
   onOpenNotification?: (item: NotificationItem) => void;
 }) {
   const [paused, setPaused] = useState(false);
   const [mounted, setMounted] = useState(false);
-  const visibleToasts = toasts.slice(-MAX_VISIBLE_TOASTS).reverse();
+  const visibleToasts = toasts.slice(-MAX_VISIBLE_TOASTS);
 
   useEffect(() => setMounted(true), []);
 
@@ -407,7 +404,6 @@ export function NotificationToasts({
       }}
       onPointerLeave={() => setPaused(false)}
       className="siq-toast-stack"
-      style={{ top: topOffset }}
     >
       <AnimatePresence initial={false}>
         {visibleToasts.map((toast) => (

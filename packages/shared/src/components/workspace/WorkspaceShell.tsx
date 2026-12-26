@@ -6088,7 +6088,6 @@ function WorkspaceInner({
 
       <NotificationToasts
         toasts={toasts}
-        topOffset={activeIncomingCall ? 236 : 64}
         onDismiss={(id) => setToasts((prev) => filterStable(prev, (t) => t.id !== id))}
         onOpenChannel={(channelId, toastId) => {
           selectChannel(channelId);
