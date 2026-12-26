@@ -208,7 +208,7 @@ export function AuthView({
             </motion.h1>
 
             {(!dbConfigured || !schemaReady) && (
-              <div role="status" className="mb-5 rounded-xl border border-amber-500/25 bg-amber-500/[0.06] p-3 text-sm text-amber-200">
+              <div role="status" className="mb-5 rounded-xl border border-amber-500/25 bg-amber-500/[0.06] p-3 text-sm text-[var(--siq-text-1)]">
                 <p className="flex items-center gap-2 font-medium">
                   <Database aria-hidden="true" className="size-4" />
                   {fa ? "سیکورد هنوز آماده نیست" : "Siqord isn’t ready yet"}
@@ -217,8 +217,8 @@ export function AuthView({
                   {fa ? "راه‌اندازی سرور کامل نشده. بعداً دوباره امتحان کن." : "The server isn’t fully set up yet. Please try again later or contact the admin."}
                 </p>
                 {dbError && (
-                  <details className="mt-2 text-xs text-amber-200/80">
-                    <summary className="cursor-pointer select-none hover:text-amber-100">{fa ? "جزئیات برای مدیر" : "Details for the admin"}</summary>
+                  <details className="mt-2 text-xs text-[var(--siq-text-2)]">
+                    <summary className="cursor-pointer select-none hover:underline">{fa ? "جزئیات برای مدیر" : "Details for the admin"}</summary>
                     <p className="mt-1 break-words">{dbError}</p>
                   </details>
                 )}
