@@ -25,7 +25,8 @@ export function GoogleG() {
   );
 }
 
-export function GoogleButton({ invite, remember, register, disabled, desktopRequest }: {
+export function GoogleButton({ fa = false, invite, remember, register, disabled, desktopRequest }: {
+  fa?: boolean;
   desktopRequest?: string;
   invite: string;
   remember: boolean;
@@ -48,10 +49,10 @@ export function GoogleButton({ invite, remember, register, disabled, desktopRequ
         <input type="hidden" name="mode" value={register ? "register" : "login"} />
         <button className="siq-google" disabled={disabled || pending} aria-busy={pending} type="submit">
           <GoogleG />
-          {pending ? "Opening Google…" : "Continue with Google"}
+          {pending ? (fa ? "در حال اتصال به گوگل…" : "Opening Google…") : (fa ? "ادامه با گوگل" : "Continue with Google")}
         </button>
       </form>
-      {!desktopRequest && <div className="siq-auth-or">or</div>}
+      {!desktopRequest && <div className="siq-auth-or">{fa ? "یا" : "or"}</div>}
     </>
   );
 }

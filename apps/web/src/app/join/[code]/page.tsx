@@ -1,3 +1,4 @@
+import { cookies } from "next/headers";
 import { and, eq, sql } from "drizzle-orm";
 import { redirect } from "next/navigation";
 import { AuthView } from "@siq/shared/components/auth/AuthView";
@@ -76,6 +77,7 @@ export default async function JoinWithCodePage({
 
   return (
     <AuthView
+      language={(await cookies()).get("siq_lang")?.value === "en" ? "en" : "fa"}
       {...await googlePageProps((await searchParams).google)}
       initialMode="register"
       initialInviteCode={normalized}
