@@ -5,6 +5,7 @@ import { apiFetch } from "@/lib/client-api";
 import type { ChannelItem } from "../../lib/types";
 import {
   initialMusic,
+  musicDeadline,
   position,
   transition,
   type Entry,
@@ -31,7 +32,7 @@ function createSoloSnapshot(): MusicSnapshot {
   };
 }
 
-export function useChannelMusic(channel: ChannelItem | null, deaf: boolean, output = "") {
+export function useChannelMusic(channel: ChannelItem | null, deaf: boolean, output = "", enabled = true) {
   const room = channel?.id;
   const [mode, setModeState] = useState<MusicMode>("solo");
   const modeRef = useRef<MusicMode>("solo");
@@ -69,8 +70,8 @@ export function useChannelMusic(channel: ChannelItem | null, deaf: boolean, outp
   const deafRef = useRef(deaf);
   deafRef.current = deaf;
 
-  const state = mode === "solo" ? soloState : channelState;
-  const busy = mode === "solo" ? soloBusy : channelBusy;
+  const state = !enabled ? undefined : mode === "solo" ? soloState : channelState;
+  const busy = mode === "solo" ? soloBusy || channelBusy : channelBusy;
   const error = mode === "solo" ? soloError : channelError;
 
   useEffect(() => {
@@ -95,6 +96,17 @@ export function useChannelMusic(channel: ChannelItem | null, deaf: boolean, outp
     soloRef.current = next;
     setSoloState(next);
   }, []);
+
+  const soloEpoch = useRef(0);
+  useEffect(() => {
+    if (enabled) return;
+    soloEpoch.current++;
+    soloFetchSeq.current++;
+    soloPending.current = false;
+    setSoloBusy(false);
+    setSoloError("");
+    updateSolo(createSoloSnapshot());
+  }, [enabled, updateSolo]);
 
   const fetchSoloStream = useCallback(async (trackId: number) => {
     const response = await apiFetch("/api/music/catalog?stream=" + trackId, {
@@ -202,24 +214,27 @@ export function useChannelMusic(channel: ChannelItem | null, deaf: boolean, outp
   const syncSolo = useCallback(
     async (command?: MusicCommand) => {
       if (!command) return true;
-      if (soloPending.current) return false;
+      if (!enabled || soloPending.current) return false;
+      const generation = soloEpoch.current;
       soloPending.current = true;
       setSoloBusy(true);
       try {
         const prev = soloRef.current;
-        const now = Date.now();
         let entry: Entry | undefined;
         let fetchedSources: string[] | undefined;
 
         if ("track" in command) {
           const res = await fetchSoloStream(command.track);
+          if (generation !== soloEpoch.current) return false;
           entry = { ...res.song, by: "You", key: crypto.randomUUID() };
           fetchedSources = res.sources;
         }
 
+        const now = Date.now();
         const nextCore = transition(prev, command, {
           now,
           user: "solo",
+          solo: true,
           manage: true,
           entry,
         });
@@ -248,19 +263,21 @@ export function useChannelMusic(channel: ChannelItem | null, deaf: boolean, outp
         updateSolo(nextSnap);
         setSoloError("");
 
-        if (nextCore.current && !sameTrack && !startedNewFetched) {
+        if (nextCore.current && !nextCore.paused && !nextSources.length && (!sameTrack || command.action === "resume")) {
           void loadSoloSourcesForKey(nextCore.current.id, nextCore.current.key);
         }
         return true;
       } catch (err) {
-        setSoloError(err instanceof Error ? err.message : "Playback error.");
+        if (generation === soloEpoch.current) setSoloError(err instanceof Error ? err.message : "Playback error.");
         return false;
       } finally {
-        soloPending.current = false;
-        setSoloBusy(false);
+        if (generation === soloEpoch.current) {
+          soloPending.current = false;
+          setSoloBusy(false);
+        }
       }
     },
-    [fetchSoloStream, loadSoloSourcesForKey, updateSolo],
+    [enabled, fetchSoloStream, loadSoloSourcesForKey, updateSolo],
   );
 
   const sync = useCallback(
@@ -277,6 +294,9 @@ export function useChannelMusic(channel: ChannelItem | null, deaf: boolean, outp
     (next: MusicMode) => {
       if (modeRef.current === next) return;
       if (next === "channel" && !room) return;
+      if (next === "channel" && soloRef.current.current && !soloRef.current.paused) {
+        void syncSolo({ action: "pause" });
+      }
       setModeState(next);
       modeRef.current = next;
       setAttempt(0);
@@ -286,31 +306,30 @@ export function useChannelMusic(channel: ChannelItem | null, deaf: boolean, outp
         void syncChannel();
       }
     },
-    [room, syncChannel],
+    [room, syncChannel, syncSolo],
   );
 
   const portToChannel = useCallback(async () => {
-    if (!room) return false;
-    const soloCurrent = soloRef.current.current;
-    if (!latest.current || latest.current.state.room !== room) {
-      const ready = await syncChannel();
-      if (!ready) return false;
-    }
-    if (soloCurrent) {
-      // Confirm the channel accepted the ported track before stopping solo playback.
-      const ok = await syncChannel({ action: "play", track: soloCurrent.id });
-      if (!ok) return false;
-      if (!soloRef.current.paused) {
-        const now = Date.now();
-        updateSolo({
-          ...soloRef.current,
-          offset: position(soloRef.current, now),
-          paused: true,
-          revision: soloRef.current.revision + 1,
-          serverTime: now,
-        });
+    if (!room || pending.current || soloPending.current) return false;
+    const solo = soloRef.current;
+    if (latest.current?.state.room !== room && !(await syncChannel())) return false;
+    if (modeRef.current !== "solo" || solo !== soloRef.current) return false;
+    if (solo.current && !solo.finished) {
+      // A port is a move. Never replace a live queue or leave a second, resumable copy.
+      soloPending.current = true;
+      const ok = await syncChannel({ action: "port", track: solo.current.id, seconds: position(solo, Date.now()) });
+      soloPending.current = false;
+      if (!ok) {
+        setSoloError("Could not move playback. Check the channel and try again.");
+        return false;
       }
+      ++soloFetchSeq.current;
+      // Keep unported personal queue entries private, paused until the user resumes Solo.
+      const [first, ...rest] = solo.queue;
+      updateSolo({ ...createSoloSnapshot(), history: solo.history, current: first ?? null,
+        paused: Boolean(first), owner: first ? "solo" : "", queue: rest });
     }
+    setSoloError("");
     setModeState("channel");
     modeRef.current = "channel";
     setAttempt(0);
@@ -318,6 +337,13 @@ export function useChannelMusic(channel: ChannelItem | null, deaf: boolean, outp
     setStatus("ready");
     return true;
   }, [room, syncChannel, updateSolo]);
+
+  const disconnect = useCallback(async (target: MusicMode) => {
+    if (target === "solo") return syncSolo({ action: "stop" });
+    const current = latest.current?.state;
+    if (!current?.current || !(current.manage || current.canDisconnect)) return false;
+    return syncChannel({ action: "stop" });
+  }, [syncChannel, syncSolo]);
 
   // Follow the voice channel on join unless a personal session is already in use.
   useEffect(() => {
@@ -364,6 +390,22 @@ export function useChannelMusic(channel: ChannelItem | null, deaf: boolean, outp
       document.removeEventListener("visibilitychange", refresh);
     };
   }, [room, syncChannel]);
+
+  // The server owns the deadline. No new track is stopped by a stale client timer.
+  const deadline = channelState && musicDeadline(channelState);
+  const delta = activeChannelClock?.delta;
+  useEffect(() => {
+    if (deadline === undefined || delta === undefined) return;
+    let timer: ReturnType<typeof setTimeout>;
+    const schedule = () => {
+      const delay = Math.max(0, deadline - Date.now() - delta) + 100;
+      timer = delay > 2_000_000_000
+        ? setTimeout(schedule, 2_000_000_000)
+        : setTimeout(() => void syncChannel(), delay);
+    };
+    schedule();
+    return () => clearTimeout(timer);
+  }, [deadline, delta, syncChannel]);
 
   const announced = channel ? summaries[channel.slug]?.revision : undefined;
   const received = channelState?.revision;
@@ -476,6 +518,13 @@ export function useChannelMusic(channel: ChannelItem | null, deaf: boolean, outp
     return () => clearInterval(tick);
   }, [key, paused, syncChannel, syncSolo, getTime, state?.since, state?.offset, mode]);
 
+  // A broken stream on the host must not leave an immortal playing widget.
+  useEffect(() => {
+    if (mode !== "channel" || !key || paused || !channelState?.manage || channelBusy || status !== "failed") return;
+    const timer = setTimeout(() => void syncChannel({ action: "pause" }), 1500);
+    return () => clearTimeout(timer);
+  }, [mode, key, paused, channelState?.manage, channelBusy, status, syncChannel]);
+
   function retry() {
     if (status === "blocked" && audio.current) {
       audio.current
@@ -498,6 +547,8 @@ export function useChannelMusic(channel: ChannelItem | null, deaf: boolean, outp
     mode,
     setMode,
     portToChannel,
+    disconnect,
+    channelBusy,
     summaries,
     setSummaries,
     state,

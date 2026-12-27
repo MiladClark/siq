@@ -9,6 +9,7 @@ import { getRoomServiceClient, isLiveKitConfigured } from "@/lib/livekit";
 import { loadSong, musicConfigured } from "@/lib/siqotify";
 import { canUserAccessChannel } from "@siq/shared/lib/permissions";
 import {
+  expireMusic,
   initialMusic,
   MusicError,
   remember,
@@ -17,6 +18,7 @@ import {
 } from "@siq/shared/lib/channel-music";
 
 const commandSchema = z.union([
+  z.object({ action: z.literal("port"), track: z.number().int().positive().safe(), seconds: z.number().finite().min(0).max(86400) }),
   z.object({ action: z.enum(["enqueue", "play"]), track: z.number().int().positive().safe() }),
   z.object({ action: z.enum(["remove", "up", "down", "select"]), key: z.string().uuid() }),
   z.object({ action: z.literal("seek"), seconds: z.number().finite().min(0).max(86400) }),
@@ -46,7 +48,7 @@ async function session(req: Request) {
     );
     if (
       !isMember ||
-      !(permissions.administrator || permissions.connectVoice) ||
+      !permissions.connectVoice ||
       !canUserAccessChannel({ channel, permissions, assignedRoleIds })
     )
       return fail("No channel access.", 403);
@@ -62,6 +64,9 @@ async function session(req: Request) {
 
     const sameRoom = row?.roomSid === room.sid;
     let state = sameRoom ? row.state : initialMusic(row ? remember(row.state) : []);
+    const fresh = expireMusic(state, Date.now());
+    const expired = fresh !== state;
+    state = fresh;
     let revision = row?.revision ?? 0;
     const hostLeft = Boolean(state.current && !participants.some((p) => p.identity === state.owner));
     if (hostLeft) {
@@ -71,8 +76,9 @@ async function session(req: Request) {
       state = { ...state, owner: participants[0].identity };
     }
     const canManage = () => user.id === state.owner;
+    const canDisconnect = () => canManage() || permissions.kickMembers;
     let startedSources: string[] | undefined;
-    if (req.method === "POST") {
+    if (req.method === "POST" && !expired) {
       if (!req.headers.get("content-type")?.startsWith("application/json"))
         return fail("Expected JSON.", 415);
       const parsed = mutation.safeParse(await req.json().catch(() => null));
@@ -81,18 +87,20 @@ async function session(req: Request) {
       const { command } = parsed.data;
       let entry: Entry | undefined;
       if ("track" in command) {
-        if (command.action === "play" && state.current && !canManage())
+        if (command.action === "play" && state.current && !state.finished && !canManage())
           return fail("Only a host can replace this track.", 403);
+        if (command.action === "port" && state.current && !state.finished)
+          return fail("This channel is already playing music.", 422);
         const result = await loadSong(command.track);
-        if (!state.current || command.action === "play") startedSources = result.sources;
+        if (!state.current || state.finished || command.action === "play") startedSources = result.sources;
         if (!result.sources.length) return fail("This song has no playable stream.", 422);
         entry = { ...result.song, by: user.displayName, key: crypto.randomUUID() };
       }
-      state = transition(state, command, { now: Date.now(), user: user.id, manage: canManage(), entry });
+      state = transition(state, command, { now: Date.now(), user: user.id, manage: canManage() || (command.action === "stop" && canDisconnect()), entry });
     }
 
     // Compare-and-swap works on Neon HTTP and PostgreSQL. Stale end events cannot skip a second song.
-    if (req.method === "POST") {
+    if (req.method === "POST" || expired) {
       const values = { roomSid: room.sid, revision: revision + 1, state };
       const saved = row
         ? await db
@@ -112,6 +120,7 @@ async function session(req: Request) {
       );
       await service.sendData(channel.slug, bytes, DataPacket_Kind.RELIABLE).catch(() => undefined);
     }
+    if (expired && req.method === "POST") return fail("Playback expired. Try again.", 409);
     // Clients reuse their current stream during pause, seek, and queue edits.
     const sources =
       state.current && state.current.key !== params.get("loaded")
@@ -121,7 +130,7 @@ async function session(req: Request) {
             .catch(() => [])))
         : [];
     return Response.json(
-      { ...state, revision, sources, manage: canManage(), room: channel.id, serverTime: Date.now() },
+      { ...state, revision, sources, manage: canManage(), canDisconnect: canDisconnect(), room: channel.id, serverTime: Date.now() },
       { headers: { "Cache-Control": "private, no-store" } },
     );
   } catch (e) {

@@ -12,6 +12,7 @@ import {
   ListMusic,
   Music2,
   Pause,
+  PhoneOff,
   Play,
   Plus,
   Radio,
@@ -87,7 +88,8 @@ function openMusicVolumeMenu(
   event: React.MouseEvent,
   music: Music,
   label: string,
-  onOpen?: () => void
+  onOpen?: () => void,
+  target: Music["mode"] | null = music.mode,
 ) {
   const entries: ContextMenuEntry[] = [
     { type: "header", id: "sq-hdr", label },
@@ -125,6 +127,15 @@ function openMusicVolumeMenu(
       onSelect: () => music.mute(!music.muted),
     },
   ];
+  const session = target === "channel" ? music.channelState : music.state;
+  if (target && session?.current && (session.manage || session.canDisconnect)) {
+    entries.push({ type: "divider", id: "sq-exit-divider" }, {
+      type: "item", id: "sq-disconnect", label: "Disconnect Siqotify", danger: true,
+      icon: <PhoneOff size={15} />,
+      disabled: target === "channel" ? music.channelBusy : music.busy,
+      onSelect: () => { void music.disconnect(target); },
+    });
+  }
   openMenu(event, entries);
 }
 
@@ -148,7 +159,7 @@ export function MusicDock({ music, open }: { music: Music; open: () => void }) {
       className="sqm-row sqm-skin studioMusic"
       onContextMenu={(e) => openMusicVolumeMenu(openMenu, e, music, song.title || "Siqotify", open)}
     >
-      <button type="button" className="sqm-item" onClick={open} title={song.title + " · " + song.artist + " (Right-click for volume)"}>
+      <button type="button" className="sqm-item" onClick={open} title={song.title + " · " + song.artist + " (Right-click for controls)"}>
         <Art src={song.cover} />
         <span>
           <b dir="auto">{song.title}</b>
@@ -183,13 +194,13 @@ export function ChannelNowPlaying({
   return (
     <div
       className="sqm-row sqm-skin sqm-channel-widget"
-      onContextMenu={(e) => openMusicVolumeMenu(openMenu, e, m, `Siqotify · #${channel.name}`, open)}
+      onContextMenu={(e) => openMusicVolumeMenu(openMenu, e, m, `Siqotify · #${channel.name}`, open, here ? "channel" : null)}
     >
       <button
         type="button"
         onClick={open}
         className="sqm-item"
-        title={song.title + " · " + song.artist + " (Right-click for volume)"}
+        title={song.title + " · " + song.artist + " (Right-click for controls)"}
       >
         <Art src={song.cover} />
         <span>
@@ -256,7 +267,6 @@ export function MusicPanel({ music: m, open, close, preview, join, userId }: Pan
   const [lyrics, setLyrics] = useState("");
   const [problem, setProblem] = useState(false);
   const [retry, refresh] = useState(0);
-  const [confirm, setConfirm] = useState(false);
   const [removed, setRemoved] = useState<Song>();
   const [favorites, setFavorites] = useState<Song[]>([]);
   const [added, setAdded] = useState<number>();
@@ -299,7 +309,6 @@ export function MusicPanel({ music: m, open, close, preview, join, userId }: Pan
     setArtist(undefined);
     setQuery("");
     setView(next);
-    setConfirm(false);
   }
   useEffect(() => {
     // A channel widget can be clicked while this panel is already showing a search.
@@ -346,7 +355,6 @@ export function MusicPanel({ music: m, open, close, preview, join, userId }: Pan
     return () => document.removeEventListener("keydown", escape);
   }, [open, close]);
   useEffect(() => {
-    setConfirm(false);
     setRemoved(undefined);
     return () => clearTimeout(seek.current);
   }, [current?.key, open]);
@@ -482,16 +490,23 @@ export function MusicPanel({ music: m, open, close, preview, join, userId }: Pan
       setPlaylistBusy(false);
     }
   };
+  const batch = useRef(0);
+  useEffect(() => () => { batch.current++; }, [state?.room]);
   const enqueuePlaylist = async (pl: UserPlaylist) => {
     if (!state || pl.tracks.length === 0) return;
+    const request = ++batch.current;
+    let count = 0;
     for (const s of pl.tracks) {
-      await m.sync({ action: "enqueue", track: s.id });
+      if (request !== batch.current) return;
+      if (!await m.sync({ action: "enqueue", track: s.id })) break;
+      count++;
     }
-    setPlaylistMsg(`Queued ${pl.tracks.length} song${pl.tracks.length === 1 ? "" : "s"}`);
+    if (request !== batch.current) return;
+    setPlaylistMsg(`Queued ${count} of ${pl.tracks.length} songs`);
     if (!current) show("Playing");
   };
   const enqueue = async (song: Song) => {
-    const hadCurrent = Boolean(current);
+    const hadCurrent = Boolean(current && !state?.finished);
     if (await m.sync({ action: "enqueue", track: song.id })) {
       setAdded(song.id);
       if (!hadCurrent) {
@@ -502,7 +517,7 @@ export function MusicPanel({ music: m, open, close, preview, join, userId }: Pan
     }
   };
   function result(song: Song) {
-    const name = current
+    const name = current && !state?.finished
       ? "Add to queue"
       : m.mode === "solo"
         ? "Play solo"
@@ -536,9 +551,9 @@ export function MusicPanel({ music: m, open, close, preview, join, userId }: Pan
         >
           <Heart size={15} fill={favorite(song) ? "currentColor" : "none"} />
         </Icon>
-        {current && state?.manage && (
+        {current && !state?.finished && state?.manage && (
           <Icon
-            name="Play now in channel"
+            name={m.mode === "channel" ? "Play now in channel" : "Play now"}
             disabled={m.busy}
             run={() => run({ action: "play", track: song.id })}
           >
@@ -595,7 +610,7 @@ export function MusicPanel({ music: m, open, close, preview, join, userId }: Pan
       style={theme.vars}
       onContextMenu={(e) => {
         if ((e.target as HTMLElement)?.closest("input, textarea")) return;
-        openMusicVolumeMenu(openMenu, e, m, current ? `Siqotify · ${current.title}` : "Siqotify Player");
+        openMusicVolumeMenu(openMenu, e, m, current ? `Siqotify · ${current.title}` : "Siqotify Player", undefined, outside ? null : m.mode);
       }}
     >
       <header className="sqm-head">
@@ -635,12 +650,12 @@ export function MusicPanel({ music: m, open, close, preview, join, userId }: Pan
           <button
             type="button"
             className="sqm-port-btn"
-            disabled={!m.channel || m.busy}
-            title={m.channel ? `Port playback to #${m.channel.name}` : "Join a voice channel first"}
-            onClick={() => void m.portToChannel()}
+            disabled={!m.channel || m.busy || m.channelBusy}
+            title={m.channelState?.current && !m.channelState.finished ? "Listen without replacing the current queue" : m.channel ? `Port playback to #${m.channel.name}` : "Join a voice channel first"}
+            onClick={() => m.channelState?.current && !m.channelState.finished ? m.setMode("channel") : void m.portToChannel()}
           >
             <Radio size={12} aria-hidden="true" />
-            Port to Channel
+            {m.channelState?.current && !m.channelState.finished ? "Listen to Channel" : "Port to Channel"}
           </button>
         )}
       </div>}
@@ -1084,22 +1099,12 @@ export function MusicPanel({ music: m, open, close, preview, join, userId }: Pan
             <button type="button" onClick={() => show(view === "Lyrics" ? "Playing" : "Lyrics")}>
               Lyrics
             </button>
-            {state.manage && (
-              <button
-                type="button"
-                disabled={m.busy}
-                onClick={() => {
-                  if (confirm) run({ action: "stop" });
-                  setConfirm(!confirm);
-                }}
-              >
-                {confirm ? "Stop & clear queue" : "Stop"}
+            {(state.manage || state.canDisconnect) && (
+              <button type="button" className="sqm-disconnect" disabled={m.busy}
+                aria-label="Disconnect Siqotify" title="Disconnect Siqotify and clear queue"
+                onClick={() => { batch.current++; clearTimeout(seek.current); void m.disconnect(m.mode); }}>
+                <PhoneOff size={16} aria-hidden="true" />
               </button>
-            )}
-            {confirm && (
-              <Icon name="Cancel" run={() => setConfirm(false)}>
-                <X size={14} />
-              </Icon>
             )}
           </div>
         </>

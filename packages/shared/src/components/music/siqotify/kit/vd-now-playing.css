@@ -272,7 +272,7 @@
   transition: transform calc(400ms / var(--vc-speed, 1)) ease;
 }
 
-.vdi-root[data-playing] .vdi-bar {
+.vdi-root[data-playing]:hover .vdi-bar {
   animation: vdi-dance calc(var(--vdi-d) * 1000ms / var(--vc-speed, 1))
     ease-in-out infinite alternate;
   animation-delay: calc(var(--vdi-i) * -89ms / var(--vc-speed, 1));

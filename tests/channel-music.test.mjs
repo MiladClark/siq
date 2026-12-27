@@ -1,7 +1,7 @@
 // node --experimental-strip-types --test tests/channel-music.test.mjs
 import test from "node:test";
 import assert from "node:assert/strict";
-import { initialMusic, transition, position } from "../packages/shared/src/lib/channel-music.ts";
+import { initialMusic, transition, position, expireMusic, musicDeadline } from "../packages/shared/src/lib/channel-music.ts";
 
 const entry = (id) => ({ id, key: "entry-" + id, by: "DJ", title: "Track " + id, duration: 100 });
 const apply = (s, action, now, extras = {}, manage = true) =>
@@ -76,4 +76,44 @@ test("queue edits use entry IDs, reject stale targets and cap history", () => {
   let loop = apply(three, "repeat", 10000, { mode: "all" });
   for (let i = 0; i < 50; i++) loop = apply(loop, "next", 11000 + i);
   assert.equal(loop.history.length, 30);
+});
+
+test("pause deadline survives queue edits and seek, resume cancels the deadline", () => {
+  const paused = apply(first, "pause", 10000);
+  const again = apply(paused, "pause", 20000);
+  const queued = apply(again, "enqueue", 30000, { track: 2 }, false);
+  const seeking = apply(queued, "seek", 45000, { seconds: 20 });
+  assert.equal(musicDeadline(seeking), 70000);
+  assert.equal(expireMusic(seeking, 69999), seeking);
+  const expired = expireMusic(seeking, 70000);
+  assert.equal(expired.current, null);
+  assert.equal(expired.owner, "");
+  assert.deepEqual(expired.queue, []);
+  assert.equal(musicDeadline(expired), undefined);
+  const resumed = apply(seeking, "resume", 69999);
+  assert.equal(expireMusic(resumed, 71000), resumed);
+  assert.equal(resumed.idleSince, undefined);
+});
+
+test("a finished channel can replay or accept a fresh song before closing", () => {
+  const finished = apply(first, "ended", 101300);
+  assert.equal(finished.paused, true);
+  assert.equal(musicDeadline(finished), 161000);
+  assert.equal(expireMusic(finished, 161000).current, null);
+  assert.equal(expireMusic(first, 161000).current, null);
+  const replay = apply(finished, "resume", 106000);
+  assert.equal(position(replay, 107000), 1);
+  const next = apply(finished, "enqueue", 105000, { track: 2 }, false);
+  assert.equal(next.current.id, 2);
+  assert.equal(next.owner, "guest");
+  assert.equal(next.paused, false);
+  assert.equal(next.history[0].id, 1);
+});
+
+test("port preserves the position without replacing an existing session", () => {
+  const extras = { track: 5, seconds: 37 };
+  const ported = apply(initialMusic(), "port", 10000, extras);
+  assert.equal(position(ported, 12000), 39);
+  assert.throws(() => apply(first, "port", 10000, extras));
+  assert.throws(() => apply(first, "port", 10000, extras, false));
 });

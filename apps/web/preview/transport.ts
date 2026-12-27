@@ -1,4 +1,4 @@
-import { initialMusic, transition, type Song } from "@siq/shared/lib/channel-music";
+import { expireMusic, initialMusic, transition, type Song } from "@siq/shared/lib/channel-music";
 import type { MessageItem } from "@siq/shared/lib/types";
 import { messages, rooms, server, started, user, users } from "./fixtures";
 
@@ -16,7 +16,7 @@ const tracks: Song[] = ["Tehran Nights", "Morning Run", "After Hours", "Skyline"
   title, id: i + 1, artist: users[i].displayName, artistId: i + 1, duration: 192 + i * 16, cover: "",
 }));
 const entries = tracks.map(t => ({ ...t, key: String(t.id), by: user.displayName }));
-let music: ReturnType<typeof initialMusic> = { ...initialMusic(), paused: true, current: entries[0], queue: entries.slice(1), owner: user.id };
+let music: ReturnType<typeof initialMusic> = { ...initialMusic(), paused: true, idleSince: Date.now(), current: entries[0], queue: entries.slice(1), owner: user.id };
 let revision = 1;
 const json = Response.json.bind(Response);
 
@@ -70,6 +70,8 @@ export async function apiFetch(input: string, init?: RequestInit) {
     return json({ message });
   }
   if (path === "/api/music/session") {
+    const active = expireMusic(music, Date.now());
+    if (active !== music) { music = active; revision++; }
     if (body.command) {
       const track = tracks.find(t => t.id === body.command.track);
       const entry = track && { ...track, key: crypto.randomUUID(), by: user.displayName };

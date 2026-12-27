@@ -522,7 +522,8 @@ function WorkspaceInner({
       ? voice.activeChannel
       : null,
     voice.isDeafened,
-    voice.selectedAudioOutput
+    voice.selectedAudioOutput,
+    isSiqotifyInstalled
   );
   const { setSummaries, setMode: setMusicMode } = music;
   // Wait for the requested voice connection, including when installing from the banner.
@@ -535,6 +536,15 @@ function WorkspaceInner({
     setMusicOpen(false);
     musicTrigger.current?.focus();
   }, []);
+  const lastPlayback = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    const session = music.state;
+    if (!session) { lastPlayback.current = undefined; return; }
+    if (!session.current && lastPlayback.current === session.room && musicOpen && !musicPreview) {
+      closeMusic();
+    }
+    lastPlayback.current = session.current ? session.room : undefined;
+  }, [music.state, musicOpen, musicPreview, closeMusic]);
   function openMusic(channel?: ChannelItem) {
     if (!isSiqotifyInstalled) return;
     setChatId(null);

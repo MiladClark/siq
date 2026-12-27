@@ -14,6 +14,8 @@ export type MusicState = {
   history: Entry[];
   owner: string;
   paused: boolean;
+  idleSince?: number;
+  finished?: boolean;
   offset: number;
   since: number;
   repeat: "off" | "all" | "one";
@@ -24,11 +26,13 @@ export type MusicSnapshot = MusicState & {
   room: string;
   serverTime: number;
   manage: boolean;
+  canDisconnect?: boolean;
   sources: string[];
 };
 export type MusicSummary = Pick<MusicState, "current" | "paused"> & { revision: number };
 export type MusicCommand =
   | { action: "enqueue" | "play"; track: number }
+  | { action: "port"; track: number; seconds: number }
   | { action: "remove" | "up" | "down" | "select"; key: string }
   | { action: "seek"; seconds: number }
   | { action: "repeat"; mode: MusicState["repeat"] }
@@ -56,17 +60,33 @@ export function remember(s: MusicState) {
   return s.current ? [s.current, ...s.history].slice(0, 30) : s.history;
 }
 
+export const MUSIC_IDLE_MS = 60_000;
+
+export function musicDeadline(s: Pick<MusicState, "current" | "paused" | "idleSince" | "since" | "offset">) {
+  if (!s.current) return undefined;
+  if (s.paused) return (s.idleSince ?? s.since) + MUSIC_IDLE_MS;
+  if (!s.current.duration) return undefined;
+  return s.since + Math.max(0, s.current.duration - s.offset) * 1000 + MUSIC_IDLE_MS;
+}
+
+export function expireMusic(s: MusicState, now: number) {
+  const deadline = musicDeadline(s);
+  return deadline !== undefined && now >= deadline ? initialMusic(remember(s)) : s;
+}
+
 export class MusicError extends Error {}
 
 // The server supplies the track, identity and clock. One revision can only be consumed once.
 export function transition(
   previous: MusicState,
   command: MusicCommand,
-  ctx: { user: string; manage: boolean; now: number; entry?: Entry },
+  ctx: { user: string; manage: boolean; now: number; entry?: Entry; solo?: boolean },
 ): MusicState {
   const { user, now, entry } = ctx;
   const s = { ...previous, queue: [...previous.queue], history: [...previous.history] };
   const start = (song: Entry) => {
+    delete s.idleSince;
+    delete s.finished;
     s.current = song;
     s.paused = false;
     s.offset = 0;
@@ -74,6 +94,19 @@ export function transition(
     s.owner ||= user;
     return s;
   };
+  if (command.action === "port") {
+    if (!entry || (s.current && !s.finished)) throw new MusicError("This channel is already playing music.");
+    if (s.finished) s.history = remember(s);
+    s.owner = user;
+    start(entry);
+    s.offset = entry.duration && command.seconds >= entry.duration ? 0 : command.seconds;
+    return s;
+  }
+  if (s.finished && entry && (command.action === "enqueue" || command.action === "play")) {
+    s.history = remember(s);
+    s.owner = user;
+    return start(entry);
+  }
   if (command.action === "enqueue" || (command.action === "play" && !s.current)) {
     if (!entry) throw new MusicError("Track unavailable.");
     if (!s.current) return start(entry);
@@ -88,10 +121,14 @@ export function transition(
     case "stop":
       return initialMusic(remember(s));
     case "pause":
+      if (s.paused) return s;
+      s.idleSince = now;
       s.offset = position(s, now);
       s.paused = true;
       break;
     case "resume":
+      delete s.idleSince;
+      delete s.finished;
       if (s.paused) s.since = now;
       s.paused = false;
       break;
@@ -124,6 +161,13 @@ export function transition(
         )
           throw new MusicError("Track has not finished.");
         if (s.repeat === "one") return start({ ...s.current, key: crypto.randomUUID() });
+      }
+      if (!ctx.solo && command.action === "ended" && !s.queue.length && s.repeat === "off") {
+        s.idleSince = s.current.duration ? Math.min(now, s.since + (s.current.duration - s.offset) * 1000) : now;
+        s.paused = true;
+        s.finished = true;
+        s.offset = 0;
+        return s;
       }
       const old = s.current;
       s.history = remember(s);
