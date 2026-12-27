@@ -18,7 +18,11 @@ export function apiFetch(path: string, init?: RequestInit): Promise<Response> {
   headers.set(DESKTOP_CLIENT_HEADER, DESKTOP_CLIENT);
   const token = desktopToken;
   if (token) headers.set("Authorization", `Bearer ${token}`);
-  return fetch(`${desktopServerOrigin}${path}`, {
+  // Older servers ignore the opt-in and return a remembered desktop JWT.
+  const sessionPath = init?.method === "POST" && ["/api/auth/login", "/api/auth/register", "/api/auth/desktop"].includes(path)
+    ? path + "?session=device"
+    : path;
+  return fetch(`${desktopServerOrigin}${sessionPath}`, {
     ...init,
     headers,
     credentials: "omit",

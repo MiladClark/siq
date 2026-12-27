@@ -1,3 +1,4 @@
+import { createHmac, randomBytes } from "node:crypto";
 import bcrypt from "bcryptjs";
 import { eq } from "drizzle-orm";
 import { SignJWT, jwtVerify } from "jose";
@@ -5,7 +6,7 @@ import { cookies, headers } from "next/headers";
 import { NextResponse } from "next/server";
 import { getDb, isDatabaseConfigured } from "@/db";
 import { ensureAppSchema } from "@/db/ensure-schema";
-import { users } from "@/db/schema";
+import { desktopSessions, users } from "@/db/schema";
 import { isDesktopRequest } from "@siq/shared/lib/desktop-origin";
 import { pickAvatarColor, type PrivateUser, type PublicUser } from "@siq/shared/lib/types";
 
@@ -102,6 +103,33 @@ async function verifySessionToken(token: string, desktop: boolean): Promise<Sess
   }
 }
 
+// Never persist the bearer itself on the server. Rotation of AUTH_SECRET
+// also invalidates outstanding device credentials.
+function deviceDigest(token: string) {
+  return createHmac("sha256", getSecretKey()).update(token).digest("hex");
+}
+
+function desktopBearer(h: Pick<Headers, "get">) {
+  return /^Bearer ([\w.-]+)$/i.exec(h.get("authorization") ?? "")?.[1];
+}
+
+const DEVICE_TOKEN = /^siqd_[A-Za-z0-9_-]{43}$/;
+
+async function issueDeviceSession(userId: string) {
+  const token = "siqd_" + randomBytes(32).toString("base64url");
+  await ensureAppSchema();
+  await getDb().insert(desktopSessions).values({ userId, tokenHash: deviceDigest(token) });
+  return token;
+}
+
+export async function revokeDeviceSession(request: Request) {
+  if (!isDesktopRequest(request.headers)) return;
+  const token = desktopBearer(request.headers);
+  if (!token || !DEVICE_TOKEN.test(token)) return;
+  await ensureAppSchema();
+  await getDb().delete(desktopSessions).where(eq(desktopSessions.tokenHash, deviceDigest(token)));
+}
+
 export async function createSignInResponse(
   request: Request,
   user: PrivateUser,
@@ -109,7 +137,11 @@ export async function createSignInResponse(
   status = 200,
 ) {
   const desktop = isDesktopRequest(request.headers);
-  const token = await createSessionToken({ sub: user.id, username: user.username, role: user.role }, desktop, rememberMe);
+  // Only clients that explicitly support server-side logout opt in.
+  const device = desktop && rememberMe && new URL(request.url).searchParams.get("session") === "device";
+  const token = device
+    ? await issueDeviceSession(user.id)
+    : await createSessionToken({ sub: user.id, username: user.username, role: user.role }, desktop, rememberMe);
   if (!desktop) await setSessionCookie(token, rememberMe);
 
   return NextResponse.json(desktop ? { user, token } : { user }, {
@@ -178,10 +210,20 @@ export async function getCurrentUser(): Promise<PrivateUser | null> {
   const requestHeaders = await headers();
   const desktop = isDesktopRequest(requestHeaders);
   const token = desktop
-    ? /^Bearer ([\w.-]+)$/i.exec(requestHeaders.get("authorization") ?? "")?.[1]
+    ? desktopBearer(requestHeaders)
     : (await cookies()).get(SESSION_COOKIE_NAME)?.value;
   if (!token) {
     return null;
+  }
+
+  if (desktop && DEVICE_TOKEN.test(token)) {
+    // Use a single lookup for the session and current permissions. Propagate
+    // outages so clients never interpret a database error as a revoked login.
+    await ensureAppSchema();
+    const [record] = await getDb().select({ user: users }).from(desktopSessions)
+      .innerJoin(users, eq(desktopSessions.userId, users.id))
+      .where(eq(desktopSessions.tokenHash, deviceDigest(token))).limit(1);
+    return record ? serializePrivateUser(record.user) : null;
   }
 
   const session = await verifySessionToken(token, desktop);
@@ -197,7 +239,8 @@ export async function getCurrentUser(): Promise<PrivateUser | null> {
       return null;
     }
     return serializePrivateUser(user);
-  } catch {
+  } catch (error) {
+    if (desktop) throw error;
     return null;
   }
 }

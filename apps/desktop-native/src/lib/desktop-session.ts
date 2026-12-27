@@ -10,7 +10,11 @@ export function restoreDesktopSession(): Promise<string | null> {
   }
   currentSession ??= import("@tauri-apps/api/core")
     .then(({ invoke }) => invoke<string | null>("desktop_load_session", { origin: desktopServerOrigin }))
-    .catch(() => null)
+    .catch((error) => {
+      // A temporary vault failure must be retryable without losing the session.
+      currentSession = undefined;
+      throw error;
+    })
     .then((token) => {
       setDesktopToken(token);
       return token;
@@ -18,16 +22,15 @@ export function restoreDesktopSession(): Promise<string | null> {
   return currentSession;
 }
 
-export async function saveDesktopSession(token: string | null, rememberMe = false) {
-  const saved = rememberMe ? token : null;
+export async function saveDesktopSession(token: string | null) {
   if (window.SiqAndroid && desktopServerOrigin) {
-    if (!window.SiqAndroid.saveSession(desktopServerOrigin, saved)) {
+    if (!window.SiqAndroid.saveSession(desktopServerOrigin, token)) {
       throw new Error("Could not update the Android session.");
     }
   } else {
     const { invoke } = await import("@tauri-apps/api/core");
     try {
-      await invoke("desktop_save_session", { origin: desktopServerOrigin, token: saved });
+      await invoke("desktop_save_session", { origin: desktopServerOrigin, token });
     } catch {
       throw new Error("Windows Credential Manager could not update the siqord session.");
     }

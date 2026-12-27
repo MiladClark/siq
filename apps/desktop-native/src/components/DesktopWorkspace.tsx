@@ -63,7 +63,7 @@ function DesktopWorkspaceContent({ chrome }: { chrome?: DesktopChrome }) {
   }, [reload]);
 
   useEffect(() => {
-    if (!window.SiqAndroid || state.view !== "unavailable") return;
+    if (state.view !== "unavailable") return;
     const retry = () => {
       if (document.visibilityState === "visible" && navigator.onLine) reload();
     };
@@ -90,7 +90,10 @@ function DesktopWorkspaceContent({ chrome }: { chrome?: DesktopChrome }) {
         if (!response.ok) throw new Error("Workspace unavailable");
         const data = await response.json() as SignedIn | SignedOut;
         if (controller.signal.aborted) return;
-        if (!data.user && token) await saveDesktopSession(null);
+        if (!data.user) {
+          if (data.user !== null || !data.dbConfigured || !data.schemaReady) throw new Error("Workspace unavailable");
+          if (token) await saveDesktopSession(null);
+        }
         if (!controller.signal.aborted) setState({ view: "ready", data });
       } catch {
         if (!controller.signal.aborted) setState({ view: "unavailable" });
@@ -115,7 +118,13 @@ function DesktopWorkspaceContent({ chrome }: { chrome?: DesktopChrome }) {
         initialCapabilities={data.capabilities}
         desktopChrome={chrome}
         onSignedOut={async () => {
+          // Capture authorization before clearing the OS vault. Local sign-out
+          // must still work when the server cannot be reached.
+          const revoke = apiFetch("/api/auth/logout", {
+            method: "POST", keepalive: true, signal: AbortSignal.timeout(5000),
+          }).catch(() => null);
           await saveDesktopSession(null);
+          await revoke;
           reload();
         }}
       />
@@ -132,8 +141,8 @@ function DesktopWorkspaceContent({ chrome }: { chrome?: DesktopChrome }) {
             dbConfigured={data.dbConfigured}
             schemaReady={data.schemaReady}
             hasUsers={data.hasUsers}
-            onAuthenticated={async (token, rememberMe) => {
-              await saveDesktopSession(token, rememberMe);
+            onAuthenticated={async (token) => {
+              await saveDesktopSession(token);
               reload();
             }}
           />

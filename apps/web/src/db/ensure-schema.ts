@@ -23,6 +23,12 @@ export async function ensureAppSchema(): Promise<void> {
     // 1. User profile & status columns
     await db.execute(sql`ALTER TABLE users ADD COLUMN IF NOT EXISTS google_sub VARCHAR(255)`);
     await db.execute(sql`CREATE UNIQUE INDEX IF NOT EXISTS users_google_sub_unique ON users (google_sub)`);
+    await db.execute(sql`CREATE TABLE IF NOT EXISTS desktop_sessions (
+      token_hash TEXT PRIMARY KEY,
+      user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )`);
+    await db.execute(sql`CREATE INDEX IF NOT EXISTS desktop_sessions_user_idx ON desktop_sessions (user_id)`);
     await db.execute(sql`CREATE TABLE IF NOT EXISTS desktop_sign_ins (
       id UUID PRIMARY KEY DEFAULT gen_random_uuid(), verifier_hash TEXT NOT NULL,
       code_hash TEXT NOT NULL, remember BOOLEAN NOT NULL, expires_at TIMESTAMPTZ NOT NULL,

@@ -74,7 +74,8 @@ export function AuthView({
   const [displayName, setDisplayName] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
-  const [rememberMe, setRememberMe] = useState(linkRemember ?? false);
+  const [rememberBrowser, setRememberBrowser] = useState(linkRemember ?? false);
+  const rememberMe = Boolean(onAuthenticated) || rememberBrowser;
   const [inviteCode, setInviteCode] = useState(initialInviteCode.toUpperCase());
   const [submitting, setSubmitting] = useState(false);
   const [browser, setBrowser] = useState<AbortController | null>(null);
@@ -303,8 +304,8 @@ export function AuthView({
                   </button>
                 </div>
               </div>
-              {isLogin && (
-                <button type="button" role="switch" aria-checked={rememberMe} onClick={() => setRememberMe(!rememberMe)}
+              {isLogin && !onAuthenticated && (
+                <button type="button" role="switch" aria-checked={rememberMe} onClick={() => setRememberBrowser(!rememberMe)}
                   className="siq-switch flex min-h-11 w-full cursor-pointer items-center justify-between gap-3 rounded-lg px-1 text-left text-sm text-zinc-300 hover:text-white focus-visible:outline-2 focus-visible:outline-emerald-400">
                   {fa ? "مرا به خاطر بسپار" : "Remember me"}
                   <span aria-hidden="true" className="siq-switch-track" />

@@ -45,6 +45,13 @@ export const users = pgTable("users", {
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
 });
 
+// One independently revocable credential per successful native app sign-in.
+export const desktopSessions = pgTable("desktop_sessions", {
+  tokenHash: text("token_hash").primaryKey(),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+}, table => [index("desktop_sessions_user_idx").on(table.userId)]);
+
 export const desktopSignIns = pgTable("desktop_sign_ins", {
   id: uuid("id").defaultRandom().primaryKey(),
   verifierHash: text("verifier_hash").notNull(),
