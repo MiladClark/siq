@@ -26,7 +26,6 @@ const KEEP_RECENT: usize = 12;
 
 static REGISTERED: OnceLock<bool> = OnceLock::new();
 static RECENT: Mutex<VecDeque<ToastNotification>> = Mutex::new(VecDeque::new());
-static PENDING_ROUTE: Mutex<Option<String>> = Mutex::new(None);
 
 fn wide(s: &str) -> Vec<u16> {
   s.encode_utf16().chain(std::iter::once(0)).collect()
@@ -121,11 +120,6 @@ fn show_toast(app: &AppHandle, title: &str, body: &str, tag: Option<&str>, route
   let handle = app.clone();
   toast.Activated(&TypedEventHandler::new(move |_, _| {
     let route_val = route.clone().unwrap_or_default();
-    if !route_val.is_empty() {
-      if let Ok(mut guard) = PENDING_ROUTE.lock() {
-        *guard = Some(route_val.clone());
-      }
-    }
     crate::reveal_main_window(&handle);
     let _ = handle.emit("siq://notification-activated", route_val);
     Ok(())
@@ -159,11 +153,6 @@ pub fn show_system_toast(
     return Err("Could not register the notification identity.".into());
   }
   show_toast(app, title, body, tag, route).map_err(|e| e.message().to_string())
-}
-
-#[tauri::command]
-pub fn desktop_take_pending_route() -> Option<String> {
-  PENDING_ROUTE.lock().ok().and_then(|mut guard| guard.take())
 }
 
 /// Shows a Windows toast and flashes the taskbar button. The page calls this

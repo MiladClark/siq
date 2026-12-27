@@ -206,11 +206,6 @@ mod imp {
     unsafe impl Send for NativeDeepFilter3 {}
 
     impl NativeDeepFilter3 {
-        #[allow(dead_code)]
-        pub fn prewarm() {
-            let _ = get_df3_lib();
-        }
-
         pub fn new(atten_lim_db: f32, pf_beta: f32) -> Result<Self, String> {
             let lib = get_df3_lib()?;
             let timer_guard = HighResTimerGuard::acquire();

@@ -127,7 +127,7 @@ interface MediaDevicesList {
   videoInputs: MediaDeviceInfo[];
 }
 
-export type VoiceConnectionHealth =
+type VoiceConnectionHealth =
   | "disconnected"
   | "connecting"
   | "connected"
@@ -2391,7 +2391,6 @@ export function VoiceProvider({
           const { connectMs } = await native.joinRoom({
             url: data.url,
             token: data.token,
-            roomName: channel.slug ?? channel.id,
             audioInputId: selectedAudioInput || "",
             audioOutputId: selectedAudioOutput || "",
             videoInputId: selectedVideoInput || "",

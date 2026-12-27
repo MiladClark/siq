@@ -90,8 +90,6 @@ impl Default for NativeEngineAudioConfig {
 pub struct NativeJoinRequest {
     pub url: String,
     pub token: String,
-    #[allow(dead_code)]
-    pub room_name: String,
     #[serde(default)]
     pub audio_input_id: String,
     #[serde(default)]

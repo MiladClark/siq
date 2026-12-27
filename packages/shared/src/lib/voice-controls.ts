@@ -84,7 +84,6 @@ export interface NativeEngineAudioConfig {
 export interface NativeJoinParams extends NativeEngineAudioConfig {
   url: string;
   token: string;
-  roomName: string;
   audioInputId: string;
   audioOutputId: string;
   videoInputId: string;
@@ -135,7 +134,7 @@ export interface NativeVoiceEventHandlers {
   onError: (message: string) => void;
 }
 
-export type NativeCaptureSourceKind = "monitor" | "window";
+type NativeCaptureSourceKind = "monitor" | "window";
 
 export interface NativeCaptureSource {
   id: string;

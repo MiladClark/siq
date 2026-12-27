@@ -43,13 +43,6 @@ pub struct DetectedGame {
   pub icon_version: u32,
 }
 
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ClearIconsResult {
-  pub removed_count: u64,
-  pub removed_bytes: u64,
-}
-
 fn validate_game_id(id: &str) -> Result<String, String> {
   let clean = id.trim().to_ascii_lowercase();
   let valid_len = (1..=48).contains(&clean.len());
@@ -231,34 +224,4 @@ pub async fn desktop_get_game_icon(
   let _ = fs::write(&target, &bytes);
 
   Ok(Some(bytes_to_data_url(ext, &bytes)))
-}
-
-#[tauri::command]
-pub fn desktop_clear_game_icons(app: AppHandle) -> Result<ClearIconsResult, String> {
-  let dir = icons_dir(&app)?;
-  if !dir.exists() {
-    return Ok(ClearIconsResult {
-      removed_count: 0,
-      removed_bytes: 0,
-    });
-  }
-  let mut removed_count = 0u64;
-  let mut removed_bytes = 0u64;
-  if let Ok(entries) = fs::read_dir(&dir) {
-    for entry in entries.flatten() {
-      let path = entry.path();
-      if path.is_file() {
-        if let Ok(meta) = entry.metadata() {
-          removed_bytes = removed_bytes.saturating_add(meta.len());
-        }
-        if fs::remove_file(&path).is_ok() {
-          removed_count += 1;
-        }
-      }
-    }
-  }
-  Ok(ClearIconsResult {
-    removed_count,
-    removed_bytes,
-  })
 }

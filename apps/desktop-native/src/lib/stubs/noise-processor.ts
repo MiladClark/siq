@@ -38,10 +38,6 @@ export interface CreateNoiseProcessorOptions {
   onNeuralState?: (s: unknown) => void;
 }
 
-export function isSiqNeuralSupported(): boolean {
-  return false;
-}
-
 export function prewarmSiqNeural(): void {}
 
 export async function createNoiseProcessor(): Promise<{

@@ -50,11 +50,7 @@ export function getRemoteControlBridge(): RemoteControlBridge | null {
   return rcBridge;
 }
 
-export function isNativeRemoteControlHost(): boolean {
-  return Boolean(rcBridge?.isNative);
-}
-
-export function readRcAllowRequests(): boolean {
+function readRcAllowRequests(): boolean {
   if (typeof window === "undefined") return true;
   try {
     return window.localStorage.getItem(ALLOW_KEY) !== "false";
@@ -63,7 +59,7 @@ export function readRcAllowRequests(): boolean {
   }
 }
 
-export function writeRcAllowRequests(allowed: boolean): void {
+function writeRcAllowRequests(allowed: boolean): void {
   if (typeof window === "undefined") return;
   try {
     window.localStorage.setItem(ALLOW_KEY, allowed ? "true" : "false");

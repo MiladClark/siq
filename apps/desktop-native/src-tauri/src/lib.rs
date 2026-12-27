@@ -673,16 +673,12 @@ pub fn run() {
       downloads::desktop_save_download,
       #[cfg(windows)]
       notify::desktop_notify,
-      #[cfg(windows)]
-      notify::desktop_take_pending_route,
       background::desktop_sync_presence_context,
       plugins::desktop_list_plugins,
       plugins::desktop_install_plugin,
       plugins::desktop_uninstall_plugin,
       game_activity::desktop_detect_game,
       game_activity::desktop_get_game_icon,
-      game_activity::desktop_clear_game_icons,
-      cosmetics_pack::desktop_get_cosmetic_asset,
       cosmetics_pack::desktop_clear_cosmetic_cache,
       remote_control::desktop_rc_status,
       remote_control::desktop_rc_grant,

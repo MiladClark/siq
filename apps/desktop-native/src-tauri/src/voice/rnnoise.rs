@@ -83,11 +83,6 @@ mod imp {
     unsafe impl Send for NativeRnnoise {}
 
     impl NativeRnnoise {
-        #[allow(dead_code)]
-        pub fn prewarm() {
-            let _ = get_model();
-        }
-
         pub fn new() -> Result<Self, String> {
             let model = get_model()?;
             let state = unsafe { rnnoise_create(model) };

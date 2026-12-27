@@ -14,7 +14,6 @@ export interface GameActivityBridge {
   isNative: boolean;
   detect(): Promise<DetectedGameInfo | null>;
   getIcon(gameId: string): Promise<string | null>;
-  clearIcons(): Promise<{ removedCount: number; removedBytes: number }>;
 }
 
 const ENABLED_KEY = "siq.game-activity.enabled";
@@ -24,23 +23,6 @@ let bridge: GameActivityBridge | null = null;
 
 export function registerGameActivityBridge(next: GameActivityBridge | null): void {
   bridge = next;
-}
-
-export function clearGameActivityIconMemoryCache(): void {
-  memoryIconCache.clear();
-}
-
-export async function clearGameActivityIconCache(): Promise<{
-  removedCount: number;
-  removedBytes: number;
-}> {
-  memoryIconCache.clear();
-  if (!bridge) return { removedCount: 0, removedBytes: 0 };
-  try {
-    return await bridge.clearIcons();
-  } catch {
-    return { removedCount: 0, removedBytes: 0 };
-  }
 }
 
 export function readGameActivityEnabled(): boolean {

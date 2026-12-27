@@ -8,7 +8,7 @@ import { createPortal } from "react-dom";
 import { useVoice } from "./VoiceProvider";
 import { Avatar, type AvatarStatus } from "@siq/shared/components/ui/Avatar";
 
-export interface StreamPreviewTarget {
+interface StreamPreviewTarget {
   identity: string;
   displayName: string;
   avatarColor: string;
@@ -36,7 +36,7 @@ function formatDuration(elapsedMs: number): string {
   return hrs > 0 ? `${pad(hrs)}:${pad(mins)}:${pad(secs)}` : `${pad(mins)}:${pad(secs)}`;
 }
 
-export function StreamPreviewPopover({
+function StreamPreviewPopover({
   target,
   onMouseEnter,
   onMouseLeave,

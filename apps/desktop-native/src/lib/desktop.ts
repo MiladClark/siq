@@ -252,12 +252,6 @@ export function installDesktopPluginBridge(): () => void {
         gameId,
       });
     },
-    clearIcons: async () => {
-      const { invoke } = await import("@tauri-apps/api/core");
-      return await invoke<{ removedCount: number; removedBytes: number }>(
-        "desktop_clear_game_icons"
-      );
-    },
   });
   registerRemoteControlBridge({
     isNative: true,

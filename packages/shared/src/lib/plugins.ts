@@ -67,7 +67,7 @@ export function isNativePluginHost(): boolean {
   return Boolean(hostBridge?.isNative);
 }
 
-export function isCosmeticsPluginInstalledSync(): boolean {
+function isCosmeticsPluginInstalledSync(): boolean {
   return cachedInstalled.some((p) => p.id === "cosmetics-pack");
 }
 
@@ -144,11 +144,6 @@ function refreshInstalledPluginsStore(): Promise<InstalledPluginInfo[]> {
     });
   inflightRefresh = p;
   return p;
-}
-
-export async function listInstalledPlugins(): Promise<InstalledPluginInfo[]> {
-  if (cacheLoaded && !inflightRefresh) return cachedInstalled;
-  return refreshInstalledPluginsStore();
 }
 
 export async function fetchPluginCatalog(): Promise<PluginCatalogEntry[]> {

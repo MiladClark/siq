@@ -916,15 +916,6 @@ pub struct NativeVoiceDsp {
     m_infer_us: u64,
 }
 
-#[allow(dead_code)]
-pub fn prewarm_native_ai_models() {
-    #[cfg(windows)]
-    {
-        NativeRnnoise::prewarm();
-        NativeDeepFilter3::prewarm();
-    }
-}
-
 impl NativeVoiceDsp {
     pub fn new(config: &NativeEngineAudioConfig) -> Self {
         let sr = SAMPLE_RATE as f64;

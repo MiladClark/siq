@@ -256,10 +256,6 @@ impl HwH264Encoder {
     pub fn name(&self) -> &str {
         &self.adapter_name
     }
-    #[allow(dead_code)]
-    pub fn fps(&self) -> u32 {
-        self.fps
-    }
 
     /// Changes the target bitrate on the fly (driven by WebRTC bandwidth estimation).
     pub fn set_bitrate(&mut self, bps: u32) {
