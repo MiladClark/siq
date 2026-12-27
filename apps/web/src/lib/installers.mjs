@@ -48,6 +48,8 @@ let pending;
 async function manifestFallback() {
   // Keep the API attempt and all fallbacks inside the desktop client's 15s timeout.
   const tags = new Set(["latest/download", "download/v1.0.6", "download/v1.0.5", "download/v1.0.4", "download/v1.0.3"]);
+  // Keep room for a second beta if the newest feed entry has no valid manifest.
+  const maxTags = tags.size + 2;
   try {
     // The public feed also lists prereleases, which GitHub /latest omits.
     const feed = await fetch("https://github.com/MiladClark/siq/releases.atom", {
@@ -56,7 +58,7 @@ async function manifestFallback() {
     if (feed.ok) {
       for (const [, version] of (await feed.text()).matchAll(/\/releases\/tag\/v([a-zA-Z0-9.-]+)"/g)) {
         if (versionPattern.test(version)) tags.add("download/v" + version);
-        if (tags.size >= 5) break;
+        if (tags.size >= maxTags) break;
       }
     }
   } catch { /* Keep the known working installer as an offline fallback. */ }
