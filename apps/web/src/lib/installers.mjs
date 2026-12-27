@@ -47,7 +47,7 @@ let pending;
 // Use a tagged manifest if the GitHub API is rate-limited. /latest excludes betas.
 async function manifestFallback() {
   // Keep the API attempt and all fallbacks inside the desktop client's 15s timeout.
-  const tags = new Set(["latest/download", "download/v1.0.6", "download/v1.0.5", "download/v1.0.4", "download/v1.0.3"]);
+  const tags = new Set(["latest/download", "download/v1.0.7", "download/v1.0.6", "download/v1.0.5", "download/v1.0.4"]);
   // Keep room for a second beta if the newest feed entry has no valid manifest.
   const maxTags = tags.size + 2;
   try {
