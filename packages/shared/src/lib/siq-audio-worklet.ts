@@ -26,7 +26,7 @@ export const SIQ_ENGINE_PROCESSOR_ID = "siq-engine-v3";
 /** DeepFilterNet3 hop size at 48 kHz (10 ms). */
 export const SIQ_NEURAL_HOP = 480;
 /** DeepFilterNet3 algorithmic delay: (fft 960 − hop 480) + 2 look-ahead hops. */
-export const SIQ_NEURAL_ALGO_DELAY = 1440;
+const SIQ_NEURAL_ALGO_DELAY = 1440;
 
 export type SiqAiEngine = "ultra" | "fast" | "pure";
 export type SiqPresetId = "light" | "balanced" | "studio" | "aggressive";

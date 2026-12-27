@@ -16,7 +16,7 @@ import type { PresenceStatus, PrivateUser } from "@siq/shared/lib/types";
  * pointerdown on it is not treated as an outside click, so its own click closes the popover
  * instead of the popover closing and instantly re-opening.
  */
-export const STATUS_PICKER_TRIGGER = "status-picker";
+const STATUS_PICKER_TRIGGER = "status-picker";
 
 interface StatusPickerPopoverProps {
   user: PrivateUser;

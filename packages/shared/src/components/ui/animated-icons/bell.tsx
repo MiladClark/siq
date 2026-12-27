@@ -7,7 +7,7 @@ import { forwardRef, useCallback, useImperativeHandle, useRef } from "react";
 
 import { cn } from "@siq/shared/lib/cn";
 
-export interface BellIconHandle {
+interface BellIconHandle {
   startAnimation: () => void;
   stopAnimation: () => void;
 }

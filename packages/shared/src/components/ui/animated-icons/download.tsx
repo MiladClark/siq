@@ -7,7 +7,7 @@ import { forwardRef, useCallback, useImperativeHandle, useRef } from "react";
 
 import { cn } from "@siq/shared/lib/cn";
 
-export interface DownloadIconHandle {
+interface DownloadIconHandle {
   startAnimation: () => void;
   stopAnimation: () => void;
 }

@@ -5,7 +5,7 @@
   "exports": {
     "./components/ui/animated-icons": "./src/components/ui/animated-icons/index.ts",
     "./components/*": "./src/components/*.tsx",
-    "./layout": "./src/layout.tsx",
+    "./layout": "./src/app/layout.tsx",
     "./lib/*": "./src/lib/*.ts"
   },
   "bin": {

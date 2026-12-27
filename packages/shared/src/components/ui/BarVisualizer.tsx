@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 
-export type VisualizerState = "idle" | "connecting" | "listening" | "speaking" | "muted";
+type VisualizerState = "idle" | "connecting" | "listening" | "speaking" | "muted";
 
 interface BarVisualizerProps {
   /** Current voice activity state */

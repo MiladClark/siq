@@ -8,7 +8,7 @@ export interface AdminActorSummary {
   avatarUrl: string | null;
 }
 
-export interface AdminServerSummary {
+interface AdminServerSummary {
   id: string;
   name: string;
   tag: string | null;
@@ -131,7 +131,7 @@ export interface AdminActivityEvent {
   server?: AdminServerSummary;
 }
 
-export interface AdminOverviewStats {
+interface AdminOverviewStats {
   totalUsers: number;
   onlineUsers: number;
   googleUsers: number;

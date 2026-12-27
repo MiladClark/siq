@@ -15,7 +15,7 @@ import {
 import { createPortal } from "react-dom";
 import { usePortalRoot } from "@siq/shared/lib/use-portal-root";
 
-export interface SelectOption {
+interface SelectOption {
   value: string;
   label: string;
   description?: string;

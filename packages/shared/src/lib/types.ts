@@ -130,7 +130,7 @@ export interface ServerDetail {
   memberRoleIds: Record<string, string[]>;
 }
 
-export type FriendshipStatus = "pending" | "accepted" | "blocked";
+type FriendshipStatus = "pending" | "accepted" | "blocked";
 
 export interface FriendItem {
   friendshipId: string;
@@ -287,7 +287,7 @@ export interface NotificationItem {
   read: boolean;
 }
 
-export interface VoiceNetworkSample {
+interface VoiceNetworkSample {
   timestamp: number;
   pingMs: number;
 }

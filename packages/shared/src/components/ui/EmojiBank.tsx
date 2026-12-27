@@ -90,7 +90,7 @@ function recentItems() {
 const toneChars = ["✋", "✋🏻", "✋🏼", "✋🏽", "✋🏾", "✋🏿"];
 function variant(row: Entry, tone: number) {
   return tone
-    ? row.skins.find(([_, n]) => (Array.isArray(n) ? n.every((x) => x === tone) : n === tone))?.[0] ||
+    ? row.skins.find(([, n]) => (Array.isArray(n) ? n.every((x) => x === tone) : n === tone))?.[0] ||
         row.char
     : row.char;
 }
@@ -117,7 +117,6 @@ export const EmojiBank = memo(function EmojiBank({
     [detail, show] = useState<true | Entry | null>(null);
   const grid = useRef<HTMLDivElement>(null),
     field = useRef<HTMLInputElement>(null);
-  const query = normalize(q);
   const results = useMemo<Entry[]>(() => {
     if (detail)
       return detail === true
@@ -126,15 +125,17 @@ export const EmojiBank = memo(function EmojiBank({
             detail,
             ...detail.skins.map(([char], i) => ({ char, label: detail.label + " " + (i + 1), skins: [] })),
           ];
+    const query = normalize(q);
     if (query) {
-      if (byChar.has(q.trim())) return [byChar.get(q.trim())!];
+      const exact = byChar.get(q.trim());
+      if (exact) return [exact];
       const terms = query.split(/\s+/);
       return index
         .filter((t) => terms.every((x) => t.words.includes(x)))
         .sort((a, b) => Number(b.label.startsWith(query)) - Number(a.label.startsWith(query)));
     }
     return group === -1 ? recent.map((v) => byChar.get(v)!) : index.filter((t) => t.group === group);
-  }, [query, group, recent, detail]);
+  }, [q, group, recent, detail]);
   useLayoutEffect(() => {
     if (grid.current) grid.current.scrollTop = 0;
   }, [q, group, detail]);

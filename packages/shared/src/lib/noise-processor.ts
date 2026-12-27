@@ -159,7 +159,7 @@ function isLikelyMobileDevice(): boolean {
 }
 
 /** DeepFilterNet3 needs WASM SIMD + Workers; phones skip it (34 MB model + sustained CPU). */
-export function isSiqNeuralSupported(): boolean {
+function isSiqNeuralSupported(): boolean {
   if (typeof window === "undefined" || typeof Worker === "undefined") return false;
   if (typeof WebAssembly === "undefined" || !supportsWasmSimd()) return false;
   return !isLikelyMobileDevice();
@@ -436,7 +436,7 @@ function createPeakLimiter(ctx: AudioContext): DynamicsCompressorNode {
  *  - "pure":  SIQ Spectral (MCRA + Wiener, 19 ms STFT) + look-ahead expander + AGC + mastering.
  * The processed track never changes identity, so engine/state changes never renegotiate WebRTC.
  */
-export class SiqAiTrackProcessor implements LiveConfigurableAudioProcessor {
+class SiqAiTrackProcessor implements LiveConfigurableAudioProcessor {
   resumeAudio() {
     resumeAudioContext(this.audioContext);
     if (this.baseContext !== this.audioContext) resumeAudioContext(this.baseContext);
@@ -765,7 +765,7 @@ function createSmoothGate(ctx: AudioContext, options: SiqGateOptions): AudioWork
   });
 }
 
-export interface WorkletChainSpec {
+interface WorkletChainSpec {
   /** neural / DSP denoiser from @sapphi-red/web-noise-suppressor, or none */
   denoiser: WebWasmMode | null;
   /** SIQ smooth gate after the denoiser */
@@ -777,7 +777,7 @@ export interface WorkletChainSpec {
  *   mic → input gain → [RNNoise | GTCRN | Speex] → [smooth gate] → peak limiter
  * WebView2-safe Blob module loading, mono down-mix and live input gain.
  */
-export class WasmNoiseTrackProcessor implements LiveConfigurableAudioProcessor {
+class WasmNoiseTrackProcessor implements LiveConfigurableAudioProcessor {
   resumeAudio() { resumeAudioContext(this.audioContext); }
 
   readonly name: string;
@@ -932,7 +932,7 @@ function rawDeepFilterConfig(config: SiqDspConfig): SiqDspConfig {
  * de-esser, compressor and leveler held off whatever the SIQ settings say.
  * Only input gain and suppression strength follow the user.
  */
-export class DeepFilterTrackProcessor extends SiqAiTrackProcessor {
+class DeepFilterTrackProcessor extends SiqAiTrackProcessor {
   constructor(initialConfig: SiqDspConfig = DEFAULT_SIQ_DSP_CONFIG) {
     super(rawDeepFilterConfig(initialConfig));
   }

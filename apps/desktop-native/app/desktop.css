@@ -52,10 +52,6 @@ body:has(.siq-desktop-host) {
   padding-inline: 14px;
 }
 
-.siq-desktop-titlebar-mark {
-  font-size: 13px;
-}
-
 .siq-desktop-titlebar-name {
   font-size: 12px;
   font-weight: 700;

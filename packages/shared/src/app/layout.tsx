@@ -1,9 +1,9 @@
 import type { Metadata, Viewport } from "next";
 import localFont from "next/font/local";
-import { SplashScreen } from "./components/ui/SplashScreen";
-import { DEFAULT_APP_THEME } from "./lib/preferences";
-import "./globals.css";
-import "./studio.css";
+import { SplashScreen } from "../components/ui/SplashScreen";
+import { DEFAULT_APP_THEME } from "../lib/preferences";
+import "../globals.css";
+import "../studio.css";
 
 /* 100% Local Self-Hosted Fonts — Zero External API Requests */
 
@@ -14,8 +14,8 @@ import "./studio.css";
  */
 const milad = localFont({
   src: [
-    { path: "./fonts/Milad-Regular.woff2", weight: "400", style: "normal" },
-    { path: "./fonts/Milad-Bold.woff2", weight: "700", style: "normal" },
+    { path: "../fonts/Milad-Regular.woff2", weight: "400", style: "normal" },
+    { path: "../fonts/Milad-Bold.woff2", weight: "700", style: "normal" },
   ],
   variable: "--font-milad",
   display: "swap",
@@ -30,7 +30,7 @@ const milad = localFont({
 });
 
 const manrope = localFont({
-  src: "./fonts/Manrope-Variable.woff2",
+  src: "../fonts/Manrope-Variable.woff2",
   variable: "--font-manrope",
   weight: "200 800",
   display: "swap",

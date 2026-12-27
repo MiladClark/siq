@@ -1,7 +1,6 @@
 "use client";
 
 import { computeCustomSurfaceTokens, mixRgb, parseHexToRgb, relativeLuminance } from "./surface-colors";
-export { computeCustomSurfaceTokens, type ComputedSurfaceTokens } from "./surface-colors";
 import { MotionGlobalConfig } from "motion/react";
 import type { NoiseCancellationMode } from "@siq/shared/lib/noise-processor";
 import { isMobileWeb } from "@siq/shared/lib/mobile";
@@ -12,7 +11,7 @@ import {
   type AppHotkeys,
 } from "@siq/shared/lib/hotkeys";
 
-export type VoiceInputMode = "voice-activity" | "push-to-talk";
+type VoiceInputMode = "voice-activity" | "push-to-talk";
 export type VoiceQualityProfile = "low-bandwidth" | "balanced" | "studio";
 
 export interface VoiceAudioSettings {
@@ -50,7 +49,7 @@ export const DEFAULT_VOICE_AUDIO_SETTINGS: VoiceAudioSettings = {
 
 export type ScreenResolutionOption = "720p" | "1080p" | "1440p" | "2160p" | "source";
 export type ScreenFpsOption = 15 | 30 | 60;
-export type ScreenModeOption = "motion" | "detail";
+type ScreenModeOption = "motion" | "detail";
 export type ScreenCodecOption = "vp9" | "h264" | "vp8";
 
 export interface ScreenShareConfig {
@@ -78,7 +77,7 @@ export type AppThemeId =
   | "cotton"
   | "aurora";
 
-export interface ThemeModePalette {
+interface ThemeModePalette {
   frame: string;
   sidebar: string;
   content: string;
@@ -473,7 +472,7 @@ export const CUSTOM_LIGHT_BG_SWATCHES: readonly string[] = [
   "#F8F2FC",
 ];
 
-export interface LastVoiceChannelRef {
+interface LastVoiceChannelRef {
   id: string;
   name: string;
   slug: string;
@@ -780,7 +779,7 @@ export function systemColorMode(): AppColorMode {
     ? "light" : "dark";
 }
 
-export function isMotionDisabled(prefs?: { reduceMotion?: boolean }): boolean {
+function isMotionDisabled(prefs?: { reduceMotion?: boolean }): boolean {
   if (prefs?.reduceMotion) return true;
   if (typeof window === "undefined") return false;
   try {
@@ -890,7 +889,7 @@ export function loadAppPreferences(): AppPreferences {
   }
 }
 
-export function saveAppPreferences(prefs: AppPreferences): void {
+function saveAppPreferences(prefs: AppPreferences): void {
   applyAppearancePreferences(prefs);
   if (typeof window === "undefined") return;
   const serialized = JSON.stringify({ ...prefs, _updatedAt: Date.now() });

@@ -1,4 +1,4 @@
-export type UpdatePhase =
+type UpdatePhase =
   | "idle"
   | "downloading"
   | "paused"
@@ -27,7 +27,7 @@ export interface UpdateAvailablePayload {
   sizeBytes?: number | null;
 }
 
-export interface UpdateLatestRelease {
+interface UpdateLatestRelease {
   version: string;
   downloadUrl: string;
   fallbackUrl?: string | null;

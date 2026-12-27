@@ -17,7 +17,7 @@ export interface AnimatedIconHandle {
   stopAnimation: () => void;
 }
 
-export type AnimatedIconComponent = ForwardRefExoticComponent<
+type AnimatedIconComponent = ForwardRefExoticComponent<
   HTMLAttributes<HTMLDivElement> & { size?: number } & RefAttributes<AnimatedIconHandle>
 >;
 

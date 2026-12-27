@@ -5,7 +5,7 @@ import { getPlaybackBus, getPlaybackContext } from "@siq/shared/lib/audio-playba
 import type { NativeVoiceBridge } from "@siq/shared/lib/voice-controls";
 
 export const SOUNDBOARD_MAX_DURATION_SEC = 7;
-export const SOUNDBOARD_SAMPLE_RATE = 24000;
+const SOUNDBOARD_SAMPLE_RATE = 24000;
 const MAX_CACHED_CLIPS = 8;
 
 type CachedClip =
@@ -23,11 +23,6 @@ function touchLru(url: string, entry: CachedClip): void {
     if (oldest === undefined) break;
     clipCache.delete(oldest);
   }
-}
-
-export function clearSoundboardAudioCache(): void {
-  clipCache.clear();
-  inflightFetches.clear();
 }
 
 export function evictSoundboardClip(url: string): void {
@@ -320,40 +315,4 @@ export async function encodeTrimmedWav24k(
   }
 
   return { blob: new Blob([wav], { type: "audio/wav" }), durationSec: sliceSec };
-}
-
-export async function previewAudioSlice(
-  file: File,
-  startSec: number,
-  endSec: number,
-  volumePct: number,
-  preDecoded?: AudioBuffer | null
-): Promise<() => void> {
-  const buffer = preDecoded ?? (await decodeToAudioBuffer(await file.arrayBuffer()));
-  const ctx = getPlaybackContext();
-  if (!ctx || ctx.state === "closed") return () => {};
-  if (ctx.state !== "running") void ctx.resume().catch(() => {});
-
-  const safeStart = Math.max(0, Math.min(buffer.duration, startSec));
-  const safeDur = Math.max(
-    0.1,
-    Math.min(buffer.duration - safeStart, Math.min(endSec - safeStart, SOUNDBOARD_MAX_DURATION_SEC))
-  );
-  const src = ctx.createBufferSource();
-  src.buffer = buffer;
-  const gain = ctx.createGain();
-  gain.gain.value = Math.max(0, Math.min(2, volumePct / 100));
-  src.connect(gain);
-  gain.connect(getPlaybackBus(ctx));
-  src.start(0, safeStart, safeDur);
-
-  return () => {
-    try {
-      src.stop();
-      src.disconnect();
-      gain.disconnect();
-    } catch {
-      // ignore
-    }
-  };
 }

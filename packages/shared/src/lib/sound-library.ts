@@ -55,7 +55,7 @@ export type StudioSound = keyof typeof studioSounds;
 export type SoundId = keyof typeof classicSounds | StudioSound | `local:${string}`;
 export type SoundChoices = Partial<Record<SoundEffectName, { sound: SoundId; muted: boolean }>>;
 
-export function validSound(id: unknown): id is SoundId {
+function validSound(id: unknown): id is SoundId {
   return typeof id === "string" && (Object.hasOwn(classicSounds, id) ||
     Object.hasOwn(studioSounds, id) || /^local:[0-9a-f-]{36}$/.test(id));
 }
