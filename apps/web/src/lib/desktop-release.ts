@@ -1,6 +1,6 @@
 import { newestInstaller, stable } from "./installers.mjs";
 
-export const GITHUB_REPO = "MiladClark/siq";
+const GITHUB_REPO = "MiladClark/siq";
 
 export function versionedInstallerFileName(version: string): string {
   return `siqord-v${normalizeVersion(version)}-windows-setup.exe`;

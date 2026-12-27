@@ -11,7 +11,7 @@ const mediaUrlSchema = z
     "Invalid media URL."
   );
 
-export const usernameSchema = z
+const usernameSchema = z
   .string()
   .trim()
   .toLowerCase()
@@ -26,7 +26,7 @@ export const emailSchema = z
   .email("Please enter a valid email address.")
   .max(255, "Email is too long.");
 
-export const displayNameSchema = z
+const displayNameSchema = z
   .string()
   .trim()
   .min(1, "Display name is required.")
@@ -175,7 +175,7 @@ const attachmentUrlSchema = z
     }
   }, "Attachments must be uploaded through siqord.");
 
-export const attachmentSchema = z.object({
+const attachmentSchema = z.object({
   url: attachmentUrlSchema,
   name: z.string().min(1).max(200),
   contentType: z.string().min(1).max(120),
@@ -252,7 +252,7 @@ export const createCategorySchema = z.object({
   name: z.string().trim().min(1, "Category name is required.").max(48),
 });
 
-export const rolePermissionsSchema = z.object({
+const rolePermissionsSchema = z.object({
   manageServer: z.boolean().optional(),
   manageChannels: z.boolean().optional(),
   createInvites: z.boolean().optional(),

@@ -6,11 +6,11 @@ import type { MessageAttachment } from "@siq/shared/lib/types";
 export const MAX_UPLOAD_BYTES = 120 * 1024 * 1024; // 120 MB
 export const LOCAL_UPLOAD_DIR = path.resolve(process.cwd(), "../../.local-uploads");
 
-export function isVercelBlobConfigured(): boolean {
+function isVercelBlobConfigured(): boolean {
   return Boolean(process.env.BLOB_READ_WRITE_TOKEN?.trim());
 }
 
-export function isLocalStorageEnabled(): boolean {
+function isLocalStorageEnabled(): boolean {
   return (
     process.env.LOCAL_STORAGE === "true" ||
     (process.env.NODE_ENV !== "production" && !isVercelBlobConfigured())

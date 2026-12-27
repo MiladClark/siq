@@ -227,21 +227,20 @@ async function runOne(
     const capIn = new Float32Array(total);
     const capOut = new Float32Array(total);
     const capStart = Math.round(ctx.currentTime * SR);
-    let filledIn = 0;
     let filledOut = 0;
-    const handler = (cap: Float32Array, set: (n: number) => void) => (e: MessageEvent) => {
+    const handler = (cap: Float32Array, set?: (n: number) => void) => (e: MessageEvent) => {
       const { t, d } = e.data as { t: number; d: Float32Array };
       const at = t - capStart;
       if (at < 0 || at >= total) return;
       cap.set(d.subarray(0, Math.min(d.length, total - at)), at);
-      set(at + d.length);
+      set?.(at + d.length);
     };
-    recIn.port.onmessage = handler(capIn, (n) => (filledIn = Math.max(filledIn, n)));
+    recIn.port.onmessage = handler(capIn);
     recOut.port.onmessage = handler(capOut, (n) => (filledOut = Math.max(filledOut, n)));
     await new Promise((r) => setTimeout(r, MEASURE_S * 1000 + 300));
 
     // segment statistics, aligned to the loop phase
-    let inNoise = 0, outNoise = 0, inSpeech = 0, outSpeech = 0, nN = 0, nS = 0, peak = 0;
+    let inNoise = 0, outNoise = 0, outSpeech = 0, nN = 0, nS = 0, peak = 0;
     let inTail = 0, outTail = 0;
     const cleanSpeechPow = (() => {
       let p = 0, n = 0;
@@ -259,7 +258,6 @@ async function runOne(
       const seg = SEGMENTS.find((s) => phase >= s.from + EDGE_S && phase < s.to - EDGE_S);
       if (!seg) continue;
       if (seg.speech) {
-        inSpeech += capIn[i] * capIn[i];
         outSpeech += capOut[i] * capOut[i];
         nS++;
       } else {
@@ -274,7 +272,6 @@ async function runOne(
     }
     inNoise /= nN;
     outNoise /= nN;
-    inSpeech /= nS;
     outSpeech /= nS;
     const reductionDb = 10 * Math.log10(inNoise / Math.max(outNoise, 1e-12));
     const speechLeft = Math.max(outSpeech - outNoise, 1e-12);

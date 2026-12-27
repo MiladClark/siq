@@ -12,7 +12,7 @@ import { pickAvatarColor, type PrivateUser, type PublicUser } from "@siq/shared/
 
 export { pickAvatarColor };
 
-export const SESSION_COOKIE_NAME = "siq_session";
+const SESSION_COOKIE_NAME = "siq_session";
 const SESSION_MAX_AGE_SECONDS = 60 * 60 * 24 * 30; // 30 days
 const DESKTOP_SESSION_AUDIENCE = "siq-desktop";
 
@@ -150,7 +150,7 @@ export async function createSignInResponse(
   });
 }
 
-export async function setSessionCookie(token: string, rememberMe = true): Promise<void> {
+async function setSessionCookie(token: string, rememberMe = true): Promise<void> {
   const cookieStore = await cookies();
   cookieStore.set(SESSION_COOKIE_NAME, token, {
     httpOnly: true,

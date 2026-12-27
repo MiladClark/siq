@@ -12,7 +12,7 @@ export function isLiveKitConfigured(): boolean {
   return Boolean(url && key && secret && !url.includes("your-project.livekit.cloud"));
 }
 
-export function getLiveKitHttpUrl(): string {
+function getLiveKitHttpUrl(): string {
   // Self-hosted: server-to-server API calls can use the internal address (e.g. http://livekit:7880).
   const internalUrl = process.env.LIVEKIT_HTTP_URL?.trim();
   if (internalUrl) return internalUrl;

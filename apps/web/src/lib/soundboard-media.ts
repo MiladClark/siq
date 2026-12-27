@@ -8,7 +8,7 @@ import { promisify } from "node:util";
 const execFileAsync = promisify(execFile);
 
 export const MAX_SOUNDBOARD_RAW_BYTES = 5 * 1024 * 1024; // 5 MB raw upload cap
-export const MAX_SOUNDBOARD_DURATION_SEC = 7.0;
+const MAX_SOUNDBOARD_DURATION_SEC = 7.0;
 export const MAX_SOUNDS_PER_SERVER = 36;
 
 export interface CompressedSoundResult {
