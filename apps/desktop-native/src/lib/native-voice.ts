@@ -136,15 +136,7 @@ class NativeVideoTrack {
   private readonly fallbackCanvas: HTMLCanvasElement | null = null;
   private readonly fallbackCtx: CanvasRenderingContext2D | null = null;
   private fallbackImageData: ImageData | null = null;
-  private lastFrame: { bytes: Uint8Array; width: number; height: number; timestampUs: number } | null =
-    null;
-  private pendingFrame: { bytes: Uint8Array; width: number; height: number; timestampUs: number } | null =
-    null;
-  // Reusable backing stores so caching / coalescing frames never allocates a full I420 frame
-  // (~3 MB at 1080p, ~12 MB at 4K) on every incoming packet. Safe to overwrite in place because
-  // `new VideoFrame(buffer, ...)` copies the pixels synchronously.
-  private lastBuffer: Uint8Array | null = null;
-  private pendingBuffer: Uint8Array | null = null;
+  private pendingFrame: { bytes: Uint8Array<ArrayBuffer>; width: number; height: number; timestampUs: number } | null = null;
   private busy = false;
   private closed = false;
   private readonly onAttachmentChange?: () => void;
@@ -176,49 +168,41 @@ class NativeVideoTrack {
     }
   }
 
-  pushI420(bytes: Uint8Array, width: number, height: number, timestampUs: number): void {
-    if (this.closed || width < 2 || height < 2) return;
+  // Each packet owns one WebSocket ArrayBuffer. Retain at most one pending
+  // packet while the writer is busy, with no second full-resolution copy.
+  pushI420(bytes: Uint8Array<ArrayBuffer>, width: number, height: number, timestampUs: number): void {
+    if (!this.hasAttachments || width < 2 || height < 2) return;
     const expectedLen = width * height + 2 * (width >> 1) * (height >> 1);
     if (bytes.byteLength < expectedLen) return;
-
-    // Cache the latest frame so any newly attached <video> renders immediately on frame 0
-    // even if the shared screen/window is completely static.
-    const slice = bytes.subarray(0, expectedLen);
-    if (this.attached.size === 0) {
-      this.lastBuffer = NativeVideoTrack.copyIntoReusable(this.lastBuffer, slice);
-      this.lastFrame = { bytes: this.lastBuffer, width, height, timestampUs };
-      return;
-    }
-
     if (this.busy) {
-      // Coalesce latest frame instead of silently dropping while WebCodecs writer finishes
-      this.pendingBuffer = NativeVideoTrack.copyIntoReusable(this.pendingBuffer, slice);
-      this.pendingFrame = { bytes: this.pendingBuffer, width, height, timestampUs };
+      this.pendingFrame = { bytes, width, height, timestampUs };
       return;
     }
-    this.writeI420(slice, width, height, timestampUs);
+    this.writeI420(bytes, width, height, timestampUs);
   }
 
-  private static copyIntoReusable(target: Uint8Array | null, src: Uint8Array): Uint8Array {
-    const out = target && target.byteLength === src.byteLength ? target : new Uint8Array(src.byteLength);
-    out.set(src);
-    return out;
-  }
-
-  private writeI420(bytes: Uint8Array, width: number, height: number, timestampUs: number): void {
+  private writeI420(bytes: Uint8Array<ArrayBuffer>, width: number, height: number, timestampUs: number): void {
     if (this.writer) {
-      let frame: VideoFrame | null = null;
+      const init = {
+        format: "I420" as const,
+        codedWidth: width,
+        codedHeight: height,
+        timestamp: timestampUs,
+        transfer: [bytes.buffer],
+      };
+      let frame: VideoFrame;
       try {
-        frame = new VideoFrame(bytes, {
-          format: "I420",
-          codedWidth: width,
-          codedHeight: height,
-          timestamp: timestampUs,
-        });
+        frame = new VideoFrame(bytes, init);
       } catch {
-        return;
+        // Older runtimes may reject transfer of a view with a packet header.
+        if (!bytes.byteLength) return;
+        try {
+          init.transfer = [];
+          frame = new VideoFrame(bytes, init);
+        } catch {
+          return;
+        }
       }
-
       this.busy = true;
       const toWrite = frame;
       void this.writer
@@ -242,7 +226,7 @@ class NativeVideoTrack {
 
     // Software fallback when MediaStreamTrackGenerator isn't exposed
     if (this.fallbackCanvas && this.fallbackCtx) {
-      if (this.fallbackCanvas.width !== width || this.fallbackCanvas.height !== height) {
+      if (!this.fallbackImageData || this.fallbackCanvas.width !== width || this.fallbackCanvas.height !== height) {
         this.fallbackCanvas.width = width;
         this.fallbackCanvas.height = height;
         this.fallbackImageData = this.fallbackCtx.createImageData(width, height);
@@ -289,12 +273,15 @@ class NativeVideoTrack {
     if (wasEmpty) {
       this.onAttachmentChange?.();
     }
-    if (this.lastFrame && !this.busy) {
-      const f = this.lastFrame;
-      this.lastFrame = null;
-      this.writeI420(f.bytes, f.width, f.height, f.timestampUs);
-    }
     return el;
+  }
+
+  private releaseFrames(): void {
+    this.pendingFrame = null;
+    if (this.fallbackCanvas && this.fallbackImageData) {
+      this.fallbackImageData = null;
+      this.fallbackCanvas.width = this.fallbackCanvas.height = 2;
+    }
   }
 
   detach(element?: HTMLMediaElement): HTMLMediaElement[] {
@@ -304,10 +291,7 @@ class NativeVideoTrack {
       }
       this.attached.delete(element);
       if (this.attached.size === 0) {
-        this.pendingFrame = null;
-        this.pendingBuffer = null;
-        this.lastFrame = null;
-        this.lastBuffer = null;
+        this.releaseFrames();
         this.onAttachmentChange?.();
       }
       return [element];
@@ -319,10 +303,7 @@ class NativeVideoTrack {
       }
     }
     this.attached.clear();
-    this.pendingFrame = null;
-    this.pendingBuffer = null;
-    this.lastFrame = null;
-    this.lastBuffer = null;
+    this.releaseFrames();
     this.onAttachmentChange?.();
     return list;
   }
@@ -330,10 +311,6 @@ class NativeVideoTrack {
   close(): void {
     if (this.closed) return;
     this.closed = true;
-    this.pendingFrame = null;
-    this.pendingBuffer = null;
-    this.lastFrame = null;
-    this.lastBuffer = null;
     this.detach();
     if (this.writer) {
       void this.writer.close().catch(() => {});
@@ -429,12 +406,17 @@ class NativeVideoReceiver {
             }
           };
 
+          // Detach or minimize may race the handshake. Track the connecting
+          // socket too, so a late open cannot restart an invisible stream.
+          this.ws = socket;
           socket.onopen = () => {
-            this.ws = socket;
+            if (this.ws !== socket || !this.shouldStayOpen || !this.hasActiveAttachments()) {
+              socket.close();
+            }
             finish();
           };
           socket.onmessage = (ev) => {
-            if (ev.data instanceof ArrayBuffer) {
+            if (this.ws === socket && this.shouldStayOpen && ev.data instanceof ArrayBuffer) {
               this.handleBinaryFrame(ev.data);
             }
           };
@@ -444,7 +426,7 @@ class NativeVideoReceiver {
           socket.onclose = () => {
             if (this.ws === socket) this.ws = null;
             finish();
-            if (this.shouldStayOpen && this.hasActiveAttachments() && this.reconnectTimer === null) {
+            if (!this.ws && this.shouldStayOpen && this.hasActiveAttachments() && this.reconnectTimer === null) {
               this.reconnectTimer = window.setTimeout(() => {
                 this.reconnectTimer = null;
                 if (this.shouldStayOpen && this.hasActiveAttachments()) {

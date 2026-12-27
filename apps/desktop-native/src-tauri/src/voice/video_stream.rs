@@ -28,8 +28,8 @@ pub struct LocalVideoFrameServer {
     token: String,
     clients: Arc<Mutex<Vec<Arc<ClientSlot>>>>,
     has_clients: Arc<AtomicUsize>,
-    /// Small pool of reusable packet buffers to eliminate multi-MB heap churn every 16-33ms.
-    recycle_pool: Arc<Mutex<Vec<Vec<u8>>>>,
+    /// At most one spare across all tracks, released after the last viewer exits.
+    spare_packet: Arc<Mutex<Option<Vec<u8>>>>,
 }
 
 impl LocalVideoFrameServer {
@@ -50,7 +50,7 @@ impl LocalVideoFrameServer {
 
         let clients: Arc<Mutex<Vec<Arc<ClientSlot>>>> = Arc::new(Mutex::new(Vec::new()));
         let has_clients = Arc::new(AtomicUsize::new(0));
-        let recycle_pool: Arc<Mutex<Vec<Vec<u8>>>> = Arc::new(Mutex::new(Vec::with_capacity(4)));
+        let spare_packet: Arc<Mutex<Option<Vec<u8>>>> = Arc::new(Mutex::new(None));
         let next_client_id = Arc::new(AtomicU64::new(1));
 
         let server = Self {
@@ -58,7 +58,7 @@ impl LocalVideoFrameServer {
             token: token.clone(),
             clients: clients.clone(),
             has_clients: has_clients.clone(),
-            recycle_pool: recycle_pool.clone(),
+            spare_packet: spare_packet.clone(),
         };
 
         runtime.spawn(async move {
@@ -73,7 +73,7 @@ impl LocalVideoFrameServer {
                 let expected = token.clone();
                 let clients_arc = clients.clone();
                 let count_arc = has_clients.clone();
-                let pool_arc = recycle_pool.clone();
+                let spare_arc = spare_packet.clone();
                 let client_id = next_client_id.fetch_add(1, Ordering::Relaxed);
                 tokio::spawn(async move {
                     let callback = |req: &Request, resp: Response| -> Result<Response, ErrorResponse> {
@@ -109,43 +109,40 @@ impl LocalVideoFrameServer {
 
                     let (mut write, mut read) = ws.split();
 
-                    // Drain incoming frames / close notifications in background
-                    let read_task = tokio::spawn(async move {
+                    // A viewer can leave after the last frame. Do not wait for
+                    // another frame to release the slot and recycled buffers.
+                    let disconnected = async {
                         while let Some(Ok(msg)) = read.next().await {
                             if msg.is_close() {
                                 break;
                             }
                         }
-                    });
-
-                    loop {
-                        slot.notify.notified().await;
-                        if read_task.is_finished() {
-                            break;
-                        }
-                        let batch: Vec<Vec<u8>> = {
-                            let mut guard = slot.pending.lock();
-                            guard.drain().map(|(_, v)| v).collect()
-                        };
-                        let mut send_failed = false;
-                        for packet in batch {
-                            if write.send(Message::Binary(packet.into())).await.is_err() {
-                                send_failed = true;
-                                break;
+                    };
+                    let send_frames = async {
+                        loop {
+                            slot.notify.notified().await;
+                            let batch: Vec<Vec<u8>> = {
+                                let mut guard = slot.pending.lock();
+                                guard.drain().map(|(_, v)| v).collect()
+                            };
+                            for packet in batch {
+                                if write.send(Message::Binary(packet.into())).await.is_err() {
+                                    return;
+                                }
                             }
                         }
-                        if send_failed {
-                            break;
-                        }
+                    };
+                    tokio::select! {
+                        _ = disconnected => {},
+                        _ = send_frames => {},
                     }
 
-                    read_task.abort();
                     let mut guard = clients_arc.lock();
                     guard.retain(|c| c.id != client_id);
                     let remaining = guard.len();
                     count_arc.store(remaining, Ordering::Relaxed);
                     if remaining == 0 {
-                        pool_arc.lock().clear();
+                        spare_arc.lock().take();
                     }
                 });
             }
@@ -199,18 +196,9 @@ impl LocalVideoFrameServer {
         let header_len = 2 + key_bytes.len() + 16;
         let payload_len = w * h + 2 * uv_w * uv_h;
         let total_len = header_len + payload_len;
-        let mut packet = {
-            let mut pool = self.recycle_pool.lock();
-            pool.pop()
-                .map(|mut v| {
-                    v.clear();
-                    if v.capacity() < total_len {
-                        v.reserve(total_len - v.capacity());
-                    }
-                    v
-                })
-                .unwrap_or_else(|| Vec::with_capacity(total_len))
-        };
+        let mut packet = self.spare_packet.lock().take().unwrap_or_default();
+        packet.clear();
+        packet.reserve_exact(total_len);
         packet.extend_from_slice(&(key_bytes.len() as u16).to_le_bytes());
         packet.extend_from_slice(key_bytes);
         packet.extend_from_slice(&(w as u32).to_le_bytes());
@@ -264,28 +252,23 @@ impl LocalVideoFrameServer {
         if snapshot.is_empty() {
             return;
         }
-        if snapshot.len() == 1 {
-            let replaced = snapshot[0].pending.lock().insert(track_key.to_string(), packet);
+        // Hand the original allocation to the last viewer. Keep a single
+        // spare packet, including when several tracks share the connection.
+        let mut viewers = snapshot.into_iter().peekable();
+        while let Some(slot) = viewers.next() {
+            let next = if viewers.peek().is_some() {
+                packet.clone()
+            } else {
+                std::mem::take(&mut packet)
+            };
+            let replaced = slot.pending.lock().insert(track_key.to_string(), next);
             if let Some(old) = replaced {
-                let mut pool = self.recycle_pool.lock();
-                if pool.len() < 4 {
-                    pool.push(old);
+                let mut spare = self.spare_packet.lock();
+                if spare.is_none() && self.has_clients() {
+                    *spare = Some(old);
                 }
             }
-            snapshot[0].notify.notify_one();
-        } else {
-            for slot in snapshot {
-                let replaced = slot.pending
-                    .lock()
-                    .insert(track_key.to_string(), packet.clone());
-                if let Some(old) = replaced {
-                    let mut pool = self.recycle_pool.lock();
-                    if pool.len() < 4 {
-                        pool.push(old);
-                    }
-                }
-                slot.notify.notify_one();
-            }
+            slot.notify.notify_one();
         }
     }
 
@@ -294,7 +277,7 @@ impl LocalVideoFrameServer {
         for slot in snapshot {
             slot.pending.lock().remove(track_key);
         }
-        self.recycle_pool.lock().clear();
+        self.spare_packet.lock().take();
     }
 
     pub fn clear_all(&self) {
@@ -302,6 +285,42 @@ impl LocalVideoFrameServer {
         for slot in snapshot {
             slot.pending.lock().clear();
         }
-        self.recycle_pool.lock().clear();
+        self.spare_packet.lock().take();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tokio::time::{timeout, Duration};
+
+    #[tokio::test]
+    async fn idle_disconnect_releases_clients_and_buffers() {
+        let server = LocalVideoFrameServer::start(&tokio::runtime::Handle::current()).unwrap();
+        let info = server.info();
+        let url = format!("ws://127.0.0.1:{}/?token={}", info.port, info.token);
+        timeout(Duration::from_secs(5), async {
+            let (mut first, _) = tokio_tungstenite::connect_async(&url).await.unwrap();
+            let (mut second, _) = tokio_tungstenite::connect_async(&url).await.unwrap();
+            while server.clients.lock().len() != 2 {
+                tokio::task::yield_now().await;
+            }
+            server.push_i420("test", 2, 2, 42, &[1, 2, 3, 4], 2, &[5], 1, &[6], 1);
+            let packet = first.next().await.unwrap().unwrap().into_data();
+            assert_eq!(&packet[22..], &[1, 2, 3, 4, 5, 6]);
+            assert_eq!(packet, second.next().await.unwrap().unwrap().into_data());
+            *server.spare_packet.lock() = Some(vec![0; 256]);
+            first.close(None).await.unwrap();
+            while server.clients.lock().len() > 1 {
+                tokio::task::yield_now().await;
+            }
+            assert!(server.has_clients());
+            second.close(None).await.unwrap();
+            while server.has_clients() || server.spare_packet.lock().is_some() {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .expect("disconnect must not wait for another video frame");
     }
 }
