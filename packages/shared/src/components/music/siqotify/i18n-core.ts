@@ -1,4 +1,4 @@
-import { FA } from './i18n-fa'
+import { FA_KIT as FA } from './fa/kit'
 
 /** The listener app's two languages (see i18n.tsx). Usable on the server and in the browser. */
 export type Lang = 'en' | 'fa'

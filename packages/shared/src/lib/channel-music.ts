@@ -60,7 +60,7 @@ export function remember(s: MusicState) {
   return s.current ? [s.current, ...s.history].slice(0, 30) : s.history;
 }
 
-export const MUSIC_IDLE_MS = 60_000;
+const MUSIC_IDLE_MS = 60_000;
 
 export function musicDeadline(s: Pick<MusicState, "current" | "paused" | "idleSince" | "since" | "offset">) {
   if (!s.current) return undefined;

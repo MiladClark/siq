@@ -30,10 +30,9 @@ import { TrackCard } from "./TrackCard";
 import VdPlayerBar from "./siqotify/kit/vd-player-bar";
 import VdTopBar from "./siqotify/kit/vd-top-bar";
 import KitCover from "./siqotify/kit/kit-cover";
-import { looks } from "./siqotify/looks";
+import { playerAppearance } from "./siqotify/kit/appearance";
 import "./music.css";
 
-const theme = looks(true);
 function Mark() {
   return <span className="sqm-mark" aria-hidden="true" />;
 }
@@ -45,31 +44,6 @@ function Equalizer() {
       <i />
       <i />
     </span>
-  );
-}
-
-export function MusicButton({
-  open,
-  toggle,
-  playing,
-}: {
-  open: boolean;
-  toggle: () => void;
-  playing: boolean;
-}) {
-  return (
-    <button
-      type="button"
-      aria-label="Siqotify"
-      title="Siqotify"
-      aria-pressed={open}
-      aria-controls="siq-music"
-      onClick={toggle}
-      className="siq-icon-btn sqm-toggle"
-    >
-      <Mark />
-      {playing && <Equalizer />}
-    </button>
   );
 }
 
@@ -577,7 +551,7 @@ export function MusicPanel({ music: m, open, close, preview, join, userId }: Pan
   };
   const controls = {
     track: track || undefined,
-    appearance: theme.kit,
+    appearance: playerAppearance,
     playing: !state?.paused,
     shuffle: state?.shuffle,
     repeat: state?.repeat,
@@ -607,7 +581,6 @@ export function MusicPanel({ music: m, open, close, preview, join, userId }: Pan
       exit={{ opacity: 0, x: 28 }}
       transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
       className="siq-members-rail sqm-panel sqm-skin"
-      style={theme.vars}
       onContextMenu={(e) => {
         if ((e.target as HTMLElement)?.closest("input, textarea")) return;
         openMusicVolumeMenu(openMenu, e, m, current ? `Siqotify · ${current.title}` : "Siqotify Player", undefined, outside ? null : m.mode);
@@ -666,7 +639,7 @@ export function MusicPanel({ music: m, open, close, preview, join, userId }: Pan
           setQuery(value);
         }}
         shortcuts={false}
-        appearance={theme.kit}
+        appearance={playerAppearance}
         dark
         placeholder="Search songs and artists"
       />

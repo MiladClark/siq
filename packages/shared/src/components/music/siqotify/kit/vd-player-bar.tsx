@@ -29,7 +29,7 @@ import { useT } from '../i18n'
 // plays. Right: lyrics, queue, output device, mute and a volume slider. On narrow
 // widths it folds into a mini player: cover and title, the transport, and the scrubber.
 
-export type VdPlayerBarTrack = {
+type VdPlayerBarTrack = {
   title: string
   artist: string
   /** Seed of the generative cover and waveform. */

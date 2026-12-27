@@ -109,10 +109,6 @@
   stroke-linejoin: round;
 }
 
-.vdh-fill {
-  fill: currentColor;
-}
-
 .vdh-solid {
   width: calc(20px * var(--vc-icon-scale));
   height: calc(20px * var(--vc-icon-scale));

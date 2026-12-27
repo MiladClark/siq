@@ -53,26 +53,6 @@
   height: 24px;
   background: center/contain no-repeat url("./siqotify/siqotify-sign-dark.svg");
 }
-.sqm-toggle {
-  position: relative;
-  background: #ffffff;
-  color: #09090b;
-  border: 1px solid rgb(0 0 0 / 0.14);
-}
-.sqm-toggle:hover {
-  background: #e4e4e7;
-  color: #09090b;
-}
-.sqm-toggle .sqm-mark {
-  width: 16px;
-  height: 16px;
-  filter: brightness(0);
-}
-.sqm-toggle[aria-pressed="true"] {
-  background: #ffffff;
-  color: #09090b;
-  box-shadow: 0 0 0 2px rgb(255 255 255 / 0.45);
-}
 .sqm-eq {
   display: flex;
   align-items: center;
@@ -99,18 +79,6 @@
 .sqm-eq i:nth-child(4) {
   animation-delay: -0.6s;
   height: 62%;
-}
-.sqm-toggle .sqm-eq {
-  position: absolute;
-  right: 2px;
-  bottom: 2px;
-  height: 10px;
-  padding: 1.5px;
-  background: rgb(255 255 255 / 0.92);
-  border-radius: 3px;
-}
-.sqm-toggle .sqm-eq i {
-  background: #09090b;
 }
 @keyframes sqm-bars {
   from {
@@ -293,12 +261,6 @@
 .sqm-panel .vdb-field[data-expanded] {
   width: 100%;
 }
-.siq-call-bar .sqm-toggle .sqm-mark {
-  flex: none;
-}
-.siq-call-bar .sqm-toggle[aria-pressed="true"] {
-  background: #ffffff24;
-}
 .sqm-panel .vdb-start,
 .sqm-panel .vdb-end-side {
   display: none;
@@ -456,16 +418,12 @@
 .sqm-panel .sqm-artist {
   width: calc(100% - 20px);
 }
-.sqm-credit,
 .sqm-body p,
 .sqm-notice {
   font-size: 13px;
   color: #a3a3a3;
   text-align: left;
   padding: 12px 15px;
-}
-.sqm-credit {
-  padding-top: 0;
 }
 .sqm-empty {
   display: grid;
