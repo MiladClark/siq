@@ -21,7 +21,7 @@ export async function PATCH(
 
   const { id: serverId } = await context.params;
   const { isMember, permissions } = await getServerMemberPermissions(serverId, user.id);
-  if (!isMember || (!permissions.administrator && !permissions.manageServer)) {
+  if (!isMember || !permissions.manageServer) {
     return NextResponse.json(
       { error: "You do not have permission to edit this server." },
       { status: 403 }
@@ -76,7 +76,7 @@ export async function DELETE(
   if (!srv) {
     return NextResponse.json({ error: "Server not found." }, { status: 404 });
   }
-  if (srv.ownerId !== user.id && user.role !== "admin") {
+  if (srv.ownerId !== user.id) {
     return NextResponse.json(
       { error: "Only the server owner can delete this server." },
       { status: 403 }

@@ -1,5 +1,8 @@
 "use client";
 
+import { useMemberModeration } from "./ServerModeration";
+import { CosmeticImage } from "../ui/CosmeticImage";
+
 import { useDesktopRelease } from "../../lib/use-desktop-release";
 
 import { MobileInstall, useAppPlatform } from "@siq/shared/components/ui/MobileInstall";
@@ -9,7 +12,6 @@ import {
   apiFetch,
   ensureSystemNotificationPermission,
   markPresenceOffline,
-  mediaUrl,
   onSystemNotificationClick,
   showSystemNotification,
   type SystemNotice,
@@ -39,6 +41,7 @@ import {
   PanelRight,
   Pencil,
   Puzzle,
+  Sparkles,
   Phone,
   PhoneOff,
   Play,
@@ -53,6 +56,7 @@ import {
   AudioLines,
   UserPlus,
   Users,
+  Ban,
   UserX,
   Video,
   VideoOff,
@@ -63,10 +67,9 @@ import {
 import { ConnectionState } from "livekit-client";
 import { AnimatePresence, motion, MotionConfig, MotionGlobalConfig } from "motion/react";
 import { useRouter } from "next/navigation";
-import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, type ComponentType, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ChannelHeaderTools } from "@siq/shared/components/chat/ChannelHeaderTools";
 import { TextChannelView } from "@siq/shared/components/chat/TextChannelView";
-import { ActiveNowRail } from "@siq/shared/components/dm/ActiveNowRail";
 import { DmConversationView } from "@siq/shared/components/dm/DmConversationView";
 import {
   type ActiveChatSearchContext,
@@ -74,7 +77,7 @@ import {
   FindConversationPanel,
   type SearchCategory,
 } from "@siq/shared/components/dm/FindConversationPanel";
-import { FriendsHubView, type FriendsTab } from "@siq/shared/components/dm/FriendsHubView";
+import type { FriendsTab } from "@siq/shared/components/dm/FriendsHubView";
 import { IncomingCallPopup } from "@siq/shared/components/dm/IncomingCallPopup";
 import { AnimatedIconButton } from "@siq/shared/components/ui/AnimatedIcon";
 import type { HeaderPanelKind } from "@siq/shared/components/ui/HeaderPanel";
@@ -84,9 +87,9 @@ import {
   UsersIcon,
 } from "@siq/shared/components/ui/animated-icons";
 import { Avatar, resolveDisplayStatus } from "@siq/shared/components/ui/Avatar";
+import { MemberList } from "./MemberList";
 import { ProfileDock } from "./ProfileDock";
 import { NameplateLayer, StyledDisplayName } from "@siq/shared/components/ui/ProfileCosmetics";
-import { useUiAnimationsEnabled } from "@siq/shared/lib/profile-style";
 import { BarVisualizer } from "@siq/shared/components/ui/BarVisualizer";
 import {
   type ContextMenuEntry,
@@ -107,13 +110,10 @@ import {
 } from "@siq/shared/components/ui/UserProfilePopover";
 import { ConnectionStatusButton } from "@siq/shared/components/voice/ConnectionStatusPopover";
 import { FloatingScreenShareMini } from "@siq/shared/components/voice/FloatingScreenShareMini";
-import { ScreenShareModal } from "@siq/shared/components/voice/ScreenShareModal";
-import { SoundboardAddModal } from "@siq/shared/components/voice/SoundboardAddModal";
 import { SoundboardHoverBar, SoundboardPanel } from "@siq/shared/components/voice/SoundboardPanel";
 import { useVoice, VoiceProvider } from "@siq/shared/components/voice/VoiceProvider";
 import { ChannelNowPlaying, MusicDock, MusicPanel } from "../music/ChannelMusic";
 import { useChannelMusic } from "../music/useChannelMusic";
-import { PluginsHubView } from "@siq/shared/components/plugins/PluginsHubView";
 import { installPlugin, requestMemoryTrim, useInstalledPlugins } from "@siq/shared/lib/plugins";
 import {
   readGameActivityEnabled,
@@ -124,20 +124,10 @@ import { GameActivityBadge } from "@siq/shared/components/plugins/GameActivityBa
 import { RemoteControlHostOverlay } from "@siq/shared/components/plugins/RemoteControlOverlay";
 import { useRcAllowRequests } from "@siq/shared/lib/remote-control";
 import { StreamHoverPreview } from "../voice/StreamPreviewPopover";
-import { VoiceStage } from "@siq/shared/components/voice/VoiceStage";
-import { CategoryModal } from "@siq/shared/components/workspace/CategoryModal";
-import { ChannelModal } from "@siq/shared/components/workspace/ChannelModal";
 import { ServerInvites } from "@siq/shared/components/workspace/ServerInvites";
-import { ServerCreateJoinModal } from "@siq/shared/components/workspace/ServerCreateJoinModal";
 import { ServerRail, type RailPluginAction } from "@siq/shared/components/workspace/ServerRail";
-import {
-  ServerSettingsModal,
-  type ServerSettingsTab,
-} from "@siq/shared/components/workspace/ServerSettingsModal";
-import {
-  SettingsModal,
-  type SettingsTab,
-} from "@siq/shared/components/workspace/SettingsModal";
+import type { ServerSettingsTab } from "@siq/shared/components/workspace/ServerSettingsModal";
+import type { SettingsTab } from "@siq/shared/components/workspace/SettingsModal";
 import { StatusPickerPopover } from "@siq/shared/components/workspace/StatusPickerPopover";
 import { markAppReady } from "@siq/shared/components/ui/SplashScreen";
 import { voiceControls } from "@/lib/voice-controls";
@@ -181,6 +171,45 @@ import type {
   VoiceParticipantSummary,
   VoiceRoomCreatedAtMap,
 } from "@siq/shared/lib/types";
+
+// These panels are not needed for text chat. Keep each suspense boundary local
+// so the workspace and any ongoing call stay mounted on first use.
+function deferView<P extends object>(load: () => Promise<ComponentType<P>>) {
+  const View = lazy(async () => ({ default: await load() }));
+  return function DeferredView(props: P) {
+    return <Suspense fallback={null}><View {...props} /></Suspense>;
+  };
+}
+
+function deferDialog<P extends { open: boolean }>(load: () => Promise<ComponentType<P>>) {
+  const View = deferView(load);
+  return function DeferredDialog(props: P) {
+    // Allow each dialog's own AnimatePresence and close effects to finish before
+    // dropping drafts, thumbnails and subscriptions. Cancel on a quick reopen.
+    const [mounted, setMounted] = useState(props.open);
+    useEffect(() => {
+      if (props.open) {
+        setMounted(true);
+      } else if (mounted) {
+        const id = window.setTimeout(() => setMounted(false), 450);
+        return () => window.clearTimeout(id);
+      }
+    }, [props.open, mounted]);
+    return props.open || mounted ? <View {...props} /> : null;
+  };
+}
+
+const SettingsModal = deferDialog(() => import("@siq/shared/components/workspace/SettingsModal").then(m => m.SettingsModal));
+const ServerSettingsModal = deferDialog(() => import("@siq/shared/components/workspace/ServerSettingsModal").then(m => m.ServerSettingsModal));
+const ServerCreateJoinModal = deferDialog(() => import("@siq/shared/components/workspace/ServerCreateJoinModal").then(m => m.ServerCreateJoinModal));
+const ChannelModal = deferDialog(() => import("@siq/shared/components/workspace/ChannelModal").then(m => m.ChannelModal));
+const CategoryModal = deferDialog(() => import("@siq/shared/components/workspace/CategoryModal").then(m => m.CategoryModal));
+const SoundboardAddModal = deferDialog(() => import("@siq/shared/components/voice/SoundboardAddModal").then(m => m.SoundboardAddModal));
+const ScreenShareModal = deferDialog(() => import("@siq/shared/components/voice/ScreenShareModal").then(m => m.ScreenShareModal));
+const VoiceStage = deferView(() => import("@siq/shared/components/voice/VoiceStage").then(m => m.VoiceStage));
+const PluginsHubView = deferView(() => import("@siq/shared/components/plugins/PluginsHubView").then(m => m.PluginsHubView));
+const FriendsHubView = deferView(() => import("@siq/shared/components/dm/FriendsHubView").then(m => m.FriendsHubView));
+const ActiveNowRail = deferView(() => import("@siq/shared/components/dm/ActiveNowRail").then(m => m.ActiveNowRail));
 
 interface WorkspaceShellProps {
   onSignedOut?: () => Promise<void>;
@@ -275,6 +304,7 @@ function WorkspaceInner({
   const voice = useVoice();
   const { openMenu } = useContextMenu();
   const confirm = useConfirm();
+  const moderateMember = useMemberModeration();
 
   const [user, setUser] = useState<PrivateUser>(initialUser);
   const [servers, setServers] = useState<ServerDetail[]>(initialServers);
@@ -411,7 +441,6 @@ function WorkspaceInner({
   const [soundboardOpen, setSoundboardOpen] = useState(false);
   const [soundboardHoverOpen, setSoundboardHoverOpen] = useState(false);
   const [soundboardAddOpen, setSoundboardAddOpen] = useState(false);
-  const [hoveredMemberId, setHoveredMemberId] = useState<string | null>(null);
   const [soundboardEditing, setSoundboardEditing] = useState<SoundboardSoundItem | null>(null);
   const [soundboardSounds, setSoundboardSounds] = useState<SoundboardSoundItem[]>([]);
   const soundboardBtnRef = useRef<HTMLButtonElement | null>(null);
@@ -457,7 +486,6 @@ function WorkspaceInner({
   const isGameActivityInstalled = isPluginInstalled("game-activity");
   const isRemoteControlInstalled = isPluginInstalled("remote-control");
   const isCosmeticsInstalled = isPluginInstalled("cosmetics-pack");
-  const animationsOn = useUiAnimationsEnabled();
   const [rcAllowRequests, setRcAllowRequests] = useRcAllowRequests();
   const [gameActivityEnabled, setGameActivityEnabled] = useState(true);
   useEffect(() => {
@@ -2475,7 +2503,7 @@ function WorkspaceInner({
   }
 
   async function handleToggleUserRoleFromPopover(targetUserId: string, roleId: string) {
-    if (!activeServer) return;
+    if (activeServer?.ownerId !== user.id) return;
     const currentIds = activeServer.memberRoleIds[targetUserId] ?? [];
     const nextIds = currentIds.includes(roleId)
       ? currentIds.filter((id) => id !== roleId)
@@ -2631,8 +2659,7 @@ function WorkspaceInner({
         : undefined;
     const canManageRolesHere =
       viewMode === "server" &&
-      Boolean(activeServer) &&
-      (myServerPermissions.administrator || myServerPermissions.manageRoles);
+      activeServer?.ownerId === user.id;
 
     // Clicking the same person again closes their card (toggle, like Discord)
     if (profilePopover?.id === rawTarget.id) {
@@ -2746,12 +2773,10 @@ function WorkspaceInner({
     const matchedMember = members.find((m) => m.id === person.id);
 
     const canMute =
-      user.role === "admin" ||
-      myServerPermissions.administrator ||
+      person.id !== activeServer?.ownerId &&
       myServerPermissions.muteMembers;
     const canKick =
-      user.role === "admin" ||
-      myServerPermissions.administrator ||
+      person.id !== activeServer?.ownerId &&
       myServerPermissions.kickMembers;
 
     const entries: ContextMenuEntry[] = [
@@ -2894,8 +2919,21 @@ function WorkspaceInner({
       }
     }
 
-    // Moderators can move anyone (themselves included) to another voice channel
-    const canMove = myServerPermissions.administrator || myServerPermissions.moveMembers;
+    if (!isSelf && viewMode === "server" && activeServer && activeServer.ownerId !== person.id &&
+        activeServer.memberIds.includes(person.id) && (canKick || myServerPermissions.banMembers)) {
+      entries.push({ type: "divider", id: "u-server-moderation" });
+      if (canKick) entries.push({
+        type: "item", id: "u-server-kick", label: "Kick from server", danger: true,
+        icon: <UserX size={14} />,
+        onSelect: () => void moderateMember(activeServer, person, "kick", refreshServersNow),
+      });
+      if (myServerPermissions.banMembers) entries.push({
+        type: "item", id: "u-server-ban", label: "Ban from server", danger: true,
+        icon: <Ban size={14} />,
+        onSelect: () => void moderateMember(activeServer, person, "ban", refreshServersNow),
+      });
+    }
+    const canMove = (isSelf || person.id !== activeServer?.ownerId) && myServerPermissions.moveMembers;
     const fromChannel = voiceInfo.channel;
     if (canMove && roomSlug && fromChannel) {
       const targets = accessibleServerChannels.filter(
@@ -2912,7 +2950,10 @@ function WorkspaceInner({
             id: `u-move-${target.id}`,
             label: target.name,
             icon: <Volume2 className="size-4" />,
-            onSelect: () => void voice.moveParticipant(person.id, target.id, roomSlug),
+            onSelect: () => {
+              if (isSelf) { selectChannel(target.id); handleJoinVoiceChannel(target); }
+              else void voice.moveParticipant(person.id, target.id, roomSlug);
+            },
           });
         }
       }
@@ -2926,7 +2967,6 @@ function WorkspaceInner({
     channel: ChannelItem
   ) {
     const canManage =
-      myServerPermissions.administrator ||
       myServerPermissions.manageChannels ||
       channel.createdById === user.id;
 
@@ -3000,7 +3040,7 @@ function WorkspaceInner({
     cat: CategoryItem
   ) {
     const canManage =
-      myServerPermissions.administrator || myServerPermissions.manageChannels;
+      myServerPermissions.manageChannels;
     if (!canManage) return;
 
     const defaultType = /voice|صدا/i.test(cat.name) ? "voice" : "text";
@@ -3052,7 +3092,7 @@ function WorkspaceInner({
       { type: "header", id: "srv-hdr", label: srv.name },
     ];
 
-    if (perms.administrator || perms.manageServer || perms.createInvites) {
+    if (perms.manageServer || perms.createInvites) {
       entries.push({
         type: "item",
         id: "srv-inv",
@@ -3116,9 +3156,8 @@ function WorkspaceInner({
   }, [notifications, servers]);
 
   const canManageChannels =
-    myServerPermissions.administrator || myServerPermissions.manageChannels;
+    myServerPermissions.manageChannels;
   const canCreateInvites =
-    myServerPermissions.administrator ||
     myServerPermissions.manageServer ||
     myServerPermissions.createInvites;
   const isPluginsOpen = viewMode === "plugins";
@@ -3201,10 +3240,10 @@ function WorkspaceInner({
       avatarUrl: string | null;
     }
   ) {
-    const canMoveMembers = myServerPermissions.administrator || myServerPermissions.moveMembers;
+    const canMoveMembers = myServerPermissions.moveMembers;
     if (e.button !== 0 || (e.pointerType === "touch" && e.currentTarget.hasAttribute("data-stage-action"))) return;
     if ((e.target as HTMLElement).closest('[role="button"]')) return;
-    if (!canMoveMembers && occ.identity !== user.id) return;
+    if (occ.identity !== user.id && (!canMoveMembers || occ.identity === activeServer?.ownerId)) return;
 
     voiceDragCleanupRef.current?.();
 
@@ -3298,8 +3337,8 @@ function WorkspaceInner({
         members={members}
         mentionMembers={channelMentionMembers}
         blobReady={capabilities.blobReady}
-        canSendMessages={myServerPermissions.administrator || myServerPermissions.sendMessages}
-        canManageMessages={myServerPermissions.administrator || myServerPermissions.manageMessages}
+        canSendMessages={myServerPermissions.sendMessages}
+        canManageMessages={myServerPermissions.manageMessages}
         density={appPrefs.messageDensity}
         textScale={appPrefs.textScale}
         jumpTarget={jumpTarget}
@@ -3408,7 +3447,7 @@ function WorkspaceInner({
 
     const roomStartedAt = voiceRoomCreatedAt[channel.slug] ?? null;
     const canMoveMembers =
-      myServerPermissions.administrator || myServerPermissions.moveMembers;
+      myServerPermissions.moveMembers;
     const isDropTarget = dropVoiceChannelId === channel.id;
 
 
@@ -3473,7 +3512,7 @@ function WorkspaceInner({
         {occupants.length > 0 && (
           <ul className="relative ml-[26px] space-y-0.5 pb-1 pr-1 pt-0.5">
             {occupants.map((occ) => {
-              const canDragOccupant = canMoveMembers || occ.identity === user.id;
+              const canDragOccupant = occ.identity === user.id || (canMoveMembers && occ.identity !== activeServer?.ownerId);
               const isBeingDragged = draggingVoiceUser?.identity === occ.identity;
               return (
               <motion.li
@@ -3558,7 +3597,7 @@ function WorkspaceInner({
                       title="Watch stream"
                       className="siq-chip siq-chip-live !h-[18px] !px-1.5 !text-[9px] outline-none focus-visible:ring-2 focus-visible:ring-white/70"
                     >
-                      <span className="h-1 w-1 animate-pulse rounded-full bg-white" />
+                      <span className="h-1 w-1 rounded-full bg-white" />
                       LIVE
                     </span>
                   )}
@@ -3967,18 +4006,18 @@ function WorkspaceInner({
                     setServerSettingsOpen(true);
                   },
                 },
-                {
+                ...(activeServer.ownerId === user.id ? ([{
                   id: "server-roles",
                   label: `Roles & Permissions — ${activeServer.name}`,
                   description: "Configure server roles, colors & access permissions",
-                  keywords: ["roles", "permissions", "admin", "نقش", "دسترسی", activeServer.name],
+                  keywords: ["roles", "permissions", "owner", "نقش", "دسترسی", activeServer.name],
                   hint: activeServer.name,
                   icon: "roles",
                   onSelect: () => {
                     setServerSettingsTab("roles");
                     setServerSettingsOpen(true);
                   },
-                },
+                }] satisfies CommandQuickAction[]) : []),
                 ...(canCreateInvites
                   ? ([
                       {
@@ -4242,7 +4281,7 @@ function WorkspaceInner({
             return {
               id: plugin.id,
               label: plugin.name || plugin.id,
-              icon: <Puzzle className="size-4" strokeWidth={2.1} />,
+              icon: plugin.id === "cosmetics-pack" ? <Sparkles className="size-4" /> : <Puzzle className="size-4" strokeWidth={2.1} />,
               onSelect: () => {
                 if (viewMode !== "plugins") {
                   prevViewModeRef.current = viewMode;
@@ -4490,8 +4529,8 @@ function WorkspaceInner({
             <>
               {/* Server Header + Optional Banner + Dropdown Menu */}
               <div ref={serverDropdownRef} className="relative shrink-0">
-                {activeServer?.bannerUrl ? (
-                  <div className="group relative h-36 w-full overflow-hidden border-b border-white/[0.08]">
+                {isCosmeticsInstalled && activeServer?.bannerUrl ? (
+                  <div data-siq-effect="" className="group relative h-36 w-full overflow-hidden border-b border-white/[0.08]">
                     <button
                       type="button"
                       aria-expanded={serverDropdownOpen}
@@ -4499,9 +4538,8 @@ function WorkspaceInner({
                       onClick={() => setServerDropdownOpen((v) => !v)}
                       className="absolute inset-0 z-0 cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-emerald-400/60"
                     />
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                      src={mediaUrl(activeServer.bannerUrl)}
+                    <CosmeticImage
+                      url={activeServer.bannerUrl}
                       alt=""
                       className="pointer-events-none absolute inset-0 h-full w-full object-cover transition-transform duration-300"
                     />
@@ -4635,14 +4673,14 @@ function WorkspaceInner({
                       >
                         {/* Members without management rights only get a read-only view */}
                         <span>
-                          {myServerPermissions.administrator || myServerPermissions.manageServer
+                          {myServerPermissions.manageServer
                             ? "Server settings"
                             : "Server info"}
                         </span>
                         <Settings className="size-4 text-zinc-400" />
                       </button>
 
-                      {(myServerPermissions.administrator || myServerPermissions.manageRoles) && (
+                      {activeServer.ownerId === user.id && (
                         <button
                           type="button"
                           onClick={() => {
@@ -5233,6 +5271,7 @@ function WorkspaceInner({
                     onClose={closeHeaderPanel}
                     channelId={activeChannel.id}
                     channelName={activeChannel.name}
+                    canManageMessages={myServerPermissions.manageMessages}
                     currentUser={user}
                     members={members}
                     onJumpToMessage={(messageId) =>
@@ -5521,6 +5560,7 @@ function WorkspaceInner({
                     onClose={closeHeaderPanel}
                     channelId={activeChannel.id}
                     channelName={activeChannel.name}
+                    canManageMessages={myServerPermissions.manageMessages}
                     currentUser={user}
                     members={members}
                     onJumpToMessage={(messageId) => setJumpTarget({ messageId, nonce: Date.now() })}
@@ -5554,13 +5594,13 @@ function WorkspaceInner({
                 </div>
               </div>
 
-              <div className="flex-1 space-y-5 overflow-y-auto">
+              <div data-member-scroll className="flex-1 space-y-5 overflow-y-auto">
                 <div>
                   <p className="siq-section-label mb-1.5 !cursor-default">
                     Online — {onlineServerMembers.length}
                   </p>
-                  <ul className="space-y-0.5">
-                    {onlineServerMembers.map((member, memberIndex) => {
+                  <MemberList members={onlineServerMembers}>
+                    {(member, memberIndex, row) => {
                       const voiceInfo = findMemberVoiceInfo(member.id);
                       const topRole = activeServer
                         ? getMemberRolesInServer(activeServer, member.id)[0]
@@ -5568,7 +5608,8 @@ function WorkspaceInner({
                       return (
                         <motion.li
                           key={member.id}
-                          initial={{ opacity: 0, x: 8 }}
+                          {...row}
+                          initial={row.style ? false : { opacity: 0, x: 8 }}
                           animate={{ opacity: 1, x: 0 }}
                           transition={{ delay: Math.min(memberIndex, 12) * 0.025, type: "spring", stiffness: 380, damping: 30 }}
                         >
@@ -5596,23 +5637,19 @@ function WorkspaceInner({
                                 role: member.role,
                               })
                             }
-                            onMouseEnter={() => setHoveredMemberId(member.id)}
-                            onMouseLeave={() =>
-                              setHoveredMemberId((cur) => (cur === member.id ? null : cur))
-                            }
+                            data-siq-effect=""
                             className={`siq-press group/member relative flex min-h-[48px] w-full items-center gap-2.5 rounded-[var(--siq-r-sm)] px-2.5 py-2 text-left text-xs hover:bg-white/[0.045] ${
-                              isCosmeticsInstalled && animationsOn && (member.profileStyle?.nameplate || member.profileStyle?.profileEffect)
+                              isCosmeticsInstalled && (member.profileStyle?.nameplate || member.profileStyle?.profileEffect)
                                 ? "siq-on-dark-cosmetic"
                                 : ""
                             }`}
                           >
-                            {isCosmeticsInstalled && animationsOn && (member.profileStyle?.nameplate || member.profileStyle?.profileEffect) && (
+                            {isCosmeticsInstalled && (member.profileStyle?.nameplate || member.profileStyle?.profileEffect) && (
                               <span className="pointer-events-none absolute inset-0 overflow-hidden rounded-[var(--siq-r-sm)]">
                                 <NameplateLayer
                                   nameplate={
                                     member.profileStyle?.nameplate ?? member.profileStyle?.profileEffect
                                   }
-                                  animate={hoveredMemberId === member.id}
                                 />
                               </span>
                             )}
@@ -5624,7 +5661,6 @@ function WorkspaceInner({
                                 size="md"
                                 status={resolveDisplayStatus(true, member.presenceStatus)}
                                 decoration={isCosmeticsInstalled ? member.profileStyle?.avatarDecoration : null}
-                                animateDecoration={hoveredMemberId === member.id}
                               />
                             </span>
                             <div className="relative z-[1] min-w-0 flex-1">
@@ -5654,8 +5690,6 @@ function WorkspaceInner({
                                   member.customActivity
                                 ) : topRole ? (
                                   topRole.name
-                                ) : member.role === "admin" ? (
-                                  "Admin"
                                 ) : (
                                   `@${member.username}`
                                 )}
@@ -5663,7 +5697,7 @@ function WorkspaceInner({
                             </div>
                             {voiceInfo.isScreenSharing ? (
                               <span className="siq-chip siq-chip-live relative z-[1] !h-[18px] !px-1.5 !text-[9px]">
-                                <span className="h-1 w-1 animate-pulse rounded-full bg-white" />
+                                <span className="h-1 w-1 rounded-full bg-white" />
                                 LIVE
                               </span>
                             ) : voiceInfo.channel ? (
@@ -5672,8 +5706,8 @@ function WorkspaceInner({
                           </button>
                         </motion.li>
                       );
-                    })}
-                  </ul>
+                    }}
+                  </MemberList>
                 </div>
 
                 {offlineServerMembers.length > 0 && (
@@ -5681,13 +5715,13 @@ function WorkspaceInner({
                     <p className="siq-section-label mb-1.5 !cursor-default">
                       Offline — {offlineServerMembers.length}
                     </p>
-                    <ul className="space-y-0.5">
-                      {offlineServerMembers.map((member) => {
+                    <MemberList members={offlineServerMembers} precedingCount={onlineServerMembers.length}>
+                      {(member, _index, row) => {
                         const topRole = activeServer
                           ? getMemberRolesInServer(activeServer, member.id)[0]
                           : undefined;
                         return (
-                          <li key={member.id}>
+                          <li key={member.id} {...row}>
                             <button
                               type="button"
                               data-popover-trigger="user-profile"
@@ -5712,23 +5746,19 @@ function WorkspaceInner({
                                   role: member.role,
                                 })
                               }
-                              onMouseEnter={() => setHoveredMemberId(member.id)}
-                              onMouseLeave={() =>
-                                setHoveredMemberId((cur) => (cur === member.id ? null : cur))
-                              }
+                              data-siq-effect=""
                               className={`siq-press relative flex min-h-[48px] w-full items-center gap-2.5 rounded-[var(--siq-r-sm)] px-2.5 py-2 text-left text-xs opacity-50 grayscale-[0.4] hover:bg-white/[0.04] hover:opacity-90 hover:grayscale-0 ${
-                                isCosmeticsInstalled && animationsOn && (member.profileStyle?.nameplate || member.profileStyle?.profileEffect)
+                                isCosmeticsInstalled && (member.profileStyle?.nameplate || member.profileStyle?.profileEffect)
                                   ? "siq-on-dark-cosmetic"
                                   : ""
                               }`}
                             >
-                              {isCosmeticsInstalled && animationsOn && (member.profileStyle?.nameplate || member.profileStyle?.profileEffect) && (
+                              {isCosmeticsInstalled && (member.profileStyle?.nameplate || member.profileStyle?.profileEffect) && (
                                 <span className="pointer-events-none absolute inset-0 overflow-hidden rounded-[var(--siq-r-sm)]">
                                   <NameplateLayer
                                     nameplate={
                                       member.profileStyle?.nameplate ?? member.profileStyle?.profileEffect
                                     }
-                                    animate={hoveredMemberId === member.id}
                                   />
                                 </span>
                               )}
@@ -5740,7 +5770,6 @@ function WorkspaceInner({
                                   size="md"
                                   online={false}
                                   decoration={isCosmeticsInstalled ? member.profileStyle?.avatarDecoration : null}
-                                  animateDecoration={hoveredMemberId === member.id}
                                 />
                               </span>
                               <div className="relative z-[1] min-w-0 flex-1">
@@ -5766,8 +5795,8 @@ function WorkspaceInner({
                             </button>
                           </li>
                         );
-                      })}
-                    </ul>
+                      }}
+                    </MemberList>
                   </div>
                 )}
               </div>

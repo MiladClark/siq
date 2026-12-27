@@ -31,12 +31,12 @@ export async function DELETE(
   }
 
   let allowed = user.role === "admin" || existing.createdById === user.id;
-  if (!allowed && existing.serverId) {
+  if (existing.serverId) {
     const { isMember, permissions } = await getServerMemberPermissions(
       existing.serverId,
       user.id
     );
-    allowed = isMember && (permissions.administrator || permissions.manageServer);
+    allowed = isMember && (permissions.manageServer || existing.createdById === user.id);
   }
   if (!allowed) {
     return NextResponse.json(

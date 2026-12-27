@@ -119,7 +119,7 @@ export async function POST(request: Request) {
         serverId,
         user.id
       );
-      if (!isMember || (!permissions.administrator && !permissions.manageChannels)) {
+      if (!isMember || !permissions.manageChannels) {
         return NextResponse.json(
           { error: "You do not have permission to create channels in this server." },
           { status: 403 }

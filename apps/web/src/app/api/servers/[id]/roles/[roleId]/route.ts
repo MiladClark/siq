@@ -1,3 +1,4 @@
+import { editablePermissions, isCustomServerRole } from "@siq/shared/lib/permissions";
 import { and, eq } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { getDb, isDatabaseConfigured } from "@/db";
@@ -20,8 +21,8 @@ export async function PATCH(
   }
 
   const { id: serverId, roleId } = await context.params;
-  const { isMember, permissions } = await getServerMemberPermissions(serverId, user.id);
-  if (!isMember || (!permissions.administrator && !permissions.manageRoles)) {
+  const { isMember, isOwner } = await getServerMemberPermissions(serverId, user.id);
+  if (!isMember || !isOwner) {
     return NextResponse.json(
       { error: "You do not have permission to edit roles." },
       { status: 403 }
@@ -45,7 +46,7 @@ export async function PATCH(
       .where(and(eq(roles.id, roleId), eq(roles.serverId, serverId)))
       .limit(1);
 
-    if (!existing) {
+    if (!existing || !isCustomServerRole(existing)) {
       return NextResponse.json({ error: "Role not found." }, { status: 404 });
     }
 
@@ -57,7 +58,7 @@ export async function PATCH(
     if (parsed.data.position !== undefined) updates.position = parsed.data.position;
     if (parsed.data.permissions !== undefined) {
       updates.permissions = {
-        ...(existing.permissions ?? {}),
+        ...editablePermissions(existing.permissions),
         ...parsed.data.permissions,
       };
     }
@@ -88,8 +89,8 @@ export async function DELETE(
   }
 
   const { id: serverId, roleId } = await context.params;
-  const { isMember, permissions } = await getServerMemberPermissions(serverId, user.id);
-  if (!isMember || (!permissions.administrator && !permissions.manageRoles)) {
+  const { isMember, isOwner } = await getServerMemberPermissions(serverId, user.id);
+  if (!isMember || !isOwner) {
     return NextResponse.json({ error: "Forbidden." }, { status: 403 });
   }
 
@@ -100,14 +101,8 @@ export async function DELETE(
     .where(and(eq(roles.id, roleId), eq(roles.serverId, serverId)))
     .limit(1);
 
-  if (!existing) {
+  if (!existing || !isCustomServerRole(existing)) {
     return NextResponse.json({ error: "Role not found." }, { status: 404 });
-  }
-  if (existing.isDefault) {
-    return NextResponse.json(
-      { error: "The @everyone role cannot be deleted." },
-      { status: 400 }
-    );
   }
 
   await db.delete(roles).where(eq(roles.id, roleId));

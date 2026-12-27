@@ -1,7 +1,8 @@
-import { and, eq, sql } from "drizzle-orm";
+import { joinWithInvite } from "@/lib/server-membership";
+import { eq } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { getDb, isDatabaseConfigured } from "@/db";
-import { inviteCodes, serverMembers, servers } from "@/db/schema";
+import { inviteCodes, servers } from "@/db/schema";
 import { getCurrentUser } from "@/lib/auth";
 import { loadUserServers } from "@/lib/workspace-data";
 
@@ -55,35 +56,16 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Target server not found." }, { status: 404 });
     }
 
-    const [already] = await db
-      .select({ id: serverMembers.id })
-      .from(serverMembers)
-      .where(
-        and(
-          eq(serverMembers.serverId, targetServerId),
-          eq(serverMembers.userId, user.id)
-        )
-      )
-      .limit(1);
-
-    if (!already) {
-      await db
-        .insert(serverMembers)
-        .values({ serverId: targetServerId, userId: user.id })
-        .onConflictDoNothing();
-
-      await db
-        .update(inviteCodes)
-        .set({ usesCount: sql`${inviteCodes.usesCount} + 1` })
-        .where(eq(inviteCodes.id, invite.id));
+    const result = await joinWithInvite(targetServerId, user.id, invite.id);
+    if (result === "banned") {
+      return NextResponse.json({ error: "You are banned from this server." }, { status: 403 });
     }
-
     const updatedServers = await loadUserServers(user.id);
     const joined = updatedServers.find((s) => s.id === targetServerId);
     return NextResponse.json({
       server: joined,
       servers: updatedServers,
-      alreadyMember: Boolean(already),
+      alreadyMember: result === "member",
     });
   } catch (error) {
     console.error("[servers/join POST]", error);

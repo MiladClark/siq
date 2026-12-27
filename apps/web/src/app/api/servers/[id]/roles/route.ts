@@ -19,8 +19,8 @@ export async function POST(
   }
 
   const { id: serverId } = await context.params;
-  const { isMember, permissions } = await getServerMemberPermissions(serverId, user.id);
-  if (!isMember || (!permissions.administrator && !permissions.manageRoles)) {
+  const { isMember, isOwner } = await getServerMemberPermissions(serverId, user.id);
+  if (!isMember || !isOwner) {
     return NextResponse.json(
       { error: "You do not have permission to create roles." },
       { status: 403 }

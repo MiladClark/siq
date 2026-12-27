@@ -20,7 +20,7 @@ export async function POST(
 
   const { id: serverId } = await context.params;
   const { isMember, permissions } = await getServerMemberPermissions(serverId, user.id);
-  if (!isMember || (!permissions.administrator && !permissions.manageChannels)) {
+  if (!isMember || !permissions.manageChannels) {
     return NextResponse.json(
       { error: "You do not have permission to create categories." },
       { status: 403 }

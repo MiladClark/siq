@@ -1,17 +1,11 @@
 import { count, eq, or, sql } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { getDb, isDatabaseConfigured } from "@/db";
-import {
-  ADMIN_ROLE_PERMISSIONS,
-  DEFAULT_EVERYONE_PERMISSIONS,
-  ensureAppSchema,
-} from "@/db/ensure-schema";
+import { ensureAppSchema } from "@/db/ensure-schema";
 import {
   channelCategories,
   channels,
   inviteCodes,
-  memberRoles,
-  roles,
   serverMembers,
   servers,
   users,
@@ -167,40 +161,11 @@ export async function POST(request: Request) {
         })
         .returning();
 
-      const [, adminRole] = await db
-        .insert(roles)
-        .values([
-          {
-            serverId: defaultServer.id,
-            name: "@everyone",
-            color: "#94A3B8",
-            position: 0,
-            permissions: DEFAULT_EVERYONE_PERMISSIONS,
-            isDefault: true,
-          },
-          {
-            serverId: defaultServer.id,
-            name: "Admin",
-            color: "#10B981",
-            position: 10,
-            permissions: ADMIN_ROLE_PERMISSIONS,
-            isDefault: false,
-          },
-        ])
-        .returning();
-
       await db.insert(serverMembers).values({
         serverId: defaultServer.id,
         userId: createdUser.id,
       });
 
-      if (adminRole) {
-        await db.insert(memberRoles).values({
-          serverId: defaultServer.id,
-          userId: createdUser.id,
-          roleId: adminRole.id,
-        });
-      }
 
       const [textCat, voiceCat] = await db
         .insert(channelCategories)

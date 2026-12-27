@@ -43,7 +43,7 @@ export async function GET(request: Request) {
     const { isMember, permissions } = await getServerMemberPermissions(serverId, user.id);
     if (
       !isMember ||
-      (!permissions.administrator && !permissions.manageServer && !permissions.createInvites)
+      (!permissions.manageServer && !permissions.createInvites)
     ) {
       return NextResponse.json(
         { error: "You do not have permission to view invites for this server." },
@@ -103,7 +103,7 @@ export async function POST(request: Request) {
       const { isMember, permissions } = await getServerMemberPermissions(serverId, user.id);
       if (
         !isMember ||
-        (!permissions.administrator && !permissions.manageServer && !permissions.createInvites)
+        (!permissions.manageServer && !permissions.createInvites)
       ) {
         return NextResponse.json(
           { error: "You do not have permission to create invite codes." },

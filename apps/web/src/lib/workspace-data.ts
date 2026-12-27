@@ -19,7 +19,7 @@ import {
   isLiveKitConfigured,
   type VoiceOccupancySnapshot,
 } from "@/lib/livekit";
-import { canUserAccessChannel, computeEffectivePermissions } from "@siq/shared/lib/permissions";
+import { canUserAccessChannel, computeEffectivePermissions, isCustomServerRole, editablePermissions } from "@siq/shared/lib/permissions";
 import { isBlobStorageConfigured } from "@/lib/storage";
 import type {
   ChannelItem,
@@ -106,20 +106,21 @@ export async function loadUserServers(userId: string): Promise<ServerDetail[]> {
       .filter((m) => m.serverId === srv.id)
       .map((m) => m.userId);
     const srvRoles = roleRows
-      .filter((r) => r.serverId === srv.id)
+      .filter((r) => r.serverId === srv.id && isCustomServerRole(r))
       .map((r) => ({
         id: r.id,
         serverId: r.serverId,
         name: r.name,
         color: r.color,
         position: r.position,
-        permissions: r.permissions ?? {},
+        permissions: editablePermissions(r.permissions),
         isDefault: r.isDefault,
       }));
 
+    const validRoleIds = new Set(srvRoles.map(r => r.id));
     const memberRoleIds: Record<string, string[]> = {};
     for (const mr of memberRoleRows) {
-      if (mr.serverId !== srv.id) continue;
+      if (mr.serverId !== srv.id || !validRoleIds.has(mr.roleId)) continue;
       if (!memberRoleIds[mr.userId]) memberRoleIds[mr.userId] = [];
       memberRoleIds[mr.userId].push(mr.roleId);
     }

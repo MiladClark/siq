@@ -20,7 +20,6 @@ export interface AdminRoleTag {
   id: string;
   name: string;
   color: string;
-  isAdmin: boolean;
 }
 
 export interface AdminServerMemberRow {

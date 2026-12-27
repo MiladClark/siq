@@ -43,9 +43,7 @@ export async function PATCH(
   const canEdit =
     isMember &&
     (existing.uploadedById === user.id ||
-      permissions.administrator ||
-      permissions.manageServer ||
-      user.role === "admin");
+      permissions.manageServer);
   if (!canEdit) {
     return NextResponse.json({ error: "You cannot edit this sound." }, { status: 403 });
   }
@@ -120,9 +118,7 @@ export async function DELETE(
   const canDelete =
     isMember &&
     (existing.uploadedById === user.id ||
-      permissions.administrator ||
-      permissions.manageServer ||
-      user.role === "admin");
+      permissions.manageServer);
   if (!canDelete) {
     return NextResponse.json({ error: "You cannot delete this sound." }, { status: 403 });
   }

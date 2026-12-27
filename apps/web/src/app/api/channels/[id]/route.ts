@@ -15,9 +15,7 @@ async function canManageExistingChannel(
       channel.serverId,
       user.id
     );
-    if (isMember && (permissions.administrator || permissions.manageChannels)) {
-      return true;
-    }
+    return isMember && permissions.manageChannels;
   }
   return user.role === "admin" || channel.createdById === user.id;
 }

@@ -104,7 +104,7 @@ export async function POST(request: Request) {
         );
       }
 
-      if (!permissions.administrator && !permissions.connectVoice) {
+      if (!permissions.connectVoice) {
         return NextResponse.json(
           { error: "Your role does not have permission to join voice channels." },
           { status: 403 }

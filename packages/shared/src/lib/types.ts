@@ -65,12 +65,11 @@ export interface PrivateUser extends PublicUser {
 }
 
 export interface RolePermissions {
-  administrator?: boolean;
   manageServer?: boolean;
   manageChannels?: boolean;
-  manageRoles?: boolean;
   createInvites?: boolean;
   kickMembers?: boolean;
+  banMembers?: boolean;
   muteMembers?: boolean;
   /** move members between voice channels */
   moveMembers?: boolean;

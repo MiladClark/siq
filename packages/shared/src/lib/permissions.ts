@@ -8,12 +8,11 @@ import type {
 export type EffectivePermissions = Required<RolePermissions>;
 
 export const ALL_PERMISSIONS_TRUE: EffectivePermissions = {
-  administrator: true,
   manageServer: true,
   manageChannels: true,
-  manageRoles: true,
   createInvites: true,
   kickMembers: true,
+  banMembers: true,
   muteMembers: true,
   moveMembers: true,
   manageMessages: true,
@@ -23,12 +22,11 @@ export const ALL_PERMISSIONS_TRUE: EffectivePermissions = {
 };
 
 export const EMPTY_PERMISSIONS: EffectivePermissions = {
-  administrator: false,
   manageServer: false,
   manageChannels: false,
-  manageRoles: false,
   createInvites: false,
   kickMembers: false,
+  banMembers: false,
   muteMembers: false,
   moveMembers: false,
   manageMessages: false,
@@ -36,6 +34,20 @@ export const EMPTY_PERMISSIONS: EffectivePermissions = {
   connectVoice: true,
   streamScreen: true,
 };
+
+/* Ignore retired seed records without deleting an existing server’s data. */
+export function isCustomServerRole(role: { isDefault: boolean; name?: string; position?: number; permissions: RolePermissions }) {
+  return !role.isDefault && !(role.name === "Admin" && role.position === 10 &&
+    (role.permissions as { administrator?: boolean } | null)?.administrator === true);
+}
+
+export function editablePermissions(stored: RolePermissions) {
+  const clean: RolePermissions = {};
+  for (const key of Object.keys(ALL_PERMISSIONS_TRUE) as (keyof RolePermissions)[]) {
+    if (typeof stored?.[key] === "boolean") clean[key] = stored[key];
+  }
+  return clean;
+}
 
 export function computeEffectivePermissions(params: {
   userId: string;
@@ -48,49 +60,13 @@ export function computeEffectivePermissions(params: {
   }
 
   const assignedSet = new Set(params.assignedRoleIds);
-  const matchingRoles = params.serverRoles.filter(
-    (r) => r.isDefault || assignedSet.has(r.id)
-  );
+  const assigned = params.serverRoles.filter(r => isCustomServerRole(r) && assignedSet.has(r.id));
+  if (!assigned.length) return EMPTY_PERMISSIONS;
 
-  if (matchingRoles.some((r) => r.permissions?.administrator)) {
-    return ALL_PERMISSIONS_TRUE;
+  const merged = { ...EMPTY_PERMISSIONS };
+  for (const key of Object.keys(merged) as (keyof RolePermissions)[]) {
+    merged[key] = assigned.some(role => role.permissions?.[key] === true);
   }
-
-  const merged: EffectivePermissions = {
-    administrator: false,
-    manageServer: false,
-    manageChannels: false,
-    manageRoles: false,
-    createInvites: false,
-    kickMembers: false,
-    muteMembers: false,
-    moveMembers: false,
-    manageMessages: false,
-    sendMessages: false,
-    connectVoice: false,
-    streamScreen: false,
-  };
-
-  for (const r of matchingRoles) {
-    const p = r.permissions ?? {};
-    if (p.manageServer) merged.manageServer = true;
-    if (p.manageChannels) merged.manageChannels = true;
-    if (p.manageRoles) merged.manageRoles = true;
-    if (p.createInvites) merged.createInvites = true;
-    if (p.kickMembers) merged.kickMembers = true;
-    if (p.muteMembers) merged.muteMembers = true;
-    if (p.moveMembers) merged.moveMembers = true;
-    if (p.manageMessages) merged.manageMessages = true;
-    if (p.sendMessages) merged.sendMessages = true;
-    if (p.connectVoice) merged.connectVoice = true;
-    if (p.streamScreen) merged.streamScreen = true;
-  }
-
-  // Fallback if server has no @everyone role configured yet
-  if (matchingRoles.length === 0) {
-    return EMPTY_PERMISSIONS;
-  }
-
   return merged;
 }
 
@@ -100,7 +76,7 @@ export function canUserAccessChannel(params: {
   assignedRoleIds: string[];
 }): boolean {
   if (!params.channel.isPrivate) return true;
-  if (params.permissions.administrator || params.permissions.manageChannels) {
+  if (params.permissions.manageChannels) {
     return true;
   }
   const allowed = params.channel.allowedRoleIds ?? [];
@@ -114,7 +90,7 @@ export function getMemberRolesInServer(
 ): RoleItem[] {
   const ids = new Set(server.memberRoleIds[userId] ?? []);
   return server.roles
-    .filter((r) => !r.isDefault && ids.has(r.id))
+    .filter((r) => isCustomServerRole(r) && ids.has(r.id))
     .sort((a, b) => b.position - a.position);
 }
 
@@ -123,11 +99,6 @@ export const PERMISSION_DEFINITIONS: Array<{
   label: string;
   description: string;
 }> = [
-  {
-    key: "administrator",
-    label: "Administrator",
-    description: "Grants every permission and bypasses private channel locks.",
-  },
   {
     key: "manageServer",
     label: "Manage Server",
@@ -139,11 +110,6 @@ export const PERMISSION_DEFINITIONS: Array<{
     description: "Create, edit, lock, and delete text/voice channels and categories.",
   },
   {
-    key: "manageRoles",
-    label: "Manage Roles",
-    description: "Create, edit, delete roles and assign them to members.",
-  },
-  {
     key: "createInvites",
     label: "Create Invites",
     description: "Generate invite codes and links for friends to join this server.",
@@ -152,6 +118,11 @@ export const PERMISSION_DEFINITIONS: Array<{
     key: "kickMembers",
     label: "Kick Members",
     description: "Kick users from voice channels or remove them from the server.",
+  },
+  {
+    key: "banMembers",
+    label: "Ban Members",
+    description: "Remove members and block their return until unbanned.",
   },
   {
     key: "muteMembers",

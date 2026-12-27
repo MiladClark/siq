@@ -2,14 +2,8 @@ import crypto from "node:crypto";
 import { NextResponse } from "next/server";
 import { getDb, isDatabaseConfigured } from "@/db";
 import {
-  ADMIN_ROLE_PERMISSIONS,
-  DEFAULT_EVERYONE_PERMISSIONS,
-} from "@/db/ensure-schema";
-import {
   channelCategories,
   channels,
-  memberRoles,
-  roles,
   serverMembers,
   servers,
 } from "@/db/schema";
@@ -67,40 +61,11 @@ export async function POST(request: Request) {
       })
       .returning();
 
-    const [, adminRole] = await db
-      .insert(roles)
-      .values([
-        {
-          serverId: createdServer.id,
-          name: "@everyone",
-          color: "#94A3B8",
-          position: 0,
-          permissions: DEFAULT_EVERYONE_PERMISSIONS,
-          isDefault: true,
-        },
-        {
-          serverId: createdServer.id,
-          name: "Admin",
-          color: parsed.data.accentColor,
-          position: 10,
-          permissions: ADMIN_ROLE_PERMISSIONS,
-          isDefault: false,
-        },
-      ])
-      .returning();
-
     await db.insert(serverMembers).values({
       serverId: createdServer.id,
       userId: user.id,
     });
 
-    if (adminRole) {
-      await db.insert(memberRoles).values({
-        serverId: createdServer.id,
-        userId: user.id,
-        roleId: adminRole.id,
-      });
-    }
 
     const [textCat, voiceCat] = await db
       .insert(channelCategories)

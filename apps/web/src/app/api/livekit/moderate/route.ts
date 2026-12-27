@@ -40,15 +40,15 @@ export async function POST(request: Request) {
       .where(eq(channels.slug, body.roomName))
       .limit(1);
 
-    let allowed = user.role === "admin";
+    let allowed = false;
     if (ch?.serverId) {
       const { isMember, permissions } = await getServerMemberPermissions(
         ch.serverId,
         user.id
       );
-      if (isMember) {
+      const target = await getServerMemberPermissions(ch.serverId, body.targetIdentity);
+      if (isMember && target.isMember && !target.isOwner && user.id !== body.targetIdentity) {
         allowed =
-          permissions.administrator ||
           (body.action === "kick"
             ? permissions.kickMembers
             : body.action === "move"

@@ -1,9 +1,10 @@
+import { joinWithInvite } from "@/lib/server-membership";
 import { cookies } from "next/headers";
-import { and, eq, sql } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { redirect } from "next/navigation";
 import { AuthView } from "@siq/shared/components/auth/AuthView";
 import { getDb } from "@/db";
-import { inviteCodes, serverMembers, servers } from "@/db/schema";
+import { inviteCodes, servers } from "@/db/schema";
 import { getCurrentUser } from "@/lib/auth";
 import { googlePageProps } from "@/lib/google-auth";
 import { getAuthBootstrapState } from "@/lib/workspace-data";
@@ -46,27 +47,7 @@ export default async function JoinWithCodePage({
           targetServerId = def?.id ?? null;
         }
         if (targetServerId) {
-          const [already] = await db
-            .select({ id: serverMembers.id })
-            .from(serverMembers)
-            .where(
-              and(
-                eq(serverMembers.serverId, targetServerId),
-                eq(serverMembers.userId, user.id)
-              )
-            )
-            .limit(1);
-
-          if (!already) {
-            await db
-              .insert(serverMembers)
-              .values({ serverId: targetServerId, userId: user.id })
-              .onConflictDoNothing();
-            await db
-              .update(inviteCodes)
-              .set({ usesCount: sql`${inviteCodes.usesCount} + 1` })
-              .where(eq(inviteCodes.id, invite.id));
-          }
+          await joinWithInvite(targetServerId, user.id, invite.id);
         }
       }
     } catch {

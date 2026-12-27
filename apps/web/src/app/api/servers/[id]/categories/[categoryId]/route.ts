@@ -20,7 +20,7 @@ export async function PATCH(
 
   const { id: serverId, categoryId } = await context.params;
   const { isMember, permissions } = await getServerMemberPermissions(serverId, user.id);
-  if (!isMember || (!permissions.administrator && !permissions.manageChannels)) {
+  if (!isMember || !permissions.manageChannels) {
     return NextResponse.json({ error: "Forbidden." }, { status: 403 });
   }
 
@@ -71,7 +71,7 @@ export async function DELETE(
 
   const { id: serverId, categoryId } = await context.params;
   const { isMember, permissions } = await getServerMemberPermissions(serverId, user.id);
-  if (!isMember || (!permissions.administrator && !permissions.manageChannels)) {
+  if (!isMember || !permissions.manageChannels) {
     return NextResponse.json({ error: "Forbidden." }, { status: 403 });
   }
 

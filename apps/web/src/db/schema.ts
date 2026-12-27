@@ -87,6 +87,13 @@ export const serverMembers = pgTable(
   ]
 );
 
+export const serverBans = pgTable("server_bans", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  serverId: uuid("server_id").notNull().references(() => servers.id, { onDelete: "cascade" }),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+}, table => [uniqueIndex("server_bans_server_user_idx").on(table.serverId, table.userId)]);
+
 export const roles = pgTable(
   "roles",
   {

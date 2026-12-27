@@ -1,3 +1,4 @@
+import { isCustomServerRole } from "@siq/shared/lib/permissions";
 import { asc, count, desc, gte, isNotNull, sql } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { getDb, isDatabaseConfigured } from "@/db";
@@ -189,14 +190,13 @@ export async function loadSuperAdminSnapshot(
   const assignedRolesMap = new Map<string, AdminRoleTag[]>();
   for (const mr of memberRoleRows) {
     const role = roleById.get(mr.roleId);
-    if (!role || role.isDefault) continue;
+    if (!role || !isCustomServerRole(role)) continue;
     const key = `${mr.serverId}:${mr.userId}`;
     const list = assignedRolesMap.get(key) ?? [];
     list.push({
       id: role.id,
       name: role.name,
       color: role.color,
-      isAdmin: Boolean(role.permissions?.administrator),
     });
     assignedRolesMap.set(key, list);
   }

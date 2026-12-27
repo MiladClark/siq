@@ -253,19 +253,18 @@ export const createCategorySchema = z.object({
 });
 
 export const rolePermissionsSchema = z.object({
-  administrator: z.boolean().optional(),
   manageServer: z.boolean().optional(),
   manageChannels: z.boolean().optional(),
-  manageRoles: z.boolean().optional(),
   createInvites: z.boolean().optional(),
   kickMembers: z.boolean().optional(),
+  banMembers: z.boolean().optional(),
   muteMembers: z.boolean().optional(),
   moveMembers: z.boolean().optional(),
   manageMessages: z.boolean().optional(),
   sendMessages: z.boolean().optional(),
   connectVoice: z.boolean().optional(),
   streamScreen: z.boolean().optional(),
-} satisfies Record<keyof RolePermissions, z.ZodOptional<z.ZodBoolean>>);
+} satisfies Record<keyof RolePermissions, z.ZodOptional<z.ZodBoolean>>).strict();
 
 export const createRoleSchema = z.object({
   name: z.string().trim().min(1, "Role name is required.").max(48),

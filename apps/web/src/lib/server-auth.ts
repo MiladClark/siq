@@ -14,6 +14,7 @@ import {
 import {
   canUserAccessChannel,
   computeEffectivePermissions,
+  isCustomServerRole,
   type EffectivePermissions,
 } from "@siq/shared/lib/permissions";
 import type {
@@ -67,7 +68,8 @@ export async function getServerMemberPermissions(
 
   const isMember = membership.length > 0;
   const isOwner = serverRow.ownerId === userId;
-  const assignedRoleIds = assignedRows.map((r) => r.roleId);
+  const validRoleIds = new Set(serverRoleRows.filter(isCustomServerRole).map(role => role.id));
+  const assignedRoleIds = assignedRows.map((r) => r.roleId).filter(id => validRoleIds.has(id));
 
   const permissions = computeEffectivePermissions({
     userId,
@@ -83,9 +85,9 @@ export type ChannelAccess =
   | {
       ok: true;
       channel: typeof channels.$inferSelect;
-      /** May post new messages (administrator or sendMessages) */
+      /** May post new messages (sendMessages) */
       canSend: boolean;
-      /** May pin/delete other people's messages (administrator or manageMessages) */
+      /** May pin/delete other people's messages (manageMessages) */
       canModerate: boolean;
     }
   | { ok: false; status: 403 | 404; error: string };
@@ -126,8 +128,8 @@ export async function getChannelAccess(
   return {
     ok: true,
     channel,
-    canSend: permissions.administrator || permissions.sendMessages,
-    canModerate: permissions.administrator || permissions.manageMessages,
+    canSend: permissions.sendMessages,
+    canModerate: permissions.manageMessages,
   };
 }
 

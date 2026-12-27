@@ -1,7 +1,10 @@
+import { z } from "zod";
+import { isCustomServerRole } from "@siq/shared/lib/permissions";
+import { removeServerMember } from "@/lib/server-membership";
 import { and, eq, inArray } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { getDb, isDatabaseConfigured } from "@/db";
-import { memberRoles, roles, serverMembers, servers } from "@/db/schema";
+import { memberRoles, roles, serverMembers } from "@/db/schema";
 import { getCurrentUser } from "@/lib/auth";
 import { getServerMemberPermissions } from "@/lib/server-auth";
 
@@ -18,8 +21,8 @@ export async function PUT(
   }
 
   const { id: serverId, userId: targetUserId } = await context.params;
-  const { isMember, permissions } = await getServerMemberPermissions(serverId, user.id);
-  if (!isMember || (!permissions.administrator && !permissions.manageRoles)) {
+  const { isMember, isOwner } = await getServerMemberPermissions(serverId, user.id);
+  if (!isMember || !isOwner) {
     return NextResponse.json(
       { error: "You do not have permission to assign roles." },
       { status: 403 }
@@ -27,14 +30,18 @@ export async function PUT(
   }
 
   try {
-    const body = (await request.json()) as { roleIds?: string[] };
-    const requestedIds = Array.isArray(body.roleIds) ? body.roleIds : [];
+    const parsed = z.object({ roleIds: z.array(z.string().uuid()) }).safeParse(await request.json());
+    if (!parsed.success) return NextResponse.json({ error: "Invalid roles." }, { status: 400 });
+    const requestedIds = [...new Set(parsed.data.roleIds)];
 
     const db = getDb();
+    const [target] = await db.select({ id: serverMembers.id }).from(serverMembers)
+      .where(and(eq(serverMembers.serverId, serverId), eq(serverMembers.userId, targetUserId)));
+    if (!target) return NextResponse.json({ error: "Not a member." }, { status: 404 });
     let validRoleIds: string[] = [];
     if (requestedIds.length > 0) {
       const validRows = await db
-        .select({ id: roles.id })
+        .select()
         .from(roles)
         .where(
           and(
@@ -43,7 +50,10 @@ export async function PUT(
             inArray(roles.id, requestedIds)
           )
         );
-      validRoleIds = validRows.map((r) => r.id);
+      validRoleIds = validRows.filter(isCustomServerRole).map(r => r.id);
+      if (validRoleIds.length !== requestedIds.length) {
+        return NextResponse.json({ error: "Invalid server role." }, { status: 400 });
+      }
     }
 
     await db
@@ -85,40 +95,5 @@ export async function DELETE(
   }
 
   const { id: serverId, userId: targetUserId } = await context.params;
-  const { isMember, permissions } = await getServerMemberPermissions(serverId, user.id);
-  if (!isMember || (!permissions.administrator && !permissions.kickMembers)) {
-    return NextResponse.json(
-      { error: "You do not have permission to kick members." },
-      { status: 403 }
-    );
-  }
-
-  const db = getDb();
-  const [srv] = await db
-    .select({ ownerId: servers.ownerId })
-    .from(servers)
-    .where(eq(servers.id, serverId))
-    .limit(1);
-
-  if (srv?.ownerId === targetUserId) {
-    return NextResponse.json(
-      { error: "Cannot kick the server owner." },
-      { status: 400 }
-    );
-  }
-
-  await Promise.all([
-    db
-      .delete(serverMembers)
-      .where(
-        and(eq(serverMembers.serverId, serverId), eq(serverMembers.userId, targetUserId))
-      ),
-    db
-      .delete(memberRoles)
-      .where(
-        and(eq(memberRoles.serverId, serverId), eq(memberRoles.userId, targetUserId))
-      ),
-  ]);
-
-  return NextResponse.json({ ok: true, userId: targetUserId });
+  return removeServerMember(serverId, user.id, targetUserId, "kick");
 }

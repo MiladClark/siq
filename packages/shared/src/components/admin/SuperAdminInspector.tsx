@@ -1,6 +1,7 @@
 "use client";
 
-import { mediaUrl } from "@/lib/client-api";
+import { IdentityImage } from "../ui/IdentityImage";
+
 import type {
   AdminInviteRow,
   AdminServerRow,
@@ -98,9 +99,8 @@ export function ServerInspectorPanel({
       <div className="flex items-start justify-between gap-3 border-b border-white/[0.06] px-5 py-4">
         <div className="flex min-w-0 items-center gap-3.5">
           {server.iconUrl ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img
-              src={mediaUrl(server.iconUrl)}
+            <IdentityImage
+              url={server.iconUrl}
               alt={server.name}
               className="h-11 w-11 shrink-0 rounded-xl object-cover"
               style={{ backgroundColor: server.accentColor }}
@@ -359,11 +359,6 @@ export function ServerInspectorPanel({
                                     style={{ backgroundColor: r.color }}
                                   />
                                   {r.name}
-                                  {r.isAdmin && (
-                                    <span className="font-mono text-[9px] uppercase text-zinc-500">
-                                      admin
-                                    </span>
-                                  )}
                                 </span>
                               ))}
                             </div>
@@ -822,9 +817,8 @@ export function MiniServerIcon({
 }) {
   if (iconUrl) {
     return (
-      // eslint-disable-next-line @next/next/no-img-element
-      <img
-        src={mediaUrl(iconUrl)}
+      <IdentityImage
+        url={iconUrl}
         alt={name}
         className="h-8 w-8 shrink-0 rounded-lg object-cover"
         style={{ backgroundColor: accentColor }}

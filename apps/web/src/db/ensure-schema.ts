@@ -1,25 +1,15 @@
 import { asc, eq, isNull, sql } from "drizzle-orm";
-import { ALL_PERMISSIONS_TRUE, EMPTY_PERMISSIONS } from "@siq/shared/lib/permissions";
 import { getDb, isDatabaseConfigured } from "@/db";
 import {
   channelCategories,
   channels,
   inviteCodes,
-  memberRoles,
-  roles,
   serverMembers,
   servers,
   users,
 } from "@/db/schema";
 
 let ensuredPromise: Promise<void> | null = null;
-
-export const DEFAULT_EVERYONE_PERMISSIONS = {
-  ...EMPTY_PERMISSIONS,
-  createInvites: true,
-};
-
-export const ADMIN_ROLE_PERMISSIONS = ALL_PERMISSIONS_TRUE;
 
 /** Idempotently ensures ALL Phase 1-4 tables, columns, and default-server data migration
  *  exist cleanly on both local Docker Postgres and Production Neon Postgres with zero data loss. */
@@ -122,6 +112,16 @@ export async function ensureAppSchema(): Promise<void> {
     await db.execute(
       sql`CREATE INDEX IF NOT EXISTS server_members_user_idx ON server_members(user_id)`
     );
+
+    await db.execute(sql`
+      CREATE TABLE IF NOT EXISTS server_bans (
+        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        server_id UUID NOT NULL REFERENCES servers(id) ON DELETE CASCADE,
+        user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+      )
+    `);
+    await db.execute(sql`CREATE UNIQUE INDEX IF NOT EXISTS server_bans_server_user_idx ON server_bans(server_id, user_id)`);
 
     await db.execute(sql`
       CREATE TABLE IF NOT EXISTS roles (
@@ -342,13 +342,12 @@ export async function ensureAppSchema(): Promise<void> {
     // 6. Auto-migrate legacy single-workspace data into a default "siq" server once
     const existingServers = await db.select({ id: servers.id }).from(servers).limit(1);
     const existingUsers = await db
-      .select({ id: users.id, role: users.role })
+      .select({ id: users.id })
       .from(users)
       .orderBy(asc(users.createdAt));
 
     if (existingServers.length === 0 && existingUsers.length > 0) {
-      const owner =
-        existingUsers.find((u) => u.role === "admin") ?? existingUsers[0];
+      const owner = existingUsers[0];
 
       const [insertedDefault] = await db
         .insert(servers)
@@ -367,28 +366,6 @@ export async function ensureAppSchema(): Promise<void> {
         return;
       }
       const defaultServer = insertedDefault;
-
-      const [, adminRole] = await db
-        .insert(roles)
-        .values([
-          {
-            serverId: defaultServer.id,
-            name: "@everyone",
-            color: "#94A3B8",
-            position: 0,
-            permissions: DEFAULT_EVERYONE_PERMISSIONS,
-            isDefault: true,
-          },
-          {
-            serverId: defaultServer.id,
-            name: "Admin",
-            color: "#10B981",
-            position: 10,
-            permissions: ADMIN_ROLE_PERMISSIONS,
-            isDefault: false,
-          },
-        ])
-        .returning();
 
       const [textCat, voiceCat] = await db
         .insert(channelCategories)
@@ -420,23 +397,12 @@ export async function ensureAppSchema(): Promise<void> {
         .set({ serverId: defaultServer.id })
         .where(isNull(inviteCodes.serverId));
 
-      // Enroll all existing users into default server & grant Admin role to existing admins
+      // Enroll all existing users into default server
       for (const u of existingUsers) {
         await db
           .insert(serverMembers)
           .values({ serverId: defaultServer.id, userId: u.id })
           .onConflictDoNothing();
-
-        if (u.role === "admin" && adminRole) {
-          await db
-            .insert(memberRoles)
-            .values({
-              serverId: defaultServer.id,
-              userId: u.id,
-              roleId: adminRole.id,
-            })
-            .onConflictDoNothing();
-        }
       }
     }
   })().catch((err) => {

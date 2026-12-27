@@ -1,7 +1,13 @@
 "use client";
 
-import { apiFetch, mediaUrl, siteUrl } from "@/lib/client-api";
+import { ServerBans, useMemberModeration } from "./ServerModeration";
+import { IdentityImage } from "../ui/IdentityImage";
+
+import { CosmeticImage } from "../ui/CosmeticImage";
+
+import { apiFetch, siteUrl } from "@/lib/client-api";
 import {
+  Ban,
   Check,
   Clock,
   Copy,
@@ -196,13 +202,14 @@ export function ServerSettingsModal({
     else onClose();
   });
 
-  const canManageServer = permissions.administrator || permissions.manageServer;
-  const canManageRoles = permissions.administrator || permissions.manageRoles;
-  const canKickMembers = permissions.administrator || permissions.kickMembers;
+  const canManageServer = permissions.manageServer;
+  const canManageRoles = server?.ownerId === currentUser.id;
+  const moderate = useMemberModeration();
+  const canKickMembers = permissions.kickMembers;
   const canManageInvites =
-    permissions.administrator || permissions.manageServer || permissions.createInvites;
+    permissions.manageServer || permissions.createInvites;
   const isOwner = Boolean(
-    server && (server.ownerId === currentUser.id || currentUser.role === "admin")
+    server && server.ownerId === currentUser.id
   );
 
   useEffect(() => {
@@ -219,7 +226,7 @@ export function ServerSettingsModal({
     }
     settingsDraftRef.current = { serverId: server.id, initialTab };
     setCropJob(null);
-    setTab(initialTab);
+    setTab(initialTab === "roles" && !canManageRoles ? "overview" : initialTab);
     setSrvName(server.name);
     setSrvTag(server.tag ?? "");
     setSrvColor(server.accentColor);
@@ -234,7 +241,7 @@ export function ServerSettingsModal({
     const first = sortedRoles[0] ?? null;
     setRoleDrafts({});
     setSelectedRoleId(first?.id ?? null);
-  }, [open, initialTab, server]);
+  }, [open, initialTab, server, canManageRoles]);
 
   // Overlay only edited fields so workspace refreshes can update the rest.
   const activeRole: RoleItem | null =
@@ -504,7 +511,7 @@ export function ServerSettingsModal({
       notify({
         kind: "success",
         title: "Role Saved",
-        message: `Updated ${activeRole.isDefault ? "@everyone" : roleName.trim()}.`,
+        message: `Updated ${roleName.trim()}.`,
         source: server.name,
       });
     } catch {
@@ -570,38 +577,6 @@ export function ServerSettingsModal({
         kind: "error",
         title: "Assign Role",
         message: data.error ?? "Failed to update member roles.",
-        source: server.name,
-      });
-    }
-  }
-
-  async function handleKickMember(member: PublicUser) {
-    if (!server || !canKickMembers) return;
-    const confirmed = await confirm({
-      title: `Kick ${member.displayName}?`,
-      message: `They'll be removed from ${server.name} right away and can only come back with an invite.`,
-      confirmLabel: "Kick member",
-      danger: true,
-    });
-    if (!confirmed) return;
-
-    const res = await apiFetch(`/api/servers/${server.id}/members/${member.id}/roles`, {
-      method: "DELETE",
-    });
-    if (res.ok) {
-      await onRefreshServers();
-      notify({
-        kind: "info",
-        title: "Member Kicked",
-        message: `${member.displayName} was removed from ${server.name}.`,
-        source: server.name,
-      });
-    } else {
-      const data = await res.json().catch(() => ({}));
-      notify({
-        kind: "error",
-        title: "Kick Member",
-        message: data.error ?? "Could not kick member.",
         source: server.name,
       });
     }
@@ -738,9 +713,8 @@ export function ServerSettingsModal({
                       }}
                     >
                       {server.iconUrl ? (
-                        // eslint-disable-next-line @next/next/no-img-element
-                        <img
-                          src={mediaUrl(server.iconUrl)}
+                        <IdentityImage
+                          url={server.iconUrl}
                           alt=""
                           className="h-full w-full object-cover"
                         />
@@ -777,6 +751,7 @@ export function ServerSettingsModal({
                     <span>Overview</span>
                   </button>
 
+                  {canManageRoles && (
                   <button
                     type="button"
                     onClick={() => setTab("roles")}
@@ -792,6 +767,7 @@ export function ServerSettingsModal({
                       {server.roles.length}
                     </span>
                   </button>
+                  )}
 
                   <button
                     type="button"
@@ -943,18 +919,9 @@ export function ServerSettingsModal({
                           }
                         }}
                         className={`group/banner relative h-32 w-full ${canManageServer ? "cursor-pointer" : ""}`}
-                        style={
-                          !srvBannerUrl
-                            ? {
-                                background: `radial-gradient(120% 140% at 0% 0%, ${srvColor}66 0%, transparent 60%), linear-gradient(135deg, ${srvColor}38 0%, transparent 100%)`,
-                              }
-                            : {
-                                backgroundImage: `url(${mediaUrl(srvBannerUrl)})`,
-                                backgroundSize: "cover",
-                                backgroundPosition: "center",
-                              }
-                        }
+                        style={{ background: `radial-gradient(120% 140% at 0% 0%, ${srvColor}66 0%, transparent 60%), linear-gradient(135deg, ${srvColor}38 0%, transparent 100%)` }}
                       >
+                        {srvBannerUrl && <CosmeticImage url={srvBannerUrl} className="absolute inset-0 object-cover" />}
                         <span
                           aria-hidden="true"
                           className="pointer-events-none absolute inset-x-0 bottom-0 h-12 bg-gradient-to-t from-black/45 to-transparent"
@@ -1004,9 +971,8 @@ export function ServerSettingsModal({
                               }
                             >
                               {srvIconUrl ? (
-                                // eslint-disable-next-line @next/next/no-img-element
-                                <img
-                                  src={mediaUrl(srvIconUrl)}
+                                <IdentityImage
+                                  url={srvIconUrl}
                                   alt={srvName}
                                   className="h-full w-full object-cover"
                                 />
@@ -1148,7 +1114,7 @@ export function ServerSettingsModal({
                 )}
 
                 {/* TAB: ROLES */}
-                {tab === "roles" && (
+                {canManageRoles && tab === "roles" && (
                   <motion.div
                     key="roles"
                     {...TAB_MOTION}
@@ -1303,7 +1269,7 @@ export function ServerSettingsModal({
                         </motion.div>
                       ) : (
                         <p className="py-12 text-center text-xs text-zinc-500">
-                          Select a role to view or configure permissions.
+                          {sortedRoles.length ? "Select a role to edit its permissions." : "Create a role to give members additional permissions."}
                         </p>
                       )}
                       {canManageRoles && activeRole && (
@@ -1338,6 +1304,7 @@ export function ServerSettingsModal({
                       />
                     </div>
 
+                    {permissions.banMembers && <ServerBans key={server.id + ":" + server.memberIds.length} serverId={server.id} />}
                     <div className={`${CARD} flex-1 divide-y divide-white/[0.05] overflow-y-auto`}>
                       {serverMembersList.map((member, index) => {
                         const assignedIds = server.memberRoleIds[member.id] ?? [];
@@ -1468,12 +1435,20 @@ export function ServerSettingsModal({
                                 </div>
                               )}
 
+                              {permissions.banMembers && !isSrvOwner && member.id !== currentUser.id && (
+                                <button type="button" title="Ban from server" aria-label={"Ban " + member.displayName}
+                                  onClick={() => void moderate(server, member, "ban", onRefreshServers)}
+                                  className={`${ROW_ACTION} ${ROW_ACTION_DANGER}`}>
+                                  <Ban size={14} />
+                                </button>
+                              )}
                               {canKickMembers &&
                                 !isSrvOwner &&
                                 member.id !== currentUser.id && (
                                   <button
                                     type="button"
-                                    onClick={() => void handleKickMember(member)}
+                                    onClick={() => void moderate(server, member, "kick", onRefreshServers)}
+                                    aria-label={"Kick " + member.displayName}
                                     title="Kick from server"
                                     className={`${ROW_ACTION} ml-1 ${ROW_ACTION_DANGER}`}
                                   >
