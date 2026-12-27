@@ -51,7 +51,7 @@ run(join(bin, "jar"), ["cf", at("classes.jar"), "-C", at("classes"), "."]);
 run(join(bin, "java"), ["-cp", join(tools, "lib/d8.jar"), "com.android.tools.r8.D8",
   "--lib", platform, "--min-api", "26", "--output", at("dex"), at("classes.jar")]);
 // aapt2 normally skips folders beginning with an underscore, including Next's _next.
-cpSync(assets, at("assets"), { recursive: true });
+cpSync(assets, at("assets"), { recursive: true, filter: src => src !== join(assets, "cosmetics") });
 run(join(bin, "jar"), ["uf", at("base.apk"), "-C", at("dex"), "classes.dex", "-C", work, "assets"]);
 run(join(tools, "zipalign"), ["-f", "4", at("base.apk"), at("aligned.apk")]);
 

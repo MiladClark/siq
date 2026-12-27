@@ -28,22 +28,20 @@ export type AnimatedIconComponent = ForwardRefExoticComponent<
 export function useAnimatedIconHover() {
   const iconRef = useRef<AnimatedIconHandle | null>(null);
   const start = useCallback(() => {
-    if (typeof document !== "undefined" && document.documentElement.dataset.motion === "reduced") {
+    if (typeof document === "undefined" || document.hidden ||
+        document.documentElement.dataset.motion === "reduced" ||
+        window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
       return;
     }
     iconRef.current?.startAnimation();
   }, []);
   const stop = useCallback(() => {
-    if (typeof document !== "undefined" && document.documentElement.dataset.motion === "reduced") {
-      return;
-    }
     iconRef.current?.stopAnimation();
   }, []);
   const hoverProps = useMemo(
     () => ({
       onMouseEnter: start,
       onMouseLeave: stop,
-      onFocus: start,
       onBlur: stop,
     }),
     [start, stop]
@@ -67,7 +65,6 @@ export const AnimatedIconButton = forwardRef<HTMLButtonElement, AnimatedIconButt
       children,
       onMouseEnter,
       onMouseLeave,
-      onFocus,
       onBlur,
       type = "button",
       ...props
@@ -86,10 +83,6 @@ export const AnimatedIconButton = forwardRef<HTMLButtonElement, AnimatedIconButt
         onMouseLeave={(e) => {
           stop();
           onMouseLeave?.(e);
-        }}
-        onFocus={(e) => {
-          start();
-          onFocus?.(e);
         }}
         onBlur={(e) => {
           stop();

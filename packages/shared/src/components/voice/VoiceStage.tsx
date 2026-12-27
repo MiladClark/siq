@@ -1003,6 +1003,7 @@ export function VoiceStage({
         <div
           key={p.identity}
           onContextMenu={(e) => { if (!e.defaultPrevented) onParticipantMenu(e, p); }}
+          data-siq-effect=""
           data-studio-strip="" data-watching={isBeingWatched} data-speaking={speaking}
           style={{ "--speaker": fresh.avatarColor } as React.CSSProperties} className={`flex h-10 shrink-0 items-center gap-2 rounded-full py-1 pl-1 pr-3 transition-colors ${
             isBeingWatched ? "bg-white/[0.1]" : "bg-white/[0.04] hover:bg-white/[0.08]"
@@ -1037,6 +1038,7 @@ export function VoiceStage({
       <div
         key={p.identity}
         onContextMenu={(e) => { if (!e.defaultPrevented) onParticipantMenu(e, p); }}
+        data-siq-effect=""
         data-studio-tile=""
         style={{ "--speaker": fresh.avatarColor } as React.CSSProperties} className={`relative isolate flex min-h-[180px] cursor-default select-none overflow-hidden rounded-[var(--siq-r-lg)] bg-white/[0.035] ${
           speaking
@@ -1058,7 +1060,6 @@ export function VoiceStage({
               avatarUrl={fresh.avatarUrl}
               size="xl"
               decoration={fresh.profileStyle?.avatarDecoration}
-              animateDecoration={speaking}
             />
           )}
         </div>

@@ -1,6 +1,8 @@
 "use client";
 
-import { apiFetch, mediaUrl } from "@/lib/client-api";
+import { CosmeticImage } from "../ui/CosmeticImage";
+
+import { apiFetch } from "@/lib/client-api";
 import { Check, Gamepad2, Settings, X } from "lucide-react";
 import { motion, type Variants } from "motion/react";
 import { type CSSProperties, useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -225,18 +227,10 @@ export function StatusPickerPopover({
       {/* Mini Banner + Header */}
       <div
         className="relative h-16 w-full [mask-image:linear-gradient(to_bottom,black_45%,transparent)]"
-        style={
-          !user.bannerUrl
-            ? {
-                background: `radial-gradient(90% 120% at 0% 0%, ${user.avatarColor}66 0%, transparent 70%), linear-gradient(135deg, ${user.avatarColor}40 0%, transparent 100%)`,
-              }
-            : {
-                backgroundImage: `url(${mediaUrl(user.bannerUrl)})`,
-                backgroundSize: "cover",
-                backgroundPosition: "center",
-              }
-        }
-      />
+        style={{ background: `radial-gradient(90% 120% at 0% 0%, ${user.avatarColor}66 0%, transparent 70%), linear-gradient(135deg, ${user.avatarColor}40 0%, transparent 100%)` }}
+      >
+        {user.bannerUrl && <CosmeticImage url={user.bannerUrl} className="absolute inset-0 object-cover" />}
+      </div>
 
       <div className="space-y-3 px-3.5 pb-3.5">
         <motion.div variants={SECTION_VARIANTS} className="-mt-7 flex items-end justify-between">

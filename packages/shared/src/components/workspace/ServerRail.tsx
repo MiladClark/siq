@@ -1,6 +1,7 @@
 "use client";
 
-import { mediaUrl } from "@/lib/client-api";
+import { IdentityImage } from "../ui/IdentityImage";
+
 import { ChevronUp, MessageCircle, Puzzle, X } from "lucide-react";
 import { AnimatePresence, motion, Reorder } from "motion/react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -392,8 +393,7 @@ export function ServerRail({
                     style={server.iconUrl ? undefined : tileStyle(server.accentColor)}
                   >
                     {server.iconUrl ? (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img src={mediaUrl(server.iconUrl)} alt="" draggable={false} className="size-full object-cover" />
+                      <IdentityImage url={server.iconUrl} alt={server.name} className="size-full object-cover" />
                     ) : (
                       getInitials(server.name)
                     )}

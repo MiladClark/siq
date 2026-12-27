@@ -1,6 +1,9 @@
 "use client";
 
-import { mediaUrl } from "@/lib/client-api";
+import { IdentityImage } from "../ui/IdentityImage";
+
+import { CosmeticImage } from "../ui/CosmeticImage";
+
 import { CapsuleSlider } from "@siq/shared/components/ui/CapsuleSlider";
 import {
   Calendar,
@@ -163,14 +166,15 @@ export function DmConversationView({
     voice.connectionState !== ConnectionState.Disconnected;
 
   // A direct call does not imply consent to watch the peer's screen.
+  const { connectionState, watchTargetIdentity, setWatchTargetIdentity } = voice;
   const peerSharing = voice.participants.some(p => p.identity === livePeer.id && p.isScreenSharing);
   useEffect(() => {
-    if (isInThisDmCall && voice.connectionState === ConnectionState.Connected &&
-        !peerSharing && voice.watchTargetIdentity === livePeer.id) {
-      voice.setWatchTargetIdentity(null);
+    if (isInThisDmCall && connectionState === ConnectionState.Connected &&
+        !peerSharing && watchTargetIdentity === livePeer.id) {
+      setWatchTargetIdentity(null);
     }
-  }, [isInThisDmCall, livePeer.id, peerSharing, voice.connectionState,
-    voice.setWatchTargetIdentity, voice.watchTargetIdentity]);
+  }, [isInThisDmCall, livePeer.id, peerSharing, connectionState,
+    setWatchTargetIdentity, watchTargetIdentity]);
   const waitingCallOccupants = voiceOccupancy[dmRoomSlug] ?? [];
   const peerWaitingInCall =
     !isInThisDmCall && waitingCallOccupants.some((o) => o.identity === livePeer.id);
@@ -703,19 +707,11 @@ export function DmConversationView({
         <aside className="hidden w-[300px] shrink-0 flex-col overflow-y-auto border-l border-white/[0.07] bg-black/[0.14] select-none lg:flex">
           {/* Banner */}
           <div
-            className="h-28 w-full shrink-0"
-            style={
-              !livePeer.bannerUrl
-                ? {
-                    background: `linear-gradient(135deg, ${livePeer.avatarColor}45 0%, #0E0F12 100%)`,
-                  }
-                : {
-                    backgroundImage: `url(${mediaUrl(livePeer.bannerUrl)})`,
-                    backgroundSize: "cover",
-                    backgroundPosition: "center",
-                  }
-            }
-          />
+            className="relative h-28 w-full shrink-0"
+            style={{ background: `linear-gradient(135deg, ${livePeer.avatarColor}45 0%, #0E0F12 100%)` }}
+          >
+            {livePeer.bannerUrl && <CosmeticImage url={livePeer.bannerUrl} className="absolute inset-0 object-cover" />}
+          </div>
 
           <div className="flex flex-1 flex-col gap-4 px-4 pb-5">
             {/* Avatar */}
@@ -820,9 +816,8 @@ export function DmConversationView({
                         style={{ backgroundColor: srv.accentColor }}
                       >
                         {srv.iconUrl ? (
-                          // eslint-disable-next-line @next/next/no-img-element
-                          <img
-                            src={mediaUrl(srv.iconUrl)}
+                          <IdentityImage
+                            url={srv.iconUrl}
                             alt={srv.name}
                             className="h-full w-full rounded-md object-cover"
                           />

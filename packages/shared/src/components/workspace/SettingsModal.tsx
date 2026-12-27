@@ -1,6 +1,8 @@
 "use client";
 
-import { apiFetch, ensureSystemNotificationPermission, mediaUrl } from "@/lib/client-api";
+import { CosmeticImage } from "../ui/CosmeticImage";
+
+import { apiFetch, ensureSystemNotificationPermission } from "@/lib/client-api";
 import { CapsuleSlider } from "@siq/shared/components/ui/CapsuleSlider";
 import { pwaVoiceSession } from "@siq/shared/lib/pwa-voice";
 import {
@@ -39,9 +41,9 @@ import {
   Zap,
 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { FormEvent, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { FormEvent, type ReactNode, useCallback, lazy, Suspense, useEffect, useRef, useState } from "react";
 import { Avatar } from "@siq/shared/components/ui/Avatar";
-import { ProfileStyleTab } from "@siq/shared/components/workspace/ProfileStyleTab";
+import { useCosmeticsEnabled } from "@siq/shared/lib/plugins";
 import { ColorPicker } from "@siq/shared/components/ui/ColorPicker";
 import { useConfirm } from "@siq/shared/components/ui/ConfirmDialog";
 import { type CropMode, ImageCropModal } from "@siq/shared/components/ui/ImageCropModal";
@@ -325,6 +327,8 @@ function StudioSlider({
   );
 }
 
+const ProfileStyleTab = lazy(() => import("./ProfileStyleTab").then(m => ({ default: m.ProfileStyleTab })));
+
 export function SettingsModal({
   open,
   initialTab = "account",
@@ -362,6 +366,7 @@ export function SettingsModal({
   const [customActivity, setCustomActivity] = useState(user.customActivity ?? "");
   const [avatarColor, setAvatarColor] = useState(user.avatarColor);
   const [avatarUrl, setAvatarUrl] = useState<string | null>(user.avatarUrl);
+  const cosmeticsEnabled = useCosmeticsEnabled();
   const [bannerUrl, setBannerUrl] = useState<string | null>(user.bannerUrl);
   const [uploadingMedia, setUploadingMedia] = useState<CropMode | null>(null);
   const [cropRequest, setCropRequest] = useState<{ file: File; mode: CropMode } | null>(
@@ -914,7 +919,13 @@ export function SettingsModal({
                   >
                     {/* PROFILE STYLE TAB */}
                     {shownTab === "profile" && (
-                      <ProfileStyleTab user={user} draft={styleDraft} setDraft={setStyleDraft} />
+                      cosmeticsEnabled ? (
+                        <Suspense fallback={null}>
+                          <ProfileStyleTab user={user} draft={styleDraft} setDraft={setStyleDraft} />
+                        </Suspense>
+                      ) : (
+                        <p>Install the <strong>Themes &amp; Effects Pack</strong> plugin to preview profile frames, effects, and banners.</p>
+                      )
                     )}
 
                     {/* ACCOUNT TAB */}
@@ -942,7 +953,7 @@ export function SettingsModal({
                                 uploadBlockedReason ? "" : "cursor-pointer"
                               }`}
                               style={
-                                !bannerUrl
+                                !cosmeticsEnabled || !bannerUrl
                                   ? {
                                       background: `radial-gradient(120% 140% at 0% 0%, ${avatarColor}66 0%, transparent 60%), linear-gradient(135deg, ${avatarColor}38 0%, transparent 100%)`,
                                     }
@@ -950,11 +961,10 @@ export function SettingsModal({
                               }
                             >
                               {bannerUrl && (
-                                // eslint-disable-next-line @next/next/no-img-element
-                                <img
-                                  src={mediaUrl(bannerUrl)}
+                                <CosmeticImage
+                                  url={bannerUrl}
                                   alt="Profile banner"
-                                  className="h-full w-full object-cover"
+                                  className="block h-full w-full object-cover"
                                 />
                               )}
                               <span

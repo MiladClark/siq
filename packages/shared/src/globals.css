@@ -1929,7 +1929,7 @@ html[data-mode="light"] .siq-voice-dock {
   border-radius: 50%;
   background: var(--siq-success);
 }
-.siq-live-dot::after {
+.siq-live-dot:hover::after {
   position: absolute;
   inset: 0;
   border-radius: 50%;
@@ -2127,7 +2127,6 @@ input[type="range"]:not(.siq-color-hue):not(.opacity-0)::-moz-range-thumb,
     pointer-events: none;
     transform: translateX(100%);
     transition: transform 240ms var(--siq-ease-out), visibility 240ms;
-    will-change: transform;
   }
   .siq-members-rail[data-open="true"] {
     visibility: visible;
@@ -2240,7 +2239,6 @@ input[type="range"]:not(.siq-color-hue):not(.opacity-0)::-moz-range-thumb,
     pointer-events: none;
     transform: translateX(-100%);
     transition: transform 240ms var(--siq-ease-out), visibility 240ms;
-    will-change: transform;
   }
   .siq-workspace-navigation[data-open="true"] {
     visibility: visible;
@@ -2323,7 +2321,7 @@ html[data-motion="reduced"] .siq-press:active {
 .siq-nameplate-layer {
   background-size: 220% 220%;
 }
-.siq-nameplate-layer[data-animated="true"] {
+:where([data-siq-effect]:hover, [data-siq-avatar]:hover) .siq-nameplate-layer[data-animated="true"] {
   animation: siq-np-pan 5.5s ease-in-out infinite alternate;
 }
 @keyframes siq-np-pan {
@@ -2372,7 +2370,7 @@ html[data-motion="reduced"] .siq-press:active {
   -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 2.6px), #000 calc(100% - 1.8px));
   mask: radial-gradient(farthest-side, transparent calc(100% - 2.6px), #000 calc(100% - 1.8px));
 }
-.siq-deco-layer[data-animated="true"] {
+:where([data-siq-effect]:hover, [data-siq-avatar]:hover) .siq-deco-layer[data-animated="true"] {
   animation: siq-deco-spin 3.8s linear infinite;
 }
 @keyframes siq-deco-spin {
@@ -2425,7 +2423,7 @@ html[data-motion="reduced"] .siq-press:active {
   background-size: 160px 160px;
   opacity: 0.72;
 }
-.siq-fx-starfall[data-animated="true"]::before {
+:where([data-siq-effect]:hover, [data-siq-avatar]:hover) .siq-fx-starfall[data-animated="true"]::before {
   animation: siq-fx-drift 9s linear infinite;
 }
 .siq-fx-aurora-veil::before {
@@ -2433,7 +2431,7 @@ html[data-motion="reduced"] .siq-press:active {
     radial-gradient(60% 45% at 25% 15%, rgb(45 212 191 / 0.28), transparent 70%),
     radial-gradient(55% 40% at 80% 28%, rgb(56 189 248 / 0.24), transparent 70%);
 }
-.siq-fx-aurora-veil[data-animated="true"]::before {
+:where([data-siq-effect]:hover, [data-siq-avatar]:hover) .siq-fx-aurora-veil[data-animated="true"]::before {
   animation: siq-fx-float 7s ease-in-out infinite alternate;
 }
 .siq-fx-ember-sparks::before {
@@ -2443,13 +2441,13 @@ html[data-motion="reduced"] .siq-press:active {
     radial-gradient(circle at 78% 88%, rgb(249 115 22 / 0.85) 2px, transparent 3.5px),
     radial-gradient(70% 35% at 50% 95%, rgb(234 88 12 / 0.28), transparent 70%);
 }
-.siq-fx-ember-sparks[data-animated="true"]::before {
+:where([data-siq-effect]:hover, [data-siq-avatar]:hover) .siq-fx-ember-sparks[data-animated="true"]::before {
   animation: siq-fx-rise 5s ease-in-out infinite alternate;
 }
 .siq-fx-neon-scan::before {
   background: linear-gradient(115deg, transparent 35%, rgb(56 189 248 / 0.16) 46%, rgb(236 72 153 / 0.18) 54%, transparent 65%);
 }
-.siq-fx-neon-scan[data-animated="true"]::before {
+:where([data-siq-effect]:hover, [data-siq-avatar]:hover) .siq-fx-neon-scan[data-animated="true"]::before {
   animation: siq-fx-sweep 4.6s ease-in-out infinite;
 }
 .siq-fx-rain-streaks::before {
@@ -2462,7 +2460,7 @@ html[data-motion="reduced"] .siq-press:active {
   background-size: 120px 120px;
   opacity: 0.6;
 }
-.siq-fx-rain-streaks[data-animated="true"]::before {
+:where([data-siq-effect]:hover, [data-siq-avatar]:hover) .siq-fx-rain-streaks[data-animated="true"]::before {
   animation: siq-fx-drift 2.4s linear infinite;
 }
 .siq-fx-matrix-drift::before {
@@ -2475,7 +2473,7 @@ html[data-motion="reduced"] .siq-press:active {
   background-size: 112px 112px;
   opacity: 0.65;
 }
-.siq-fx-matrix-drift[data-animated="true"]::before {
+:where([data-siq-effect]:hover, [data-siq-avatar]:hover) .siq-fx-matrix-drift[data-animated="true"]::before {
   animation: siq-fx-drift 4s linear infinite;
 }
 .siq-fx-soft-snow::before {
@@ -2486,7 +2484,7 @@ html[data-motion="reduced"] .siq-press:active {
     radial-gradient(circle at 36% 74%, rgb(241 245 249 / 0.7) 1.8px, transparent 2.8px);
   background-size: 140px 140px;
 }
-.siq-fx-soft-snow[data-animated="true"]::before {
+:where([data-siq-effect]:hover, [data-siq-avatar]:hover) .siq-fx-soft-snow[data-animated="true"]::before {
   animation: siq-fx-drift 7.5s linear infinite;
 }
 .siq-fx-nebula-pulse::before {
@@ -2494,7 +2492,7 @@ html[data-motion="reduced"] .siq-press:active {
     radial-gradient(60% 50% at 22% 20%, rgb(236 72 153 / 0.24), transparent 68%),
     radial-gradient(60% 50% at 80% 78%, rgb(56 189 248 / 0.22), transparent 68%);
 }
-.siq-fx-nebula-pulse[data-animated="true"]::before {
+:where([data-siq-effect]:hover, [data-siq-avatar]:hover) .siq-fx-nebula-pulse[data-animated="true"]::before {
   animation: siq-fx-float 6.5s ease-in-out infinite alternate;
 }
 @keyframes siq-fx-drift {
@@ -2542,6 +2540,6 @@ html[data-motion="reduced"] .siq-press:active {
   background-clip: text;
   color: transparent;
 }
-.siq-dname-prism[data-animated="true"] {
+.siq-dname-prism:hover[data-animated="true"] {
   animation: siq-np-pan 4.5s linear infinite;
 }

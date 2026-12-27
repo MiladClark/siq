@@ -1,6 +1,7 @@
 "use client";
 
-import { apiFetch, mediaUrl } from "@/lib/client-api";
+import { CosmeticImage } from "../ui/CosmeticImage";
+import { apiFetch } from "@/lib/client-api";
 import {
   Check,
   Image as ImageIcon,
@@ -19,6 +20,8 @@ import {
   BUILTIN_AVATAR_DECORATIONS,
   BUILTIN_NAMEPLATE_PRESETS,
   BUILTIN_PROFILE_EFFECTS,
+} from "@siq/shared/lib/cosmetic-presets";
+import {
   useUiAnimationsEnabled,
   type BankCosmeticItem,
 } from "@siq/shared/lib/profile-style";
@@ -381,7 +384,7 @@ export function SuperAdminCosmeticsPanel({
           onClick={() => setPreviewMode((m) => (m === "animated" ? "static" : "animated"))}
           className="rounded-lg bg-white/[0.06] px-3 py-1.5 text-[11.5px] font-medium text-zinc-300 hover:bg-white/[0.1]"
         >
-          Preview: {previewMode === "animated" && animationsOn ? "Animated" : "Static frame"}
+          On hover: {previewMode === "animated" && animationsOn ? "Animated" : "Static frame"}
         </button>
       </div>
 
@@ -396,10 +399,6 @@ export function SuperAdminCosmeticsPanel({
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
           {visibleItems.map((item) => {
             const isEditing = editingId === item.id;
-            const imgSrc =
-              previewMode === "animated" && animationsOn
-                ? mediaUrl(item.url)
-                : mediaUrl(item.staticUrl || item.url);
 
             return (
               <div
@@ -407,9 +406,11 @@ export function SuperAdminCosmeticsPanel({
                 className="overflow-hidden rounded-xl bg-[var(--siq-raised)] ring-1 ring-inset ring-white/[0.07]"
               >
                 <div className="relative flex h-24 items-center justify-center bg-[var(--siq-sunken)]">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src={imgSrc}
+                  <CosmeticImage
+                    url={item.url}
+                    staticUrl={item.staticUrl}
+                    previewOnly
+                    stillOnly={previewMode !== "animated"}
                     alt={item.label}
                     className={`h-full w-full ${
                       item.slot === "avatarDecoration" ? "object-contain p-2" : "object-cover"

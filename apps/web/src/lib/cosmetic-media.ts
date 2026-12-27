@@ -108,13 +108,15 @@ export async function compressCosmeticMedia(opts: {
       [
         "-y",
         "-i",
-        outAnimPath,
+        inputPath,
+        "-vf",
+        cfg.scale,
         "-vframes",
         "1",
         "-c:v",
         "libwebp",
         "-q:v",
-        "78",
+        "70",
         outStaticPath,
       ],
       { timeout: 10_000 }

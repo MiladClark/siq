@@ -17,6 +17,7 @@ interface ChannelHeaderToolsProps {
   channelName: string;
   apiBasePath?: string;
   currentUser: PublicUser;
+  canManageMessages?: boolean;
   members: PublicUser[];
   onJumpToMessage: (messageId: string) => void;
   onMessageUnpinned?: (messageId: string) => void;
@@ -38,6 +39,7 @@ export function ChannelHeaderTools({
   channelName,
   apiBasePath,
   currentUser,
+  canManageMessages = false,
   members,
   onJumpToMessage,
   onMessageUnpinned,
@@ -203,7 +205,7 @@ export function ChannelHeaderTools({
                 pinnedMessages.map((msg, index) => {
                   const author = resolveAuthor(msg);
                   const canUnpin =
-                    msg.author.id === currentUser.id || currentUser.role === "admin";
+                    msg.author.id === currentUser.id || canManageMessages;
                   return (
                     <motion.div
                       key={msg.id}

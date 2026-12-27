@@ -1,6 +1,7 @@
 "use client";
 
-import { mediaUrl } from "@/lib/client-api";
+import { IdentityImage } from "../ui/IdentityImage";
+
 import {
   ArrowLeft,
   MoreHorizontal,
@@ -304,7 +305,7 @@ export function SoundboardPanel({
     (sound) => !q || sound.name.toLowerCase().includes(q) || sound.emoji.includes(q),
   );
   const canManageSound = (sound: SoundboardSoundItem): boolean => {
-    if (sound.uploadedById === currentUser.id || currentUser.role === "admin") return true;
+    if (sound.uploadedById === currentUser.id) return true;
     if (!server || server.id !== sound.serverId) return false;
     const perms = computeEffectivePermissions({
       userId: currentUser.id,
@@ -312,7 +313,7 @@ export function SoundboardPanel({
       serverRoles: server.roles,
       assignedRoleIds: server.memberRoleIds[currentUser.id] ?? [],
     });
-    return perms.administrator || perms.manageServer;
+    return perms.manageServer;
   };
 
   const triggerPad = (sound: SoundboardSoundItem, localOnly = false) => {
@@ -482,7 +483,7 @@ export function SoundboardPanel({
           <div className="soundScroll">
             <div className="soundPaper">
               <div className="soundHead">
-                {server?.iconUrl ? <img alt="" src={mediaUrl(server.iconUrl)} /> : <AudioLines />}
+                {server?.iconUrl ? <IdentityImage alt={server.name} url={server.iconUrl} className="size-8 rounded-md object-cover" /> : <AudioLines />}
                 <div>
                   <h3>{server?.name ?? "Soundboard"}</h3>
                   <small>

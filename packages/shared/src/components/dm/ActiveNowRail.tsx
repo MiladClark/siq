@@ -1,6 +1,7 @@
 "use client";
 
-import { mediaUrl } from "@/lib/client-api";
+import { IdentityImage } from "../ui/IdentityImage";
+
 import { Gamepad2, Headphones, Monitor, Play, Volume2 } from "lucide-react";
 import { Avatar, resolveDisplayStatus } from "@siq/shared/components/ui/Avatar";
 import type {
@@ -156,9 +157,8 @@ export function ActiveNowRail({
                         style={{ backgroundColor: server.accentColor }}
                       >
                         {server.iconUrl ? (
-                          // eslint-disable-next-line @next/next/no-img-element
-                          <img
-                            src={mediaUrl(server.iconUrl)}
+                          <IdentityImage
+                            url={server.iconUrl}
                             alt={server.name}
                             className="h-full w-full rounded-md object-cover"
                           />

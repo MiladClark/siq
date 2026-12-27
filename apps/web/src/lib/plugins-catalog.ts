@@ -98,8 +98,8 @@ const PLUGIN_DEFINITIONS: readonly PluginDefinition[] = [
     features: [
       "Removes 66+ MB of bundled decorations & effects from the installer",
       "On-demand download — only assets you or your friends use are fetched",
-      "Cached locally under plugins/cosmetics-pack/cache with immutable headers",
-      "One-click cache cleanup when uninstalling the plugin",
+      "Still previews while idle, animation on hover",
+      "Uninstall to hide effects and stop future downloads",
     ],
     capabilities: [
       "on-demand-cosmetics-cache",

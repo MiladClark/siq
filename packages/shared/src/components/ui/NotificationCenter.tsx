@@ -169,7 +169,6 @@ export function NotificationBell({
             aria-label="Unread notifications"
             className="pointer-events-none absolute right-1.5 top-1.5 flex h-2 w-2 md:-right-[3px] md:-top-[3px]"
           >
-            <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-rose-400 opacity-75" />
             <span className="relative inline-flex h-2 w-2 rounded-full bg-rose-500 ring-2 ring-[#16171D]" />
           </span>
         )}
@@ -343,7 +342,6 @@ function NotificationPanelList({
               </div>
               {!item.read && (
                 <span className="relative mt-1.5 flex h-1.5 w-1.5 shrink-0">
-                  <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-rose-400 opacity-60" />
                   <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-rose-500 shadow-[0_0_8px_rgba(244,63,94,0.85)]" />
                 </span>
               )}

@@ -27,6 +27,13 @@ fn cache_dir(app: &AppHandle) -> Result<PathBuf, String> {
   Ok(base.join("plugins").join("cosmetics-pack").join("cache"))
 }
 
+fn is_installed(cache: &std::path::Path) -> bool {
+  cache.parent()
+    .and_then(|dir| fs::read(dir.join("manifest.json")).ok())
+    .and_then(|raw| serde_json::from_slice::<crate::plugins::InstalledPluginInfo>(&raw).ok())
+    .is_some_and(|info| info.id == "cosmetics-pack")
+}
+
 fn validate_rel_path(raw: &str) -> Result<(String, String), String> {
   let trimmed = raw
     .trim()
@@ -76,6 +83,9 @@ pub async fn desktop_get_cosmetic_asset(
 ) -> Result<Option<String>, String> {
   let (category, file) = validate_rel_path(&asset_path)?;
   let root = cache_dir(&app)?;
+  if !is_installed(&root) {
+    return Ok(None);
+  }
   let local = root.join(&category).join(&file);
 
   if local.exists() {
@@ -113,7 +123,7 @@ pub async fn desktop_get_cosmetic_asset(
     return Ok(None);
   };
   // Guardrail: max 4 MB per animated decoration/effect.
-  if bytes.is_empty() || bytes.len() > 4 * 1024 * 1024 {
+  if !is_installed(&root) || bytes.is_empty() || bytes.len() > 4 * 1024 * 1024 {
     return Ok(None);
   }
 

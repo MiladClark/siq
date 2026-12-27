@@ -1,6 +1,8 @@
 "use client";
 
-import { apiFetch, mediaUrl } from "@/lib/client-api";
+import { CosmeticImage } from "../ui/CosmeticImage";
+
+import { apiFetch } from "@/lib/client-api";
 import {
   Ban,
   Image as ImageIcon,
@@ -26,12 +28,12 @@ import {
   COSMETIC_COLOR_SWATCHES,
   DISPLAY_NAME_FONTS,
   DISPLAY_NAME_MODES,
-  isAnimatedImageUrl,
+} from "@siq/shared/lib/cosmetic-presets";
+import {
   useUiAnimationsEnabled,
   type BankCosmeticItem,
   type CosmeticPresetMeta,
 } from "@siq/shared/lib/profile-style";
-import { useCosmeticsEnabled } from "@siq/shared/lib/plugins";
 import type {
   CosmeticAssetRef,
   DisplayNameFontMode,
@@ -61,18 +63,12 @@ export function ProfileStyleTab({
   draft,
   setDraft,
 }: ProfileStyleTabProps) {
-  const cosmeticsEnabled = useCosmeticsEnabled();
-  const animationsOn = useUiAnimationsEnabled();
   const [subTab, setSubTab] = useState<StyleSubTab>("nameplate");
-  const [hoverPreview, setHoverPreview] = useState(true);
+  const animationsOn = useUiAnimationsEnabled();
   const [bankItems, setBankItems] = useState<BankCosmeticItem[]>([]);
   const [visibleCount, setVisibleCount] = useState(24);
 
   const loadBank = useCallback(async () => {
-    if (!cosmeticsEnabled) {
-      setBankItems([]);
-      return;
-    }
     try {
       const res = await apiFetch("/api/cosmetics/bank", { cache: "no-store" });
       if (!res.ok) return;
@@ -81,7 +77,7 @@ export function ProfileStyleTab({
     } catch {
       // ignore offline
     }
-  }, [cosmeticsEnabled]);
+  }, []);
 
   useEffect(() => {
     void loadBank();
@@ -114,17 +110,6 @@ export function ProfileStyleTab({
   const cardTheme = draft.cardTheme ?? null;
 
   const isSelected = (candidate: CosmeticAssetRef) => selectedRef?.url === candidate.url;
-
-  if (!cosmeticsEnabled) {
-    return (
-      <div className="space-y-3 rounded-[var(--siq-r-md)] bg-[var(--siq-fill-1)] p-5">
-        <h3 className="text-[15px] font-bold text-zinc-100">Profile Style</h3>
-        <p className="text-[12.5px] leading-relaxed text-zinc-400">
-          Install the <strong className="text-zinc-200">Themes &amp; Effects Pack</strong> plugin from the Plugins tab to browse, download, and view profile frames, effects, and banners. While uninstalled, zero cosmetic assets are downloaded or kept in memory.
-        </p>
-      </div>
-    );
-  }
 
   return (
     <div className="space-y-4">
@@ -199,20 +184,14 @@ export function ProfileStyleTab({
                             active ? "ring-2 ring-emerald-400" : "hover:bg-white/[0.06]"
                           }`}
                         >
-                          {animationsOn ? (
-                            // eslint-disable-next-line @next/next/no-img-element
-                            <img
-                              src={mediaUrl(item.url)}
-                              alt={item.label}
-                              loading="lazy"
-                              decoding="async"
-                              className={`absolute inset-0 h-full w-full ${
-                                activeSlot === "avatarDecoration"
-                                  ? "object-contain p-1"
-                                  : "object-cover"
-                              }`}
-                            />
-                          ) : null}
+                          <CosmeticImage
+                            url={item.url}
+                            staticUrl={item.staticUrl}
+                            previewOnly={!active}
+                            className={`absolute inset-0 h-full w-full ${
+                              activeSlot === "avatarDecoration" ? "object-contain p-1" : "object-cover"
+                            }`}
+                          />
                           <span className="relative z-[1] w-full truncate bg-black/60 px-1.5 py-0.5 text-center text-[10.5px] font-medium text-zinc-100">
                             {item.label}
                           </span>
@@ -269,22 +248,14 @@ export function ProfileStyleTab({
                         style={isAssetPreview ? undefined : { background: preset.previewBg }}
                       >
                         {isAssetPreview ? (
-                          animationsOn ? (
-                            // eslint-disable-next-line @next/next/no-img-element
-                            <img
-                              src={mediaUrl(preset.asset.url)}
-                              alt={preset.label}
-                              loading="lazy"
-                              decoding="async"
-                              className={`h-full w-full transition-transform duration-150 group-hover:scale-105 ${
+                          <>
+                            <CosmeticImage url={preset.asset.url} previewOnly={!active}
+                              className={`min-h-0 w-full flex-1 transition-transform duration-150 group-hover:scale-105 ${
                                 activeSlot === "avatarDecoration" ? "object-contain" : "object-cover"
                               }`}
                             />
-                          ) : (
-                            <span className="truncate px-1 text-[10.5px] font-medium text-zinc-400">
-                              {preset.label}
-                            </span>
-                          )
+                            <span className="w-full truncate text-center text-[10px] text-zinc-400">{preset.label}</span>
+                          </>
                         ) : (
                           <>
                             <span className="absolute inset-0 bg-black/30" />
@@ -517,11 +488,12 @@ export function ProfileStyleTab({
             <h4 className="text-[11px] font-semibold uppercase tracking-wide text-zinc-400">
               Profile dock
             </h4>
-            <div className="overflow-hidden rounded-[var(--siq-r-md)] bg-[var(--siq-sidebar-bg)] ring-1 ring-[var(--siq-hairline)]">
+            <div data-siq-effect="" className="overflow-hidden rounded-[var(--siq-r-md)] bg-[var(--siq-sidebar-bg)] ring-1 ring-[var(--siq-hairline)]">
               <ProfileDock user={user} preview draft={draft} />
             </div>
           </section>
           <div
+            data-siq-effect=""
             className={`relative overflow-hidden rounded-[var(--siq-r-lg)] bg-[var(--siq-raised)] shadow-[0_16px_40px_rgba(0,0,0,0.5)] ${
               draft.profileEffect || cardTheme ? "siq-on-dark-cosmetic" : ""
             }`}
@@ -533,7 +505,7 @@ export function ProfileStyleTab({
                 : undefined
             }
           >
-            <ProfileEffectLayer effect={draft.profileEffect} animate />
+            <ProfileEffectLayer effect={draft.profileEffect} />
             <div
               className="relative z-[3] h-20 w-full"
               style={
@@ -547,12 +519,11 @@ export function ProfileStyleTab({
                   : undefined
               }
             >
-              {user.bannerUrl && (animationsOn || !isAnimatedImageUrl(user.bannerUrl)) && (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img
-                  src={mediaUrl(user.bannerUrl)}
+              {user.bannerUrl && (
+                <CosmeticImage
+                  url={user.bannerUrl}
                   alt=""
-                  className="h-full w-full object-cover"
+                  className="block h-full w-full object-cover"
                 />
               )}
             </div>
@@ -571,7 +542,6 @@ export function ProfileStyleTab({
                   size="lg"
                   status="online"
                   decoration={draft.avatarDecoration}
-                  animateDecoration
                 />
               </div>
 
@@ -598,15 +568,10 @@ export function ProfileStyleTab({
               <span className="text-[11px] font-semibold uppercase tracking-wide text-zinc-400">
                 Member Row
               </span>
-              <button
-                type="button"
-                onClick={() => setHoverPreview((v) => !v)}
-                className="rounded px-2 py-0.5 text-[10.5px] font-medium text-emerald-300 hover:bg-white/[0.06]"
-              >
-                {hoverPreview ? "Hovered (Animated)" : "Idle (Static)"}
-              </button>
+              <span className="text-[11px] text-zinc-400">Hover to preview</span>
             </div>
             <div
+              data-siq-effect=""
               className={`relative flex min-h-[52px] items-center gap-3.5 rounded-[var(--siq-r-sm)] bg-[var(--siq-sunken)] px-3 py-2 ${
                 draft.nameplate || draft.profileEffect ? "siq-on-dark-cosmetic" : ""
               }`}
@@ -614,7 +579,6 @@ export function ProfileStyleTab({
               <span className="pointer-events-none absolute inset-0 overflow-hidden rounded-[var(--siq-r-sm)]">
                 <NameplateLayer
                   nameplate={draft.nameplate ?? draft.profileEffect}
-                  animate={hoverPreview}
                 />
               </span>
               <div className="relative z-[1]">
@@ -625,7 +589,6 @@ export function ProfileStyleTab({
                   size="md"
                   status="online"
                   decoration={draft.avatarDecoration}
-                  animateDecoration={hoverPreview}
                 />
               </div>
               <div className="relative z-[1] min-w-0 flex-1">

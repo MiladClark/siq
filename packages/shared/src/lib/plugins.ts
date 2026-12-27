@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { apiFetch } from "@/lib/client-api";
 
 export interface PluginCatalogEntry {
@@ -53,9 +53,9 @@ export function registerPluginHostBridge(bridge: PluginHostBridge | null): void 
   hostBridge = bridge;
   cacheLoaded = false;
   inflightRefresh = null;
+  cachedInstalled = [];
+  notifyStoreListeners();
   if (!bridge) {
-    cachedInstalled = [];
-    notifyStoreListeners();
     emitPluginsChanged();
     return;
   }
@@ -124,6 +124,8 @@ function purgePluginLocalCaches(pluginId: string): void {
 }
 
 function setCachedInstalled(list: InstalledPluginInfo[]): void {
+  // A stale list request must never re-enable an uninstalled plugin.
+  inflightRefresh = null;
   cachedInstalled = list;
   cacheLoaded = true;
   notifyStoreListeners();
@@ -131,13 +133,14 @@ function setCachedInstalled(list: InstalledPluginInfo[]): void {
 
 function refreshInstalledPluginsStore(): Promise<InstalledPluginInfo[]> {
   if (inflightRefresh) return inflightRefresh;
-  const p = (hostBridge ? hostBridge.listInstalled().catch(() => []) : Promise.resolve(readWebInstalled()))
+  const p: Promise<InstalledPluginInfo[]> = (hostBridge ? hostBridge.listInstalled().catch(() => []) : Promise.resolve(readWebInstalled()))
     .then((list) => {
+      if (inflightRefresh !== p) return cachedInstalled;
       setCachedInstalled(list);
       return list;
     })
     .finally(() => {
-      inflightRefresh = null;
+      if (inflightRefresh === p) inflightRefresh = null;
     });
   inflightRefresh = p;
   return p;
@@ -188,12 +191,12 @@ export async function installPlugin(pluginId: string): Promise<InstalledPluginIn
 export async function uninstallPlugin(pluginId: string): Promise<void> {
   if (hostBridge) {
     await hostBridge.uninstall(pluginId);
+    setCachedInstalled(cachedInstalled.filter((p) => p.id !== pluginId));
+    emitPluginsChanged();
+    purgePluginLocalCaches(pluginId);
     if (pluginId === "cosmetics-pack") {
       await hostBridge.clearCosmeticsCache?.().catch(() => {});
     }
-    purgePluginLocalCaches(pluginId);
-    setCachedInstalled(cachedInstalled.filter((p) => p.id !== pluginId));
-    emitPluginsChanged();
     void hostBridge.trimMemory?.().catch(() => {});
     return;
   }
@@ -245,27 +248,14 @@ export function useInstalledPlugins() {
   return { installed, loaded, isInstalled, refresh };
 }
 
-/**
- * Lightweight zero-IPC-spam hook for checking whether the Effects/Cosmetics plugin is installed.
- * Always defaults to `false` until explicitly confirmed installed.
- */
+// All plugin mutations notify this store. One subscription is enough per
+// consumer, without a second window event listener for every member row.
+function subscribeCosmetics(listener: () => void) {
+  storeListeners.add(listener);
+  if (!cacheLoaded) void refreshInstalledPluginsStore();
+  return () => { storeListeners.delete(listener); };
+}
+
 export function useCosmeticsEnabled(): boolean {
-  const [enabled, setEnabled] = useState<boolean>(() => isCosmeticsPluginInstalledSync());
-
-  useEffect(() => {
-    const sync = () => setEnabled(isCosmeticsPluginInstalledSync());
-    storeListeners.add(sync);
-    if (!cacheLoaded) {
-      void refreshInstalledPluginsStore();
-    } else {
-      sync();
-    }
-    window.addEventListener(PLUGINS_CHANGED_EVENT, sync);
-    return () => {
-      storeListeners.delete(sync);
-      window.removeEventListener(PLUGINS_CHANGED_EVENT, sync);
-    };
-  }, []);
-
-  return enabled;
+  return useSyncExternalStore(subscribeCosmetics, isCosmeticsPluginInstalledSync, () => false);
 }

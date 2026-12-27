@@ -21,11 +21,6 @@ if (desktopClean) {
   process.exit(0);
 }
 
-const cosmeticsSrc = new URL("../assets/cosmetics/", import.meta.url);
-if (existsSync(cosmeticsSrc)) {
-  cpSync(cosmeticsSrc, resolve(destination, "cosmetics"), { recursive: true });
-}
-
 if (soundsOnly) {
   // Desktop native runs audio DSP in Rust and never needs browser audio worklets or df3.wasm.
   cpSync(new URL("../assets/sounds/", import.meta.url), resolve(destination, "sounds"), {

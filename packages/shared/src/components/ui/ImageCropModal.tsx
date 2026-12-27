@@ -40,8 +40,8 @@ const FRAME_CONFIG: Record<
     subtitle: "Drag to position, scroll or slide to zoom · exported as WebP",
     frameW: 440,
     frameH: 152,
-    outW: 1200,
-    outH: 414,
+    outW: 960,
+    outH: 332,
     isCircle: false,
   },
 };
@@ -202,7 +202,7 @@ export function ImageCropModal({
       ctx.drawImage(img, sx, sy, sw, sh, 0, 0, cfg.outW, cfg.outH);
 
       const blob = await new Promise<Blob | null>((resolve) =>
-        canvas.toBlob(resolve, "image/webp", 0.86)
+        canvas.toBlob(resolve, "image/webp", mode === "banner" ? 0.76 : 0.82)
       );
       if (!blob) {
         setProcessing(false);

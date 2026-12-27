@@ -1,6 +1,7 @@
 "use client";
 
-import { mediaUrl } from "@/lib/client-api";
+import { CosmeticImage } from "../ui/CosmeticImage";
+
 import {
   Calendar,
   Check,
@@ -13,7 +14,6 @@ import {
   Play,
   Plus,
   Send,
-  Shield,
   UserCheck,
   UserPlus,
   Volume2,
@@ -30,7 +30,6 @@ import {
   StyledDisplayName,
 } from "@siq/shared/components/ui/ProfileCosmetics";
 import { useCosmeticsEnabled } from "@siq/shared/lib/plugins";
-import { isAnimatedImageUrl, useUiAnimationsEnabled } from "@siq/shared/lib/profile-style";
 import { playSound } from "@siq/shared/lib/sounds";
 import type { RoleItem, UserProfileStyle } from "@siq/shared/lib/types";
 
@@ -185,7 +184,6 @@ export function UserProfilePopover({
   const [quickMsg, setQuickMsg] = useState("");
   const [sendingQuick, setSendingQuick] = useState(false);
   const cosmeticsEnabled = useCosmeticsEnabled();
-  const animationsOn = useUiAnimationsEnabled();
 
   useEffect(() => {
     setRolePickerOpen(false);
@@ -295,13 +293,10 @@ export function UserProfilePopover({
     }
   }
 
-  const showCosmetics = cosmeticsEnabled;
-  const effProfileStyle = showCosmetics ? target?.profileStyle : null;
-  const showBanner = Boolean(
-    showCosmetics && target?.bannerUrl && (animationsOn || !isAnimatedImageUrl(target.bannerUrl))
-  );
-  const showEffect = Boolean(showCosmetics && animationsOn && effProfileStyle?.profileEffect);
-  const showDecoration = Boolean(showCosmetics && animationsOn && effProfileStyle?.avatarDecoration);
+  const effProfileStyle = cosmeticsEnabled ? target?.profileStyle : null;
+  const showBanner = Boolean(cosmeticsEnabled && target?.bannerUrl);
+  const showEffect = Boolean(effProfileStyle?.profileEffect);
+  const showDecoration = Boolean(effProfileStyle?.avatarDecoration);
 
   return (
     <AnimatePresence>
@@ -310,6 +305,7 @@ export function UserProfilePopover({
           ref={setCardRef}
           key={target.id}
           data-profile-card=""
+          data-siq-effect=""
           variants={CARD_VARIANTS}
           initial="hidden"
           animate="visible"
@@ -332,7 +328,7 @@ export function UserProfilePopover({
               : ""
           }`}
         >
-          {showEffect && <ProfileEffectLayer effect={effProfileStyle?.profileEffect} animate />}
+          {showEffect && <ProfileEffectLayer effect={effProfileStyle?.profileEffect} />}
           {/* Banner Image or Accent Gradient (hidden when a full-card cover effect is active) */}
           <div
             className="relative z-[3] h-24 w-full overflow-hidden rounded-t-[var(--siq-r-lg)] [mask-image:linear-gradient(to_bottom,black_55%,transparent)]"
@@ -348,13 +344,10 @@ export function UserProfilePopover({
             }
           >
             {showBanner && target.bannerUrl && (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img
-                src={mediaUrl(target.bannerUrl)}
+              <CosmeticImage
+                url={target.bannerUrl}
                 alt={`${target.displayName} banner`}
-                loading="lazy"
-                decoding="async"
-                className="h-full w-full object-cover"
+                className="block h-full w-full object-cover"
               />
             )}
             {/* Top scrim keeps the banner actions legible on bright banners */}
@@ -455,7 +448,6 @@ export function UserProfilePopover({
                     status={resolvedStatus}
                     ringClassName={CARD_CUTOUT_RING}
                     decoration={effProfileStyle?.avatarDecoration}
-                    animateDecoration
                   />
                 </motion.div>
               ) : (
@@ -484,12 +476,6 @@ export function UserProfilePopover({
                   >
                     <Crown className="h-3 w-3 fill-amber-400/25 text-amber-300" />
                     Owner
-                  </span>
-                )}
-                {target.role === "admin" && (
-                  <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/30 bg-gradient-to-r from-emerald-500/20 to-emerald-500/[0.06] px-2.5 py-0.5 text-[10px] font-bold tracking-wide text-emerald-300 shadow-[0_0_16px_-6px_rgb(var(--siq-accent-rgb)/0.8)]">
-                    <Shield className="h-3 w-3" />
-                    Admin
                   </span>
                 )}
               </motion.div>
@@ -570,7 +556,7 @@ export function UserProfilePopover({
                         Streaming
                       </span>
                       <span className="inline-flex items-center gap-1 rounded-md bg-gradient-to-r from-rose-500 to-rose-600 px-1.5 py-0.5 text-[9px] font-extrabold tracking-wider text-white shadow-[0_0_12px_rgba(244,63,94,0.55)]">
-                        <span aria-hidden="true" className="h-1 w-1 animate-pulse rounded-full bg-white" />
+                        <span aria-hidden="true" className="h-1 w-1 rounded-full bg-white" />
                         LIVE
                       </span>
                     </div>
@@ -688,18 +674,7 @@ export function UserProfilePopover({
                       )}
                     </span>
                   ))
-                ) : (
-                  <span className="inline-flex items-center gap-1.5 rounded-full border border-white/[0.08] bg-white/[0.04] px-2 py-0.5 text-[11px] font-medium text-zinc-300">
-                    <span
-                      className="h-2 w-2 rounded-full"
-                      style={{
-                        backgroundColor:
-                          target.role === "admin" ? "#10B981" : target.avatarColor,
-                      }}
-                    />
-                    {target.role === "admin" ? "Admin" : "Member"}
-                  </span>
-                )}
+                ) : null}
 
                 {target.canManageRoles &&
                   onToggleRole &&

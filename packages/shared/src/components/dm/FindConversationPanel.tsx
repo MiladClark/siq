@@ -1,6 +1,8 @@
 "use client";
 
-import { apiFetch, mediaUrl } from "@/lib/client-api";
+import { IdentityImage } from "../ui/IdentityImage";
+
+import { apiFetch } from "@/lib/client-api";
 import {
   Bell,
   CornerDownLeft,
@@ -745,8 +747,7 @@ export function FindConversationPanel({
                               style={!srv.iconUrl ? { backgroundColor: srv.accentColor } : undefined}
                             >
                               {srv.iconUrl ? (
-                                // eslint-disable-next-line @next/next/no-img-element
-                                <img src={mediaUrl(srv.iconUrl)} alt={srv.name} className="h-full w-full object-cover" />
+                                <IdentityImage url={srv.iconUrl} alt={srv.name} className="h-full w-full object-cover" />
                               ) : (
                                 srv.name.slice(0, 2).toUpperCase()
                               )}

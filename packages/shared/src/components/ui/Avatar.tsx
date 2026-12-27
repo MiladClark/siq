@@ -1,9 +1,9 @@
 "use client";
 
-import { mediaUrl } from "@/lib/client-api";
+import { IdentityImage } from "../ui/IdentityImage";
+
 import { AvatarDecorationLayer } from "@siq/shared/components/ui/ProfileCosmetics";
 import { useCosmeticsEnabled } from "@siq/shared/lib/plugins";
-import { useUiAnimationsEnabled } from "@siq/shared/lib/profile-style";
 import type { CosmeticAssetRef, PresenceStatus } from "@siq/shared/lib/types";
 
 export type AvatarStatus = Exclude<PresenceStatus, "invisible"> | "offline";
@@ -19,7 +19,6 @@ interface AvatarProps {
   speakingOffsetClassName?: string;
   ringClassName?: string;
   decoration?: CosmeticAssetRef | null;
-  animateDecoration?: boolean;
 }
 
 const SIZE_CLASSES = {
@@ -69,12 +68,10 @@ export function Avatar({
   speakingOffsetClassName = "ring-offset-[#0E0F12]",
   ringClassName = "ring-[#0E0F12]",
   decoration = null,
-  animateDecoration = false,
 }: AvatarProps) {
   const cosmeticsEnabled = useCosmeticsEnabled();
-  const animationsOn = useUiAnimationsEnabled();
   const showFrameScale = Boolean(
-    cosmeticsEnabled && animationsOn && decoration && /\/frame-\d+\.webp$/i.test(decoration.url)
+    cosmeticsEnabled && decoration && /\/frame-\d+\.webp$/i.test(decoration.url)
   );
   const resolvedStatus: AvatarStatus | undefined =
     status !== undefined ? status : online !== undefined ? (online ? "online" : "offline") : undefined;
@@ -90,6 +87,7 @@ export function Avatar({
 
   return (
     <span
+      data-siq-avatar=""
       className={`relative inline-flex aspect-square shrink-0 items-center justify-center rounded-full leading-none ${
         SIZE_CLASSES[size]
       } ${
@@ -99,9 +97,8 @@ export function Avatar({
       }`}
     >
       {avatarUrl ? (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img
-          src={mediaUrl(avatarUrl)}
+        <IdentityImage
+          url={avatarUrl}
           alt={name}
           className={`block h-full w-full rounded-full object-cover select-none ${
             showFrameScale ? "scale-[0.86]" : ""
@@ -119,8 +116,8 @@ export function Avatar({
           {getInitials(name)}
         </span>
       )}
-      {decoration && cosmeticsEnabled && animationsOn && (
-        <AvatarDecorationLayer decoration={decoration} animate={animateDecoration} />
+      {decoration && cosmeticsEnabled && (
+        <AvatarDecorationLayer decoration={decoration} />
       )}
       {resolvedStatus !== undefined && (
         <span

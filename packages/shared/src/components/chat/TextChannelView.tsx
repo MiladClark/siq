@@ -65,6 +65,7 @@ import {
   USER_PROFILE_TRIGGER,
 } from "@siq/shared/components/ui/UserProfilePopover";
 import { convertImageFileToWebP } from "@siq/shared/lib/image-webp";
+import { imagePreviewProps } from "@siq/shared/lib/image-preview";
 import { extractFirstLink, getMentionDraft, splitMessageText } from "@siq/shared/lib/mentions";
 import type { MessageDensity, TextScale } from "@siq/shared/lib/preferences";
 import { playSound } from "@siq/shared/lib/sounds";
@@ -799,9 +800,10 @@ const MessageRow = memo(function MessageRow({
                       >
                         {/* eslint-disable-next-line @next/next/no-img-element */}
                         <img
-                          src={mediaUrl(att.url)}
+                          {...imagePreviewProps(att.url, mediaUrl(att.url), 640)}
                           alt={att.name}
                           loading="lazy"
+                          decoding="async"
                           className="max-h-72 max-w-xs object-contain sm:max-w-sm"
                         />
                       </button>
@@ -2673,7 +2675,7 @@ export function TextChannelView({
                   {att.contentType.startsWith("image/") ? (
                     // eslint-disable-next-line @next/next/no-img-element
                     <img
-                      src={mediaUrl(att.url)}
+                      {...imagePreviewProps(att.url, mediaUrl(att.url), 128)}
                       alt={att.name}
                       className="h-6 w-6 rounded-md object-cover"
                     />
