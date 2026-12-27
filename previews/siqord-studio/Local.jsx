@@ -75,7 +75,7 @@ export function useLink(room, name, mute, notify, receive, settings) {
     [status, statusSet] = useState("Ready");
   const current = useRef({}),
     port = useRef();
-  current.current = { name, receive, devices, room, settings, mute };
+  current.current = { name, receive, devices, room, settings, mute, notify, capture };
   const viewing = useRef(null);
   const send = (message) =>
     port.current?.postMessage({
@@ -198,18 +198,24 @@ export function useLink(room, name, mute, notify, receive, settings) {
     }
   }
   useEffect(() => {
+    const options = micOptions({
+      engine: settings.engine,
+      echoCancellation: settings.echoCancellation,
+      autoGainControl: settings.autoGainControl,
+      microphone: settings.microphone,
+    });
     const mic = devices.mic;
     if (!mic?.input || mic.disposeMic) return;
     const previous = mic.input.getAudioTracks()[0];
     if (mic.selected === settings.microphone) {
       previous
-        .applyConstraints(micOptions(settings))
-        .catch(() => notify("Reconnect the microphone to apply changes"));
+        .applyConstraints(options)
+        .catch(() => current.current.notify("Reconnect the microphone to apply changes"));
       return;
     }
     let dead = false;
     navigator.mediaDevices
-      .getUserMedia({ audio: micOptions(settings) })
+      .getUserMedia({ audio: options })
       .then((next) => {
         if (dead || !mic.active || current.current.devices.mic !== mic) {
           stop(next);
@@ -225,7 +231,7 @@ export function useLink(room, name, mute, notify, receive, settings) {
         mic.selected = settings.microphone;
       })
       .catch(() => {
-        if (!dead) notify("Could not switch input. Previous microphone retained.");
+        if (!dead) current.current.notify("Could not switch input. Previous microphone retained.");
       });
     return () => {
       dead = true;
@@ -237,7 +243,9 @@ export function useLink(room, name, mute, notify, receive, settings) {
     settings.autoGainControl,
     settings.microphone,
   ]);
+  // Only device or DSP changes should restart capture, not each transport render.
   useEffect(() => {
+    const { settings, capture } = current.current;
     const mic = devices.mic;
     if (!mic?.disposeMic) return;
     if (mic.sourceKey !== settings.micFactory.key(settings)) {
@@ -257,8 +265,15 @@ export function useLink(room, name, mute, notify, receive, settings) {
     settings.siqDsp,
   ]);
   useEffect(() => {
-    if (!devices.mic?.disposeMic) devices.mic?.chain.update(settings);
+    if (!devices.mic?.disposeMic) devices.mic?.chain.update({
+      inputGainPct: settings.inputGainPct,
+      voiceTone: settings.voiceTone,
+      highPassHz: settings.highPassHz,
+      compressor: settings.compressor,
+      engine: settings.engine,
+    });
   }, [
+    devices.mic,
     settings.inputGainPct,
     settings.voiceTone,
     settings.highPassHz,
@@ -270,8 +285,8 @@ export function useLink(room, name, mute, notify, receive, settings) {
       s?.getAudioTracks().forEach((t) => (t.enabled = !mute));
   }, [devices, mute]);
   useEffect(() => {
-    if (!room) Object.values(devices).forEach(stop);
     if (!room) {
+      Object.values(current.current.devices).forEach(stop);
       requests.current = {};
       change({});
     }
@@ -459,6 +474,8 @@ export function useLink(room, name, mute, notify, receive, settings) {
 export function Feed({ stream, output, muted = true, level = 1 }) {
   const ref = useRef(),
     amp = useRef();
+  const initialLevel = useRef(level);
+  useLayoutEffect(() => { initialLevel.current = level; }, [level]);
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el || !stream) return;
@@ -475,7 +492,7 @@ export function Feed({ stream, output, muted = true, level = 1 }) {
         source = ctx.createMediaStreamSource(stream);
       pipe = ctx.createMediaStreamDestination();
       source.connect(gain).connect(pipe);
-      gain.gain.value = level;
+      gain.gain.value = initialLevel.current;
       el.srcObject = pipe.stream;
       amp.current = { ctx, gain };
       const resume = () => {

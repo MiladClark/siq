@@ -1,6 +1,9 @@
 import { FlatCompat } from "@eslint/eslintrc";
+import { createRequire } from "node:module";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
+
+const webRequire = createRequire(new URL("./apps/web/package.json", import.meta.url));
 
 const compat = new FlatCompat({
   baseDirectory: fileURLToPath(new URL(".", import.meta.url)),
@@ -16,11 +19,14 @@ const config = [
       "**/src-tauri/**",
       "**/next-env.d.ts",
       "**/audio-worklets/*.js",
+      "apps/web/public/live-preview/**",
     ],
   },
+  { files: ["**/*.jsx"] },
   ...compat.extends("next/core-web-vitals", "next/typescript"),
   {
     settings: {
+      react: { version: webRequire("react/package.json").version },
       next: { rootDir: ["apps/web", "apps/desktop-native"].map((app) => fileURLToPath(new URL(app, import.meta.url))) },
     },
   },

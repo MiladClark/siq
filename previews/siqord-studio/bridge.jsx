@@ -1,4 +1,4 @@
-import { useEffect, useState, useMemo } from "react";
+import { useEffect, useRef, useState, useMemo } from "react";
 import { createNoiseProcessor, InputGainTrackProcessor } from "@siq/shared/lib/noise-processor";
 import { useLink, Feed } from "./Local";
 import { useScenes, useSceneAudio } from "./Streams";
@@ -292,11 +292,14 @@ export function Transport() {
     cfg,
   );
   link = l;
+  const latest = useRef();
+  latest.current = { transport: l, muted: s.muted || s.deaf };
   useEffect(() => {
     if (!room || !session) return;
     const active = session;
-    if (!s.muted && !s.deaf && !l.mic)
-      void l.capture("mic").then((stream) => {
+    const { transport, muted } = latest.current;
+    if (!muted && !transport.mic)
+      void transport.capture("mic").then((stream) => {
         if (session === active && !stream && !link.mic) update({ muted: true });
       });
   }, [room]);
@@ -307,13 +310,14 @@ export function Transport() {
   }, [room]);
   useEffect(() => snapshot(scenes), [room, s, l.peers, l.camera, l.screen, l.mic, scenes]);
   useEffect(() => {
-    l.watchStream(target);
-  }, [room, who, target]);
+    latest.current.transport.watchStream(who);
+  }, [room, who]);
   const sceneAudio = useSceneAudio(target && scene && scenes[scene] ? scene : null);
   const audio = l.peers.find((x) => x.id === target)?.tracks.screen;
+  const audioTrackCount = audio?.getAudioTracks().length;
   const output = useMemo(
-    () => (audio?.getAudioTracks().length ? new MediaStream(audio.getAudioTracks()) : null),
-    [audio, audio?.getAudioTracks().length],
+    () => (audioTrackCount ? new MediaStream(audio.getAudioTracks()) : null),
+    [audio, audioTrackCount],
   );
   return (
     <>

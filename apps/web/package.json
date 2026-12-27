@@ -34,7 +34,6 @@
     "@types/react-dom": "^19.1.5",
     "dotenv-cli": "^8.0.0",
     "drizzle-kit": "^0.31.1",
-    "tailwindcss": "^4.1.8",
     "typescript": "^5.8.3"
   }
 }
