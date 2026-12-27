@@ -25,14 +25,14 @@ test("desktop updates select the newest published, verifiable Windows setup", ()
 
 test("a rate-limited release API can still update a cached beta using its manifest", async t => {
   const { newestInstaller } = await import("../apps/web/src/lib/installers.mjs?fallback");
-  const manifest = { version: "1.0.5", fileName: setup("1.0.5"), sizeBytes: 123, sha256 };
+  const manifest = { version: "1.0.6", fileName: setup("1.0.6"), sizeBytes: 123, sha256 };
   let limited = false;
   t.mock.method(globalThis, "fetch", async url => {
-    if (!limited) return Response.json([release("1.0.4")]);
-    if (url.endsWith("/download/v1.0.5/latest.json")) return Response.json(manifest);
+    if (!limited) return Response.json([release("1.0.5")]);
+    if (url.endsWith("/download/v1.0.6/latest.json")) return Response.json(manifest);
     return new Response(null, { status: 429 });
   });
-  assert.equal((await newestInstaller()).version, "1.0.4");
+  assert.equal((await newestInstaller()).version, "1.0.5");
   limited = true;
   assert.deepEqual(await newestInstaller(true), manifest);
 });
