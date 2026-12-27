@@ -1,11 +1,11 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Check, Ellipsis, MessageSquare, Settings, SmilePlus, UserPlus } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { DockItem } from "../ui/MotionPrimitives";
-import { EmojiBank, isBankEmoji } from "../ui/EmojiBank";
+import { DeferredEmojiBank } from "../ui/DeferredEmojiBank";
 import { useVoice } from "./VoiceProvider";
 
 export const initialCallView = { grid: true, self: true, nonVideo: true };
@@ -84,7 +84,7 @@ export function CallTools(props: CallToolsProps) {
               role="dialog" aria-label={panel === "options" ? "Call options" : "Send a reaction"}
               initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 5 }} transition={{ duration: 0.13 }}>
               {panel === "emoji" ? (
-                <EmojiBank set={(emoji) => run(() => props.react(emoji))} />
+                <Suspense fallback={null}><DeferredEmojiBank set={(emoji) => run(() => props.react(emoji))} /></Suspense>
               ) : (
                 <>
                   {props.invite && <button className="siq-menu-item" onClick={() => run(props.invite!)}><UserPlus size={16}/>Invite to voice</button>}
@@ -121,16 +121,22 @@ export function useCallReactions(channelId: string) {
     setBursts([]);
     setFailed(false);
     if (!active) return;
-    const receive = (e: Event) => {
+    let disposed = false;
+    const receive = async (e: Event) => {
       const detail = (e as CustomEvent).detail;
-      if (detail.channelId !== channelId || !isBankEmoji(detail.emoji)) return;
+      if (detail?.channelId !== channelId || typeof detail.emoji !== "string" || detail.emoji.length > 64) return;
       const peer = roster.current.find(p => p.identity === detail.sender && !p.isLocal);
       if (!peer) return;
+      const bank = await import("../ui/EmojiBank").catch(() => null);
+      if (disposed || !bank?.isBankEmoji(detail.emoji)) return;
       const item = { key: ++sequence.current, emoji: detail.emoji, name: peer.name };
       setBursts(prev => [...prev.slice(-5), item]);
     };
     window.addEventListener("siq:reaction", receive);
-    return () => window.removeEventListener("siq:reaction", receive);
+    return () => {
+      disposed = true;
+      window.removeEventListener("siq:reaction", receive);
+    };
   }, [channelId, active]);
   useEffect(() => {
     if (!failed) return;
@@ -138,7 +144,8 @@ export function useCallReactions(channelId: string) {
     return () => clearTimeout(timer);
   }, [failed]);
   function react(emoji: string) {
-    if (!active || !isBankEmoji(emoji)) return;
+    // Local selections come directly from the validated picker.
+    if (!active) return;
     const item = { key: ++sequence.current, emoji, name: "You" };
     setBursts(prev => [...prev.slice(-5), item]);
     void sendCallReaction(emoji).catch(() => setFailed(true));

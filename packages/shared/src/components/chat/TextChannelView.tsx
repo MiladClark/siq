@@ -60,10 +60,8 @@ import {
 } from "@siq/shared/components/ui/EmojiPickerPopover";
 import { SlidingNumber } from "@siq/shared/components/ui/MotionPrimitives";
 import { useSystemNotify } from "@siq/shared/components/ui/NotificationCenter";
-import {
-  type ProfilePopoverTarget,
-  USER_PROFILE_TRIGGER,
-} from "@siq/shared/components/ui/UserProfilePopover";
+import type { ProfilePopoverTarget } from "../ui/UserProfilePopover";
+import { USER_PROFILE_TRIGGER } from "../ui/profile-trigger";
 import { convertImageFileToWebP } from "@siq/shared/lib/image-webp";
 import { imagePreviewProps } from "@siq/shared/lib/image-preview";
 import { extractFirstLink, getMentionDraft, splitMessageText } from "@siq/shared/lib/mentions";
@@ -111,7 +109,7 @@ const UPLOADS_DISABLED_MESSAGE = "File uploads aren't enabled on this server";
 const MAX_CACHED_CHANNELS = 10;
 const MAX_CACHED_MESSAGES = 150;
 
-const VIRTUAL_THRESHOLD = 60;
+const VIRTUAL_THRESHOLD = 40;
 const VIRTUAL_OVERSCAN_PX = 720;
 const VIRTUAL_EST_FULL_H = 76;
 const VIRTUAL_EST_GROUPED_H = 38;

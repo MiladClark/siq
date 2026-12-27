@@ -1,5 +1,6 @@
 "use client";
 
+import { reuseSnapshot } from "../../lib/snapshot";
 import { useMemberModeration } from "./ServerModeration";
 import { CosmeticImage } from "../ui/CosmeticImage";
 
@@ -70,11 +71,9 @@ import { useRouter } from "next/navigation";
 import { lazy, Suspense, type ComponentType, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ChannelHeaderTools } from "@siq/shared/components/chat/ChannelHeaderTools";
 import { TextChannelView } from "@siq/shared/components/chat/TextChannelView";
-import { DmConversationView } from "@siq/shared/components/dm/DmConversationView";
 import {
   type ActiveChatSearchContext,
   type CommandQuickAction,
-  FindConversationPanel,
   type SearchCategory,
 } from "@siq/shared/components/dm/FindConversationPanel";
 import type { FriendsTab } from "@siq/shared/components/dm/FriendsHubView";
@@ -97,20 +96,14 @@ import {
   useContextMenu,
 } from "@siq/shared/components/ui/ContextMenu";
 import { ConfirmProvider, useConfirm } from "@siq/shared/components/ui/ConfirmDialog";
-import { SlidingNumber } from "@siq/shared/components/ui/MotionPrimitives";
 import {
   NotificationBell,
   NotificationToasts,
   type SystemNotifyPayload,
   SystemNotifyProvider,
 } from "@siq/shared/components/ui/NotificationCenter";
-import {
-  type ProfilePopoverTarget,
-  UserProfilePopover,
-} from "@siq/shared/components/ui/UserProfilePopover";
-import { ConnectionStatusButton } from "@siq/shared/components/voice/ConnectionStatusPopover";
-import { FloatingScreenShareMini } from "@siq/shared/components/voice/FloatingScreenShareMini";
-import { SoundboardHoverBar, SoundboardPanel } from "@siq/shared/components/voice/SoundboardPanel";
+import type { ProfilePopoverTarget } from "../ui/UserProfilePopover";
+import { ConnectionStatusButton, VoicePing } from "@siq/shared/components/voice/ConnectionStatusPopover";
 import { useVoice, VoiceProvider } from "@siq/shared/components/voice/VoiceProvider";
 import { ChannelNowPlaying, MusicDock, MusicPanel } from "../music/ChannelMusic";
 import { useChannelMusic } from "../music/useChannelMusic";
@@ -124,11 +117,9 @@ import { GameActivityBadge } from "@siq/shared/components/plugins/GameActivityBa
 import { RemoteControlHostOverlay } from "@siq/shared/components/plugins/RemoteControlOverlay";
 import { useRcAllowRequests } from "@siq/shared/lib/remote-control";
 import { StreamHoverPreview } from "../voice/StreamPreviewPopover";
-import { ServerInvites } from "@siq/shared/components/workspace/ServerInvites";
 import { ServerRail, type RailPluginAction } from "@siq/shared/components/workspace/ServerRail";
 import type { ServerSettingsTab } from "@siq/shared/components/workspace/ServerSettingsModal";
 import type { SettingsTab } from "@siq/shared/components/workspace/SettingsModal";
-import { StatusPickerPopover } from "@siq/shared/components/workspace/StatusPickerPopover";
 import { markAppReady } from "@siq/shared/components/ui/SplashScreen";
 import { voiceControls } from "@/lib/voice-controls";
 import { isHotkeyRecordingActive, matchesHotkey } from "@siq/shared/lib/hotkeys";
@@ -181,24 +172,40 @@ function deferView<P extends object>(load: () => Promise<ComponentType<P>>) {
   };
 }
 
-function deferDialog<P extends { open: boolean }>(load: () => Promise<ComponentType<P>>) {
+function deferPanel<P extends object>(load: () => Promise<ComponentType<P>>, isOpen: (props: P) => boolean) {
   const View = deferView(load);
   return function DeferredDialog(props: P) {
     // Allow each dialog's own AnimatePresence and close effects to finish before
     // dropping drafts, thumbnails and subscriptions. Cancel on a quick reopen.
-    const [mounted, setMounted] = useState(props.open);
+    const open = isOpen(props);
+    const [mounted, setMounted] = useState(open);
     useEffect(() => {
-      if (props.open) {
+      if (open) {
         setMounted(true);
       } else if (mounted) {
         const id = window.setTimeout(() => setMounted(false), 450);
         return () => window.clearTimeout(id);
       }
-    }, [props.open, mounted]);
-    return props.open || mounted ? <View {...props} /> : null;
+    }, [open, mounted]);
+    return open || mounted ? <View {...props} /> : null;
   };
 }
 
+function deferDialog<P extends { open: boolean }>(load: () => Promise<ComponentType<P>>) {
+  return deferPanel(load, props => props.open);
+}
+
+const UserProfilePopover = deferPanel(
+  () => import("../ui/UserProfilePopover").then(m => m.UserProfilePopover),
+  props => props.target !== null
+);
+const FindConversationPanel = deferDialog(() => import("@siq/shared/components/dm/FindConversationPanel").then(m => m.FindConversationPanel));
+const ServerInvites = deferDialog(() => import("@siq/shared/components/workspace/ServerInvites").then(m => m.ServerInvites));
+const FloatingScreenShareMini = deferView(() => import("@siq/shared/components/voice/FloatingScreenShareMini").then(m => m.FloatingScreenShareMini));
+const DmConversationView = deferView(() => import("@siq/shared/components/dm/DmConversationView").then(m => m.DmConversationView));
+const StatusPickerPopover = deferView(() => import("@siq/shared/components/workspace/StatusPickerPopover").then(m => m.StatusPickerPopover));
+const SoundboardPanel = deferDialog(() => import("@siq/shared/components/voice/SoundboardPanel").then(m => m.SoundboardPanel));
+const SoundboardHoverBar = deferView(() => import("@siq/shared/components/voice/SoundboardPanel").then(m => m.SoundboardHoverBar));
 const SettingsModal = deferDialog(() => import("@siq/shared/components/workspace/SettingsModal").then(m => m.SettingsModal));
 const ServerSettingsModal = deferDialog(() => import("@siq/shared/components/workspace/ServerSettingsModal").then(m => m.ServerSettingsModal));
 const ServerCreateJoinModal = deferDialog(() => import("@siq/shared/components/workspace/ServerCreateJoinModal").then(m => m.ServerCreateJoinModal));
@@ -856,11 +863,11 @@ function WorkspaceInner({
             }
           }
         }
-        setVoiceOccupancy(patched);
+        setVoiceOccupancy(prev => reuseSnapshot(prev, patched));
         return;
       }
 
-      setVoiceOccupancy(incoming);
+      setVoiceOccupancy(prev => reuseSnapshot(prev, incoming));
     },
     [
       user.avatarColor,
@@ -925,24 +932,32 @@ function WorkspaceInner({
       if (!res.ok) return;
       const data = await res.json();
       if (data.members && memberVersion === memberSnapshotVersion.current) {
-        setMembers(data.members);
+        setMembers(prev => reuseSnapshot(prev, data.members));
       }
       if (data.servers && serverVersion === serverSnapshotVersion.current) {
-        setServers(data.servers);
+        setServers(prev => reuseSnapshot(prev, data.servers));
       }
       if (data.friends) {
         announceFriendChangesRef.current?.(friendsRef.current, data.friends);
-        setFriends(data.friends);
+        setFriends(prev => reuseSnapshot(prev, data.friends));
       }
-      if (data.dmConversations) setDmConversations(data.dmConversations);
+      if (data.dmConversations) setDmConversations(prev => reuseSnapshot(prev, data.dmConversations));
       if (data.voiceOccupancy) applyVoiceOccupancy(data.voiceOccupancy);
-      if (data.voiceRoomCreatedAt) setVoiceRoomCreatedAt(data.voiceRoomCreatedAt);
-      if (Array.isArray(data.incomingCalls)) setIncomingCalls(data.incomingCalls);
-      if (data.capabilities) setCapabilities(data.capabilities);
+      if (data.voiceRoomCreatedAt) setVoiceRoomCreatedAt(prev => reuseSnapshot(prev, data.voiceRoomCreatedAt));
+      if (Array.isArray(data.incomingCalls)) setIncomingCalls(prev => reuseSnapshot(prev, data.incomingCalls));
+      if (data.capabilities) setCapabilities(prev => reuseSnapshot(prev, data.capabilities));
       if (data.serverTime) {
         lastNotifyCheckRef.current = data.serverTime;
       }
-      setNowMs(Date.now());
+      // An unchanged roster only needs a new render when someone ages offline.
+      const now = Date.now();
+      setNowMs(previous => {
+        const roster: PublicUser[] | undefined = data.members;
+        if (!roster || roster.some(m => isMemberOnline(m, user.id, previous) !== isMemberOnline(m, user.id, now))) {
+          return now;
+        }
+        return previous;
+      });
 
       const incomingPokes: IncomingPokeItem[] = Array.isArray(data.incomingPokes)
         ? data.incomingPokes
@@ -1053,7 +1068,7 @@ function WorkspaceInner({
     } catch {
       // ignore transient heartbeat failure
     }
-  }, [applyVoiceOccupancy, notifyOs]);
+  }, [applyVoiceOccupancy, notifyOs, user.id]);
 
   const refreshServersNow = useCallback(async (updatedServers?: ServerDetail[]) => {
     const version = ++serverSnapshotVersion.current;
@@ -1066,7 +1081,7 @@ function WorkspaceInner({
       if (res.ok) {
         const data = await res.json();
         if (data.servers && version === serverSnapshotVersion.current) {
-          setServers(data.servers);
+          setServers(prev => reuseSnapshot(prev, data.servers));
         }
       }
     } catch {
@@ -1093,10 +1108,10 @@ function WorkspaceInner({
       occupancyFailCountRef.current = 0;
       const data = await res.json();
       applyVoiceOccupancy(data.voiceOccupancy);
-      if (data.music) setSummaries(data.music);
-      if (data.voiceRoomCreatedAt) setVoiceRoomCreatedAt(data.voiceRoomCreatedAt);
+      if (data.music) setSummaries(prev => reuseSnapshot(prev, data.music));
+      if (data.voiceRoomCreatedAt) setVoiceRoomCreatedAt(prev => reuseSnapshot(prev, data.voiceRoomCreatedAt));
       if (Array.isArray(data.incomingCalls)) {
-        setIncomingCalls(data.incomingCalls);
+        setIncomingCalls(prev => reuseSnapshot(prev, data.incomingCalls));
         const action = document.visibilityState === "visible" && window.SiqAndroid?.takeIncomingAction();
         if (action) {
           const [kind, id, started] = action.split(":");
@@ -2624,7 +2639,7 @@ function WorkspaceInner({
     const voiceInfo = findMemberVoiceInfo(rawTarget.id);
     const isSelf = rawTarget.id === user.id;
     const isRecentlyActive = matchedMember
-      ? isSelf || nowMs - new Date(matchedMember.lastSeenAt).getTime() < ONLINE_WINDOW_MS
+      ? isSelf || Date.now() - new Date(matchedMember.lastSeenAt).getTime() < ONLINE_WINDOW_MS
       : Boolean(rawTarget.online ?? true);
     const displayStatus = resolveDisplayStatus(
       isRecentlyActive,
@@ -4864,7 +4879,6 @@ function WorkspaceInner({
               >
                 <div className="flex items-center gap-2 py-0.5 pl-0.5">
                   <ConnectionStatusButton
-                    stats={voice.networkStats}
                     open={headerPanel === "voice"}
                     onToggle={() => toggleHeaderPanel("voice")}
                   />
@@ -4908,13 +4922,7 @@ function WorkspaceInner({
                       <span dir="auto" className="truncate">
                         {voice.activeChannel.name}
                       </span>
-                      {voice.networkStats.lastPingMs !== null && (
-                        <span className="inline-flex shrink-0 items-center font-mono text-[10.5px] text-zinc-500">
-                          ·&nbsp;
-                          <SlidingNumber value={voice.networkStats.lastPingMs} />
-                          &nbsp;ms
-                        </span>
-                      )}
+                      <VoicePing />
                     </p>
                   </button>
 

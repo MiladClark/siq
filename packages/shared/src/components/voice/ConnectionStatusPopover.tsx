@@ -2,17 +2,17 @@
 
 import { Lock, ShieldCheck, Signal, Wifi, X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { type CSSProperties, useLayoutEffect, useRef, useState } from "react";
+import { type CSSProperties, useContext, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { HeaderPanel } from "@siq/shared/components/ui/HeaderPanel";
 import { useVoice } from "@siq/shared/components/voice/VoiceProvider";
 import { NOISE_ENGINE_NAME } from "@siq/shared/lib/noise-engines";
 import type { NoiseCancellationMode } from "@siq/shared/lib/noise-processor";
 import type { SiqAiEngine, SiqNeuralState } from "@siq/shared/lib/siq-audio-worklet";
-import type { VoiceNetworkStats } from "@siq/shared/lib/types";
+import { VoiceStatsContext } from "./VoiceStats";
+import { SlidingNumber } from "../ui/MotionPrimitives";
 
 interface ConnectionStatusButtonProps {
-  stats: VoiceNetworkStats;
   open: boolean;
   onToggle: () => void;
 }
@@ -70,7 +70,17 @@ function formatTickTime(ts: number): string {
   });
 }
 
-export function ConnectionStatusButton({ stats, open, onToggle }: ConnectionStatusButtonProps) {
+export function VoicePing() {
+  const { lastPingMs } = useContext(VoiceStatsContext);
+  return lastPingMs === null ? null : (
+    <span className="inline-flex shrink-0 items-center font-mono text-[10.5px] text-zinc-500">
+      ·&nbsp;<SlidingNumber value={lastPingMs} />&nbsp;ms
+    </span>
+  );
+}
+
+export function ConnectionStatusButton({ open, onToggle }: ConnectionStatusButtonProps) {
+  const stats = useContext(VoiceStatsContext);
   const [hovered, setHovered] = useState(false);
   const [tab, setTab] = useState<"connection" | "privacy">("connection");
   const triggerRef = useRef<HTMLButtonElement | null>(null);

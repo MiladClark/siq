@@ -1,10 +1,9 @@
 "use client";
 
-import { Search } from "lucide-react";
 import { motion } from "motion/react";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
 
-import { EmojiBank } from "./EmojiBank";
+import { DeferredEmojiBank as EmojiBank } from "./DeferredEmojiBank";
 
 export const QUICK_REACTION_EMOJIS = ["👍", "😂", "🔥", "✅"] as const;
 
@@ -28,7 +27,12 @@ interface EmojiPickerPopoverProps {
   onClose: () => void;
 }
 
-export function EmojiPickerPopover({ anchorRect, onSelect, onClose }: EmojiPickerPopoverProps) {
+export function EmojiPickerPopover(props: EmojiPickerPopoverProps) {
+  // Position only after the bank has rendered at its full height.
+  return <Suspense fallback={null}><Picker {...props} /></Suspense>;
+}
+
+function Picker({ anchorRect, onSelect, onClose }: EmojiPickerPopoverProps) {
   const ref = useRef<HTMLDivElement | null>(null);
   const [coords, setCoords] = useState<{ top: number; left: number }>({
     top: anchorRect.top,

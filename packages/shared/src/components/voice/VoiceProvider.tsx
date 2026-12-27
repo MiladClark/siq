@@ -1,5 +1,7 @@
 "use client";
 
+import { reuseSnapshot } from "../../lib/snapshot";
+import { EMPTY_NETWORK_STATS, ScreenSendContext, VoiceStatsContext } from "./VoiceStats";
 import { apiFetch } from "@/lib/client-api";
 import {
   ConnectionState,
@@ -140,7 +142,6 @@ interface VoiceContextValue {
   error: string | null;
   notice: string | null;
   participants: VoiceParticipantView[];
-  networkStats: VoiceNetworkStats;
   isMuted: boolean;
   isDeafened: boolean;
   isCameraOn: boolean;
@@ -304,16 +305,6 @@ function buildNativeParticipantView(
     screenAudioTrack: !p.isLocal && p.hasScreenAudio ? NATIVE_SCREEN_AUDIO_SENTINEL : null,
   };
 }
-
-const EMPTY_NETWORK_STATS: VoiceNetworkStats = {
-  lastPingMs: null,
-  avgPingMs: null,
-  packetLossPct: null,
-  history: [],
-  serverHost: "",
-  transport: null,
-  joinTiming: null,
-};
 
 const VoiceContext = createContext<VoiceContextValue | null>(null);
 
@@ -1204,7 +1195,7 @@ export function VoiceProvider({
               lastPingMs: effectivePing ?? prev.lastPingMs,
               avgPingMs: history.length ? Math.round(sum / history.length) : null,
               packetLossPct: sample.packetLossPct,
-              screenSend: sample.screenSend,
+              screenSend: reuseSnapshot(prev.screenSend, sample.screenSend),
               history,
               serverHost,
               transport: sample.transport ?? prev.transport,
@@ -3607,7 +3598,6 @@ export function VoiceProvider({
       error,
       notice,
       participants,
-      networkStats,
       isMuted,
       isDeafened,
       isCameraOn,
@@ -3677,7 +3667,6 @@ export function VoiceProvider({
       error,
       notice,
       participants,
-      networkStats,
       isMuted,
       isDeafened,
       isCameraOn,
@@ -3746,7 +3735,9 @@ export function VoiceProvider({
 
   return (
     <VoiceContext.Provider value={value}>
-      {children}
+      <VoiceStatsContext.Provider value={networkStats}>
+        <ScreenSendContext.Provider value={networkStats.screenSend}>{children}</ScreenSendContext.Provider>
+      </VoiceStatsContext.Provider>
       {!usingNativeEngine && (
         <div className="hidden" aria-hidden="true">
           {participants.map((p) => (

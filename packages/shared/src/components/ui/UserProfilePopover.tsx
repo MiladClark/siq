@@ -19,6 +19,7 @@ import {
   Volume2,
   X,
 } from "lucide-react";
+import { USER_PROFILE_TRIGGER } from "./profile-trigger";
 import { LivePlaceholder } from "./LivePlaceholder";
 import { AnimatePresence, motion, type Variants } from "motion/react";
 import { FormEvent, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -77,13 +78,6 @@ const AVATAR_VARIANTS: Variants = {
 
 // Approximates the glass surface right below the banner so avatar/status cut-outs read cleanly
 const CARD_CUTOUT_RING = "ring-[#1b1c23]";
-
-/**
- * Put `data-popover-trigger="user-profile"` on every element that opens this card (avatars,
- * names, member rows): a pointerdown on one is not treated as an outside click, so its own
- * click opens/switches the card instead of the card closing and instantly re-opening.
- */
-export const USER_PROFILE_TRIGGER = "user-profile";
 
 const BANNER_ACTION_CLASS =
   "siq-press grid h-7 w-7 place-items-center rounded-[var(--siq-r-sm)] bg-[var(--siq-sunken)] text-zinc-200 ring-1 ring-inset ring-white/10";

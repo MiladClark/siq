@@ -1,5 +1,7 @@
 "use client";
 
+import { useContext } from "react";
+import { ScreenSendContext } from "./VoiceStats";
 import { CallTools, initialCallView, useCallReactions } from "./CallTools";
 import QuickAudio from "./QuickAudio";
 
@@ -166,7 +168,6 @@ export function VoiceStage({
     isScreenSharing,
     isUpdatingScreenShare,
     hasNativeScreenPicker,
-    networkStats,
     screenShareConfig,
     stopScreenShare,
     userVolumes,
@@ -493,7 +494,7 @@ export function VoiceStage({
   const focusedSharerId = focusedSharer?.identity ?? null;
   const focusedScreenTrack = focusedSharer?.screenTrack ?? null;
   const nativeSelf = hasNativeScreenPicker && focusedSharer?.isLocal;
-  const sent = networkStats.screenSend;
+  const sent = useContext(ScreenSendContext);
   const liveVideoMeta = nativeSelf
     ? (sent && sent.trackKey === focusedScreenTrack?.sid ? sent : null)
     : (renderedVideo?.track === focusedScreenTrack ? renderedVideo : null);
