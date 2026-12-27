@@ -94,7 +94,7 @@ jobs:
           RNNOISE_BIN="apps/desktop-native/src-tauri/resources/rnnoise_weights.bin"
           prerelease_args=()
           title="siqord $TAG"
-          if [[ "$TAG" == v1.0.[01234] ]]; then
+          if [[ "$TAG" == v1.0.[012345] ]]; then
             prerelease_args+=(--prerelease)
             title+=" Beta"
           elif [[ "$TAG" == *-* ]]; then

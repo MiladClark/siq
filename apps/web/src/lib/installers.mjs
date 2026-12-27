@@ -47,7 +47,7 @@ let pending;
 // Use a tagged manifest if the GitHub API is rate-limited. /latest excludes betas.
 async function manifestFallback() {
   // Keep the API attempt and all fallbacks inside the desktop client's 15s timeout.
-  const tags = new Set(["latest/download", "download/v1.0.4", "download/v1.0.3", "download/v1.0.2", "download/v1.0.1"]);
+  const tags = new Set(["latest/download", "download/v1.0.5", "download/v1.0.4", "download/v1.0.3", "download/v1.0.2"]);
   try {
     // The public feed also lists prereleases, which GitHub /latest omits.
     const feed = await fetch("https://github.com/MiladClark/siq/releases.atom", {
