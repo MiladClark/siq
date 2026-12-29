@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 72 72">
+  <defs>
+    <linearGradient id="felt" x2=".3" y2="1"><stop stop-color="#445994"/><stop offset="1" stop-color="#1a2340"/></linearGradient>
+    <radialGradient id="pearl" cx=".36" cy=".25" r=".76"><stop stop-color="#fffef6"/><stop offset="1" stop-color="#ddcda9"/></radialGradient>
+    <radialGradient id="onyx" cx=".36" cy=".25" r=".76"><stop stop-color="#596170"/><stop offset="1" stop-color="#151821"/></radialGradient>
+  </defs>
+  <rect x="2" y="3" width="68" height="67" rx="17" fill="#5d2e19"/>
+  <rect x="2" y="1" width="68" height="65" rx="17" fill="url(#felt)"/>
+  <path fill="#e9daba" d="M10 9h16l-8 29zm36 0h16l-8 29zM28 59h16l-8-29z"/>
+  <path fill="#d66c48" d="M28 9h16l-8 29zM10 59h16l-8-29zm36 0h16l-8-29z"/>
+  <circle cx="43" cy="33" r="16" fill="#261820" opacity=".55"/>
+  <circle cx="43" cy="29" r="16" fill="url(#onyx)"/>
+  <circle cx="43" cy="29" r="11" fill="none" stroke="#bd965b"/>
+  <circle cx="28" cy="46" r="16" fill="#261820" opacity=".5"/>
+  <circle cx="28" cy="42" r="16" fill="url(#pearl)"/>
+  <circle cx="28" cy="42" r="11" fill="none" stroke="#b9ad93"/>
+</svg>

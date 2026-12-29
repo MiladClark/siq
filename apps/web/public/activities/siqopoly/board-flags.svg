@@ -1,0 +1,79 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1000">
+  <defs>
+    <!-- Each flag bleeds past the nearest edge. Feather in local coordinates
+         so adjoining regions overlap without seams and leave the dice clear. -->
+    <radialGradient id="fade">
+      <stop offset="0" stop-color="white"/>
+      <stop offset=".36" stop-color="white" stop-opacity=".94"/>
+      <stop offset=".68" stop-color="white" stop-opacity=".56"/>
+      <stop offset="1" stop-color="white" stop-opacity="0"/>
+    </radialGradient>
+    <mask id="wash" maskUnits="userSpaceOnUse" x="-320" y="-240" width="640" height="480">
+      <rect x="-320" y="-240" width="640" height="480" fill="url(#fade)"/>
+    </mask>
+    <filter id="soft" color-interpolation-filters="sRGB">
+      <feGaussianBlur stdDeviation="3.4"/>
+    </filter>
+    <path id="star" fill="#fff" d="M0-8 2-2 8-2 3 2 5 8 0 4-5 8-3 2-8-2-2-2Z"/>
+    <g id="row">
+      <use href="#star"/><use href="#star" x="34"/><use href="#star" x="68"/>
+      <use href="#star" x="102"/><use href="#star" x="136"/><use href="#star" x="170"/>
+    </g>
+  </defs>
+  <g opacity=".20" filter="url(#soft)">
+    <!-- Top edge, Lyon to Tokyo -->
+    <g id="FR" transform="translate(298 64) rotate(12) scale(.92 1)" mask="url(#wash)">
+      <path fill="#0045f8" d="M-320-240H320V240H-320Z"/>
+      <path fill="white" d="M-92-240C-30-60-160 85-78 240H320V-240Z"/>
+      <path fill="#ff283b" d="M80-240C142-60 12 85 94 240H320V-240Z"/>
+    </g>
+    <g id="JP" transform="translate(722 69) scale(.92)" mask="url(#wash)">
+      <path fill="white" d="M-320-240H320V240H-320Z"/>
+      <circle r="105" fill="#ff1748"/>
+    </g>
+    <!-- Right edge, Manchester to New York -->
+    <g id="GB" opacity=".73" transform="translate(914 282) rotate(-12) scale(.84 1.03)" mask="url(#wash)">
+      <path fill="#102d92" d="M-320-240H320V240H-320Z"/>
+      <path stroke="white" stroke-width="68" d="M-320-201 320 201M-320 201 320-201"/>
+      <path stroke="#ed1638" stroke-width="24" d="M-320-201 320 201M-320 201 320-201"/>
+      <path stroke="white" stroke-width="106" d="M-320 0H320M0-240V240"/>
+      <path stroke="#ed1638" stroke-width="60" d="M-320 0H320M0-240V240"/>
+    </g>
+    <g id="US" opacity=".78" transform="translate(904 718) rotate(10) scale(.89 1.21)" mask="url(#wash)">
+      <path fill="white" d="M-320-240H320V240H-320Z"/>
+      <path fill="none" stroke="#cf1035" stroke-width="33" d="M-320-225Q-90-144 320-225M-320-155Q-90-74 320-155M-320-85Q-90-4 320-85M-320-15Q-90 66 320-15M-320 55Q-90 136 320 55M-320 125Q-90 206 320 125M-320 195Q-90 276 320 195"/>
+      <path fill="#12348f" d="M-320-240H-20V42Q-190 47-320 0Z"/>
+      <g transform="translate(-221 -160)">
+        <use href="#row"/><use href="#row" x="15" y="28"/><use href="#row" y="56"/>
+        <use href="#row" x="15" y="84"/><use href="#row" y="112"/>
+        <use href="#row" x="15" y="140"/><use href="#row" y="168"/>
+      </g>
+    </g>
+    <!-- Bottom edge, Rio to Barcelona -->
+    <g id="BR" transform="translate(702 924) rotate(-10) scale(.93)" mask="url(#wash)">
+      <path fill="#00ac50" d="M-320-240H320V240H-320Z"/>
+      <path fill="#ffdb25" d="M-263 0 0-167 263 0 0 167Z"/>
+      <circle r="84" fill="#1338a0"/>
+      <path fill="none" stroke="white" stroke-width="11" d="M-79-25Q8-33 76 34"/>
+    </g>
+    <g id="ES" transform="translate(295 886) rotate(8) scale(.93 .84)" mask="url(#wash)">
+      <path fill="#e11b2c" d="M-320-240H320V240H-320Z"/>
+      <path fill="#ffcc14" d="M-320-105C-135-155 85-26 320-95V89C85 158-135 29-320 79Z"/>
+      <g transform="translate(-22 -12)" fill="#9d0524">
+        <path d="M-32-34H32V12A32 32 0 0 1-32 12ZM-30-63-16-54 0-71 16-54 30-63 24-43H-24Z"/>
+        <path fill="none" stroke="#fff1b8" stroke-width="7" d="M-25-6H25M0-31V33M-48-30V31M48-30V31"/>
+      </g>
+    </g>
+    <!-- Left edge, Venice to Berlin -->
+    <g id="IT" transform="translate(90 716) rotate(-15) scale(.78 1.16)" mask="url(#wash)">
+      <path fill="#00a04a" d="M-320-240H320V240H-320Z"/>
+      <path fill="white" d="M-70-240C-140-40 3 68-80 240H320V-240Z"/>
+      <path fill="#f52a40" d="M70-240C0-40 143 68 60 240H320V-240Z"/>
+    </g>
+    <g id="DE" transform="translate(48 306) rotate(-16) scale(.85 1.17)" mask="url(#wash)">
+      <path fill="#060d17" d="M-320-240H320V240H-320Z"/>
+      <path fill="#ff2521" d="M-320-71C-108-143 70 27 320-82V240H-320Z"/>
+      <path fill="#ffce00" d="M-320 57C-108-15 70 155 320 46V240H-320Z"/>
+    </g>
+  </g>
+</svg>

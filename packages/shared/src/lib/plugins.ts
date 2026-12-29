@@ -3,18 +3,8 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { apiFetch } from "@/lib/client-api";
 
-export interface PluginCatalogEntry {
-  id: string;
-  name: string;
-  version: string;
-  description: string;
-  author: string;
-  category: string;
-  features: string[];
-  bundlePath: string;
-  sizeBytes: number;
-  sha256: string;
-}
+import type { PluginCatalogEntry, PluginRuntimeConfig } from "@siq/shared/lib/plugin-manifest";
+export type { PluginCatalogEntry, PluginRuntimeConfig } from "@siq/shared/lib/plugin-manifest";
 
 export interface InstalledPluginInfo {
   id: string;
@@ -23,6 +13,8 @@ export interface InstalledPluginInfo {
   installedAt: string;
   sizeBytes: number;
   installDir?: string;
+  kind?: "plugin" | "game";
+  runtime?: PluginRuntimeConfig;
 }
 
 export interface PluginHostBridge {
@@ -168,13 +160,20 @@ export async function installPlugin(pluginId: string): Promise<InstalledPluginIn
     throw new Error(`Could not download plugin (${res.status}).`);
   }
   const bodyText = await res.text();
-  const parsed = JSON.parse(bodyText) as { name?: string; version?: string };
+  const parsed = JSON.parse(bodyText) as {
+    name?: string;
+    version?: string;
+    kind?: "plugin" | "game";
+    runtime?: PluginRuntimeConfig;
+  };
   const info: InstalledPluginInfo = {
     id: pluginId,
     name: parsed.name || pluginId,
     version: parsed.version || "1.0.0",
     installedAt: new Date().toISOString(),
     sizeBytes: new Blob([bodyText]).size,
+    ...(parsed.kind ? { kind: parsed.kind } : {}),
+    ...(parsed.runtime ? { runtime: parsed.runtime } : {}),
   };
   const next = [...readWebInstalled().filter((p) => p.id !== pluginId), info];
   writeWebInstalled(next);

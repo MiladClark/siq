@@ -52,6 +52,12 @@ const nextConfig: NextConfig = {
         ],
       },
       {
+        source: "/activities/fonts/:file*",
+        headers: [
+          { key: "Access-Control-Allow-Origin", value: "*" },
+        ],
+      },
+      {
         source: "/audio-worklets/:file(.*\\.wasm)",
         headers: [
           { key: "Content-Type", value: "application/wasm" },

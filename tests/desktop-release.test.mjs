@@ -1,8 +1,25 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { selectInstaller, stable } from "../apps/web/src/lib/installers.mjs";
 
 const sha256 = "a".repeat(64);
+
+test("desktop export strips remote games and their assets before Tauri packaging", t => {
+  const out = mkdtempSync(join(tmpdir(), "siq-desktop-test-"));
+  t.after(() => rmSync(out, { recursive: true, force: true }));
+  mkdirSync(join(out, "activities/siqpoker/dist"), { recursive: true });
+  writeFileSync(join(out, "activities/siqpoker/dist/game.js"), "remote");
+  writeFileSync(join(out, "index.html"), "desktop");
+  const script = fileURLToPath(new URL("../packages/shared/scripts/sync-public-assets.mjs", import.meta.url));
+  execFileSync(process.execPath, [script, out, "--desktop-clean"]);
+  assert.equal(existsSync(join(out, "activities")), false);
+  assert.equal(existsSync(join(out, "index.html")), true);
+});
 const setup = version => `siqord-v${version}-windows-setup.exe`;
 const release = version => ({
   tag_name: "v" + version,

@@ -4,8 +4,8 @@
   "private": true,
   "scripts": {
     "preview:build": "node scripts/build-preview.mjs",
-    "dev": "siq-sync-assets public && node scripts/build-cosmetics.mjs && node scripts/build-preview.mjs && node scripts/sync-desktop-release.mjs && dotenv -e ../../.env.local -- next dev --turbopack -p 3100",
-    "build": "siq-sync-assets public && node scripts/build-cosmetics.mjs && node scripts/build-preview.mjs && node scripts/sync-desktop-release.mjs && dotenv -e ../../.env.local -- next build",
+    "dev": "siq-sync-assets public && node scripts/build-siqammon.mjs && node scripts/build-siqhokm.mjs && node scripts/build-siqhokm.mjs siqpoker && node scripts/build-cosmetics.mjs && node scripts/build-preview.mjs && node scripts/sync-desktop-release.mjs && dotenv -e ../../.env.local -- next dev --turbopack -p 3100",
+    "build": "siq-sync-assets public && node scripts/build-siqammon.mjs && node scripts/build-siqhokm.mjs && node scripts/build-siqhokm.mjs siqpoker && node scripts/build-cosmetics.mjs && node scripts/build-preview.mjs && node scripts/sync-desktop-release.mjs && dotenv -e ../../.env.local -- next build",
     "start": "dotenv -e ../../.env.local -- next start -p 3100",
     "typecheck": "tsc --noEmit",
     "db:push": "dotenv -e ../../.env.local -- drizzle-kit push",
@@ -13,15 +13,18 @@
     "db:studio": "dotenv -e ../../.env.local -- drizzle-kit studio"
   },
   "dependencies": {
-    "@siq/shared": "workspace:*",
+    "@letele/playing-cards": "0.1.0",
     "@neondatabase/serverless": "^1.0.2",
+    "@siq/shared": "workspace:*",
     "@vercel/blob": "^2.9.0",
+    "backgammon-ui": "0.1.0",
     "bcryptjs": "^3.0.2",
     "drizzle-orm": "^0.44.2",
     "jose": "^6.0.11",
     "livekit-server-sdk": "^2.20.1",
     "next": "^15.3.3",
     "pg": "^8.23.1",
+    "phe": "0.6.0",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
     "zod": "^3.25.51"

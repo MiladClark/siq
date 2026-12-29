@@ -1144,6 +1144,10 @@ export function VoiceProvider({
               window.dispatchEvent(new CustomEvent("siq:music-sync", { detail: msg.channelId }));
               return;
             }
+            if (msg.type === "siq-activity") {
+              window.dispatchEvent(new CustomEvent("siq:activity-sync", { detail: msg }));
+              return;
+            }
             if (msg.type === "siq-soundboard") {
               handleIncomingSoundboardRef.current(msg as Partial<SoundboardPlayEvent>);
               return;
@@ -2576,6 +2580,10 @@ export function VoiceProvider({
               }
               if (msg.type === "siq-music") {
                 window.dispatchEvent(new CustomEvent("siq:music-sync", { detail: msg.channelId }));
+                return;
+              }
+              if (msg.type === "siq-activity") {
+                window.dispatchEvent(new CustomEvent("siq:activity-sync", { detail: msg }));
                 return;
               }
               if (msg.type === "siq-soundboard") {

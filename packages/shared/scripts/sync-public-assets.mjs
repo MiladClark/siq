@@ -13,8 +13,8 @@ const desktopClean = process.argv.includes("--desktop-clean");
 
 if (desktopClean) {
   // Windows desktop embeds UI sounds natively in Rust, runs audio DSP in Rust,
-  // and fetches cosmetics on demand from the server (removing ~66 MB from the installer).
-  for (const dir of ["audio-worklets", "sounds", "cosmetics"]) {
+  // and fetches cosmetics and activity bundles from the server on demand.
+  for (const dir of ["audio-worklets", "sounds", "cosmetics", "activities"]) {
     const stale = resolve(destination, dir);
     if (existsSync(stale)) rmSync(stale, { recursive: true, force: true });
   }
@@ -29,6 +29,13 @@ if (soundsOnly) {
   const staleWorklets = resolve(destination, "audio-worklets");
   if (existsSync(staleWorklets)) rmSync(staleWorklets, { recursive: true, force: true });
   process.exit(0);
+}
+
+// Sandboxed activities cannot inherit the host document's font faces.
+const fonts = resolve(destination, "activities/fonts");
+mkdirSync(fonts, { recursive: true });
+for (const file of ["Manrope-Variable", "Milad-Regular", "Milad-Bold"]) {
+  copyFileSync(new URL(`../src/fonts/${file}.woff2`, import.meta.url), resolve(fonts, file + ".woff2"));
 }
 
 for (const directory of ["audio-worklets", "sounds"]) {

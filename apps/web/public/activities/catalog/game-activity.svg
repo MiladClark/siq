@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 150">
+<defs><linearGradient id="body" x2=".43" y2="1"><stop stop-color="#bbeaff"/><stop offset=".55" stop-color="#7faefe"/><stop offset="1" stop-color="#4863d0"/></linearGradient>
+<path id="pad" d="M57 37Q86 44 119 37Q143 32 151 60L163 104Q169 140 142 132L111 107H68L40 130Q11 143 17 105L28 59Q36 31 57 37"/>
+</defs>
+<g transform="translate(1 -11) rotate(-12 90 75)"><use href="#pad" fill="#22377b" y="8"/><use href="#pad" fill="url(#body)"/>
+<path d="M51 57v29m-15-14h30" stroke="#202d56" stroke-width="11" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="77" y="54" rx="4" width="25" height="7" fill="#243566"/>
+<g stroke="#243c86" stroke-width="2.5"><circle cx="130" cy="56" r="7" fill="#96fbe3"/><circle cx="130" cy="85" r="7" fill="#ffd06e"/><circle cx="116" cy="71" r="7" fill="#9767e3"/><circle cx="144" cy="71" r="7" fill="#ff7e99"/></g>
+<circle cx="78" cy="88" r="11" fill="#233361"/><circle cx="78" cy="85" r="9" fill="#3e579b"/>
+<circle cx="104" cy="88" r="11" fill="#233361"/><circle cx="104" cy="85" r="9" fill="#3e579b"/></g>
+<g transform="translate(135 115)"><circle r="19" fill="#172e42"/><circle r="14" fill="#58e9a1"/></g>
+</svg>

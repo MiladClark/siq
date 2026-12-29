@@ -1,7 +1,7 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "siq",
-  "version": "1.0.7",
+  "version": "1.0.8",
   "identifier": "app.siq.desktop.native",
   "build": {
     "beforeDevCommand": "pnpm run ui",
@@ -41,7 +41,7 @@
         "child-src": "'self' blob:",
         "object-src": "'none'",
         "base-uri": "'none'",
-        "frame-src": "'none'"
+        "frame-src": "'self' https: http://127.0.0.1:* http://localhost:*"
       }
     }
   },

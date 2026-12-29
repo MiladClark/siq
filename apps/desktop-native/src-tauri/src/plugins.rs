@@ -21,6 +21,10 @@ pub struct InstalledPluginInfo {
   pub installed_at: String,
   pub size_bytes: u64,
   pub install_dir: String,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub kind: Option<String>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub runtime: Option<serde_json::Value>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -169,6 +173,11 @@ pub async fn desktop_install_plugin(
     .and_then(|v| v.as_str())
     .unwrap_or("1.0.0")
     .to_string();
+  let kind = parsed
+    .get("kind")
+    .and_then(|v| v.as_str())
+    .map(|s| s.to_string());
+  let runtime = parsed.get("runtime").cloned();
 
   let root = plugins_root(&app)?;
   fs::create_dir_all(&root).map_err(|e| format!("Could not create plugins folder: {e}"))?;
@@ -190,6 +199,8 @@ pub async fn desktop_install_plugin(
     installed_at: now_iso_approx(),
     size_bytes: bytes.len() as u64,
     install_dir: target_dir.to_string_lossy().to_string(),
+    kind,
+    runtime,
   };
 
   let manifest_json = serde_json::to_string_pretty(&info)

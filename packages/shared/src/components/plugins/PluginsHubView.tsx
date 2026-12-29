@@ -1,20 +1,14 @@
 "use client";
 
 import {
-  Check,
-  Download,
-  FolderOpen,
-  Gamepad2,
-  Loader2,
-  MousePointerClick,
-  Music2,
-  Puzzle,
-  RefreshCw,
-  Sparkles,
-  Trash2,
+  Check, CheckCircle2, ChevronDown, ChevronRight, Download, FolderOpen, Gamepad2,
+  LayoutGrid, Loader2, MousePointerClick, Music2, Play, Puzzle, RefreshCw,
+  Search, SearchX, Sparkles, Trash2, Users, X, type LucideIcon,
 } from "lucide-react";
-import { motion } from "motion/react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
+import { siteUrl } from "@/lib/client-api";
+import { ActivityIcon } from "./ChannelActivityDock";
+import s from "./plugins-hub.module.css";
 import { useConfirm } from "@siq/shared/components/ui/ConfirmDialog";
 import {
   fetchPluginCatalog,
@@ -32,13 +26,81 @@ function formatBytes(bytes: number): string {
   return `${(bytes / 1_048_576).toFixed(2)} MB`;
 }
 
+const categoryStyles = new Map<string, [string, LucideIcon]>([
+  ["Games & Activities", ["Games", Gamepad2]],
+  ["Music & Media", ["Music", Music2]],
+  ["Presence & Social", ["Social", Users]],
+  ["Appearance", ["Appearance", Sparkles]],
+  ["Screen & Collaboration", ["Collaboration", MousePointerClick]],
+]);
+
+function categoryStyle(category: string): [string, LucideIcon] {
+  return categoryStyles.get(category) ?? [category, Puzzle];
+}
+
+function tint(plugin: PluginCatalogEntry) {
+  const color = plugin.card?.tint || plugin.runtime?.accentColor;
+  return { "--tint": color && /^#[a-f\d]{6}$/i.test(color) ? color : "var(--color-emerald-400)" } as CSSProperties;
+}
+
+function Artwork({ plugin }: { plugin: PluginCatalogEntry }) {
+  const [failed,setFailed] = useState(false);
+  const art = plugin.card?.artwork;
+  const [,Icon] = categoryStyle(plugin.category);
+  return (
+    <div aria-hidden="true" className={s.art}>
+      {art && /^[a-z0-9-]+$/.test(art) && !failed ? (
+        // The server also supplies the image when this view runs inside Tauri.
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={siteUrl(`/activities/catalog/${art}.svg`)} alt="" width={180} height={150}
+          loading="lazy" draggable={false} onError={() => setFailed(true)} />
+      ) : plugin.runtime?.iconPath ? <ActivityIcon runtime={plugin.runtime} size={64} />
+        : plugin.runtime?.iconEmoji || <Icon size={56} strokeWidth={1.5} />}
+    </div>
+  );
+}
+
+function PluginDetails({ plugin, info, close }: {
+  plugin: PluginCatalogEntry;
+  info?: InstalledPluginInfo;
+  close: () => void;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => { ref.current?.showModal(); }, []);
+  return (
+    <dialog ref={ref} className={s.dialog} style={tint(plugin)} aria-labelledby="plugin-details-title"
+      onClose={close} onClick={event => { if (event.target === event.currentTarget) ref.current?.close(); }}>
+      <div className={s.detailBody}>
+        <button type="button" className={s.close} aria-label="Close details" onClick={() => ref.current?.close()}><X size={19} /></button>
+        <div className={s.detailTop}>
+          <Artwork plugin={plugin} />
+          <div>
+            <span className={s.category}>{plugin.category}</span>
+            <h2 id="plugin-details-title">{plugin.name}</h2>
+            <span className={s.byline}>By {plugin.author} · v{info?.version || plugin.version} <span className="whitespace-nowrap">· {formatBytes(info?.sizeBytes || plugin.sizeBytes)}</span></span>
+          </div>
+        </div>
+        <p>{plugin.description}</p>
+        <ul>{plugin.features.map(feature => (
+          <li key={feature}><Check size={16} aria-hidden="true"/>{feature}</li>
+        ))}</ul>
+        {info?.installDir && <p className={s.directory}><FolderOpen size={16}/> {info.installDir}</p>}
+      </div>
+    </dialog>
+  );
+}
+
 export function PluginsHubView({
   installed,
   onOpenSiqotify,
+  onOpenRemotePlugin,
+  onCatalog,
   onNotify,
 }: {
   installed: InstalledPluginInfo[];
   onOpenSiqotify?: () => void;
+  onCatalog?: (entries: PluginCatalogEntry[]) => void;
+  onOpenRemotePlugin?: (plugin: PluginCatalogEntry) => void;
   onNotify?: (payload: {
     kind: "info" | "success" | "warning" | "error";
     title: string;
@@ -50,6 +112,11 @@ export function PluginsHubView({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [category, setCategory] = useState("");
+  const [query, setQuery] = useState("");
+  const [installedOnly, setInstalledOnly] = useState(false);
+  const [details, setDetails] = useState<PluginCatalogEntry | null>(null);
+  const search = useRef<HTMLInputElement>(null);
   const nativeHost = isNativePluginHost();
 
   const loadCatalog = useCallback(async () => {
@@ -58,12 +125,13 @@ export function PluginsHubView({
     try {
       const list = await fetchPluginCatalog();
       setCatalog(list);
+      onCatalog?.(list);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not load plugins catalog.");
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [onCatalog]);
 
   useEffect(() => {
     void loadCatalog();
@@ -123,202 +191,120 @@ export function PluginsHubView({
 
   const installedById = new Map(installed.map((item) => [item.id, item]));
 
+  const categories = Array.from(new Set(catalog.map(item => item.category)));
+  const current = categories.includes(category) ? category : "";
+  const term = query.trim().toLowerCase();
+  const visible = catalog.filter(plugin => {
+    if (installedOnly && !installedById.has(plugin.id)) return false;
+    if (current && current !== plugin.category) return false;
+    return !term || [plugin.name, plugin.category, plugin.author, plugin.card?.summary, plugin.description, ...plugin.features]
+      .some(text => text?.toLowerCase().includes(term));
+  }).sort((a,b) => Number(b.kind === "game") - Number(a.kind === "game"));
+  const availableCategories = ["", ...categories.sort((a,b) => Number(b === "Games & Activities") - Number(a === "Games & Activities"))];
+
+  function resetFilters() {
+    setCategory("");
+    setQuery("");
+    setInstalledOnly(false);
+  }
+
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto px-5 py-6 sm:px-8">
-      <div className="mx-auto w-full max-w-4xl space-y-6">
-        {/* Header */}
-        <motion.div
-          initial={{ opacity: 0, x: -16 }}
-          animate={{ opacity: 1, x: 0 }}
-          exit={{ opacity: 0, x: -16 }}
-          transition={{ duration: 0.26, ease: [0.22, 1, 0.36, 1] }}
-          className="flex flex-wrap items-start justify-between gap-4 border-b border-[var(--siq-hairline)] pb-5"
-        >
-          <div className="space-y-1">
-            <div className="flex items-center gap-2.5">
-              <span className="grid size-9 place-items-center rounded-[var(--siq-r-sm)] bg-[var(--siq-fill-1)] text-emerald-400">
-                <Puzzle className="size-4.5" />
-              </span>
-              <h1 className="text-xl font-bold tracking-tight text-zinc-100">Plugins</h1>
-              <span className="rounded-full bg-[var(--siq-fill-1)] px-2.5 py-0.5 text-[11px] font-semibold tabular-nums text-zinc-300">
-                {installed.length} installed
-              </span>
+    <div className={s.hub}>
+      <div className={s.library}>
+        <div className={s.heading}>
+          <h2>Plugin library</h2>
+          <div className={s.tools}>
+            <div className={s.search}>
+              <Search size={17} aria-hidden="true"/>
+              <input ref={search} type="text" inputMode="search" aria-label="Search plugins" placeholder="Search plugins"
+                value={query} onChange={e => setQuery(e.target.value)}
+                onKeyDown={e => { if (e.key === "Escape" && query) { e.stopPropagation(); setQuery(""); } }} />
+              {query && <button type="button" aria-label="Clear search"
+                onClick={() => {setQuery(""); search.current?.focus();}}><X size={16}/></button>}
             </div>
-            <p className="max-w-xl text-[13px] text-zinc-400">
-              Download optional widgets on demand. Uninstalling a plugin deletes its files
-              completely from your {nativeHost ? "app directory" : "browser storage"}.
-            </p>
-          </div>
-
-          <button
-            type="button"
-            onClick={() => void loadCatalog()}
-            disabled={loading}
-            className="siq-press inline-flex h-9 items-center gap-1.5 rounded-[var(--siq-r-sm)] bg-[var(--siq-fill-1)] px-3 text-xs font-medium text-zinc-200 hover:bg-[var(--siq-fill-2)] disabled:opacity-50"
-          >
-            <RefreshCw className={`size-3.5 ${loading ? "animate-spin" : ""}`} />
-            Refresh
-          </button>
-        </motion.div>
-
-        {/* Loading / Error */}
-        {loading && catalog.length === 0 ? (
-          <div className="flex items-center gap-2.5 rounded-[var(--siq-r-md)] bg-[var(--siq-raised)] p-6 text-sm text-zinc-400">
-            <Loader2 className="size-4 animate-spin text-emerald-400" />
-            Loading available plugins…
-          </div>
-        ) : error ? (
-          <div className="flex items-center justify-between gap-4 rounded-[var(--siq-r-md)] bg-[var(--siq-raised)] p-5 text-sm text-rose-300 ring-1 ring-inset ring-rose-500/25">
-            <span>{error}</span>
-            <button
-              type="button"
-              onClick={() => void loadCatalog()}
-              className="rounded-[var(--siq-r-sm)] bg-rose-500/15 px-3 py-1.5 text-xs font-semibold text-rose-200 hover:bg-rose-500/25"
-            >
-              Retry
+            <button type="button" className={s.refresh} title="Refresh plugins" aria-label="Refresh plugins"
+              disabled={loading} onClick={() => void loadCatalog()}>
+              <RefreshCw size={17} className={loading ? "animate-spin" : ""}/>
             </button>
           </div>
+        </div>
+        <div className={s.toolbar}>
+          <div className={s.categories} role="group" aria-label="Plugin category">
+            {availableCategories.map(value => {
+              const [label,Icon] = value ? categoryStyle(value) : ["All",LayoutGrid] as const;
+              return <button type="button" key={value} aria-pressed={current === value}
+                onClick={() => setCategory(value)}><Icon size={16} aria-hidden="true"/>{label}</button>;
+            })}
+          </div>
+          <label className={s.choose}>
+            <LayoutGrid size={16} aria-hidden="true"/>
+            <select aria-label="Plugin category" value={current} onChange={e => setCategory(e.target.value)}>
+              {availableCategories.map(value => <option key={value} value={value}>{value ? categoryStyle(value)[0] : "All categories"}</option>)}
+            </select>
+            <ChevronDown size={15} aria-hidden="true"/>
+          </label>
+          <button type="button" className={s.installed} aria-pressed={installedOnly} onClick={() => setInstalledOnly(!installedOnly)}>
+            <CheckCircle2 size={16} aria-hidden="true"/> Installed <span>{installedById.size}</span>
+          </button>
+        </div>
+        <span className="sr-only" role="status">{loading ? "Loading plugins" : `${visible.length} plugins shown`}</span>
+        {error && <div className={s.alert} role="alert"><span>{error}</span>
+          <button type="button" onClick={() => void loadCatalog()}>Retry</button>
+        </div>}
+        {loading && !catalog.length ? (
+          <div className={s.grid} aria-hidden="true">
+            {[0,1,2,3].map(index => <div key={index} className={s.skeleton}/>)}
+          </div>
+        ) : !visible.length && !error ? (
+          <div className={s.empty}>
+            <SearchX size={32} aria-hidden="true"/>
+            <h3>{installedOnly && !installed.length ? "No plugins installed" : "No matching plugins"}</h3>
+            <button type="button" onClick={resetFilters}>{installedOnly && !installed.length ? "Browse plugins" : "Clear filters"}</button>
+          </div>
         ) : (
-          <div className="space-y-4">
-            {catalog.map((plugin, idx) => {
-              const installedInfo = installedById.get(plugin.id);
-              const isBusy = busyId === plugin.id;
-              const isSiqotify = plugin.id === "siqotify";
-
+          <div className={s.grid}>
+            {visible.map((plugin,index) => {
+              const info = installedById.get(plugin.id);
+              const busy = busyId === plugin.id;
+              const [label,Icon] = categoryStyle(plugin.category);
+              const game = plugin.kind === "game";
+              const open = plugin.id === "siqotify" ? onOpenSiqotify
+                : plugin.runtime?.kind === "remote-iframe" && onOpenRemotePlugin ? () => onOpenRemotePlugin(plugin) : undefined;
               return (
-                <motion.section
-                  key={plugin.id}
-                  initial={{ opacity: 0, x: -22 }}
-                  animate={{ opacity: 1, x: 0 }}
-                  exit={{ opacity: 0, x: -22 }}
-                  transition={{
-                    duration: 0.28,
-                    delay: idx * 0.04,
-                    ease: [0.22, 1, 0.36, 1],
-                  }}
-                  className="overflow-hidden rounded-[var(--siq-r-lg)] bg-[var(--siq-raised)] ring-1 ring-inset ring-white/[0.07]"
-                >
-                  <div className="flex flex-col gap-5 p-5 sm:p-6 md:flex-row md:items-start md:justify-between">
-                    <div className="flex min-w-0 flex-1 items-start gap-4">
-                      <div className="grid size-14 shrink-0 place-items-center rounded-[var(--siq-r-md)] bg-[var(--siq-sunken)] text-emerald-400 ring-1 ring-inset ring-white/[0.08]">
-                        {isSiqotify ? (
-                          <Music2 className="size-7" />
-                        ) : plugin.id === "game-activity" ? (
-                          <Gamepad2 className="size-7" />
-                        ) : plugin.id === "cosmetics-pack" ? (
-                          <Sparkles className="size-7" />
-                        ) : plugin.id === "remote-control" ? (
-                          <MousePointerClick className="size-7" />
-                        ) : (
-                          <Puzzle className="size-7" />
-                        )}
-                      </div>
-
-                      <div className="min-w-0 flex-1 space-y-2">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <h2 className="text-[16px] font-bold tracking-tight text-zinc-100">
-                            {plugin.name}
-                          </h2>
-                          <span className="rounded-md bg-[var(--siq-fill-1)] px-1.5 py-0.5 text-[10.5px] font-semibold tabular-nums text-zinc-300">
-                            v{installedInfo?.version || plugin.version}
-                          </span>
-                          <span className="rounded-md bg-[var(--siq-fill-1)] px-1.5 py-0.5 text-[10.5px] font-medium text-zinc-400">
-                            {plugin.category}
-                          </span>
-                          {installedInfo ? (
-                            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10.5px] font-semibold text-emerald-300">
-                              <Check className="size-3" />
-                              Installed
-                            </span>
-                          ) : (
-                            <span className="rounded-full bg-white/[0.05] px-2 py-0.5 text-[10.5px] font-medium text-zinc-400">
-                              Not installed
-                            </span>
-                          )}
-                        </div>
-
-                        <p className="max-w-2xl text-[13px] leading-relaxed text-zinc-400">
-                          {plugin.description}
-                        </p>
-
-                        <ul className="grid gap-1.5 pt-1 text-[12px] text-zinc-300 sm:grid-cols-2">
-                          {plugin.features.map((feat) => (
-                            <li key={feat} className="flex items-start gap-2">
-                              <Check className="mt-0.5 size-3.5 shrink-0 text-emerald-400" />
-                              <span>{feat}</span>
-                            </li>
-                          ))}
-                        </ul>
-
-                        <div className="flex flex-wrap items-center gap-3 pt-2 text-[11px] text-zinc-500">
-                          <span>By {plugin.author}</span>
-                          <span>·</span>
-                          <span className="tabular-nums">
-                            {formatBytes(installedInfo?.sizeBytes || plugin.sizeBytes)}
-                          </span>
-                          {nativeHost && (
-                            <>
-                              <span>·</span>
-                              <span className="inline-flex items-center gap-1 font-mono text-[10.5px] text-zinc-400">
-                                <FolderOpen className="size-3" />
-                                plugins/{plugin.id}
-                              </span>
-                            </>
-                          )}
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="flex shrink-0 flex-wrap items-center gap-2 md:flex-col md:items-stretch md:min-w-[152px]">
-                      {installedInfo ? (
-                        <>
-                          {isSiqotify && onOpenSiqotify && (
-                            <button
-                              type="button"
-                              onClick={onOpenSiqotify}
-                              className="siq-cta inline-flex h-9 items-center justify-center gap-1.5 rounded-[var(--siq-r-sm)] px-4 text-xs font-semibold"
-                            >
-                              <Music2 className="size-3.5" />
-                              Open Widget
-                            </button>
-                          )}
-                          <button
-                            type="button"
-                            disabled={isBusy}
-                            onClick={() => void handleUninstall(plugin, installedInfo)}
-                            className="siq-press inline-flex h-9 items-center justify-center gap-1.5 rounded-[var(--siq-r-sm)] bg-rose-500/12 px-4 text-xs font-semibold text-rose-300 ring-1 ring-inset ring-rose-500/25 hover:bg-rose-500/20 disabled:opacity-50"
-                          >
-                            {isBusy ? (
-                              <Loader2 className="size-3.5 animate-spin" />
-                            ) : (
-                              <Trash2 className="size-3.5" />
-                            )}
-                            {isBusy ? "Removing…" : "Uninstall"}
-                          </button>
-                        </>
-                      ) : (
-                        <button
-                          type="button"
-                          disabled={isBusy}
-                          onClick={() => void handleInstall(plugin)}
-                          className="siq-cta inline-flex h-9 items-center justify-center gap-1.5 rounded-[var(--siq-r-sm)] px-4 text-xs font-semibold disabled:opacity-50"
-                        >
-                          {isBusy ? (
-                            <Loader2 className="size-3.5 animate-spin" />
-                          ) : (
-                            <Download className="size-3.5" />
-                          )}
-                          {isBusy ? "Installing…" : "Install"}
-                        </button>
-                      )}
-                    </div>
+                <article key={plugin.id} className={s.card} style={{...tint(plugin), animationDelay: Math.min(index,5)*30+"ms"}}>
+                  <Artwork plugin={plugin}/>
+                  <div className={s.caption}>
+                    <span className={s.category}><Icon size={15} aria-hidden="true"/>{label}</span>
+                    {info && <span className={s.status}><Check size={14} aria-hidden="true"/> Installed</span>}
                   </div>
-                </motion.section>
+                  <h3>{plugin.name}</h3>
+                  <p>{plugin.card?.summary || plugin.description}</p>
+                  <div className={s.actions}>
+                    {!info ? (
+                      <button type="button" className={s.install} disabled={!!busyId} onClick={() => void handleInstall(plugin)}>
+                        {busy ? <Loader2 size={16} className="animate-spin"/> : <Download size={16}/>}
+                        {busy ? "Installing…" : "Install"}
+                      </button>
+                    ) : open ? (
+                      <button type="button" disabled={busy} className={"siq-cta " + s.launch} onClick={open}>
+                        {game ? <Play size={15} fill="currentColor"/> : plugin.id === "siqotify" ? <Music2 size={16}/> : <Puzzle size={16}/>}
+                        {game ? "Play" : "Open"}
+                      </button>
+                    ) : null}
+                    <button type="button" className={s.details} aria-haspopup="dialog"
+                      aria-label={`Details for ${plugin.name}`} onClick={() => setDetails(plugin)}>Details <ChevronRight size={15}/></button>
+                    {info && <button type="button" className={s.remove} disabled={!!busyId} title="Uninstall"
+                      aria-label={`Uninstall ${plugin.name}`} onClick={() => void handleUninstall(plugin,info)}>
+                      {busy ? <Loader2 size={16} className="animate-spin"/> : <Trash2 size={16}/>}
+                    </button>}
+                  </div>
+                </article>
               );
             })}
           </div>
         )}
       </div>
+      {details && <PluginDetails plugin={details} info={installedById.get(details.id)} close={() => setDetails(null)}/>}
     </div>
   );
 }

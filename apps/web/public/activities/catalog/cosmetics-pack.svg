@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 150">
+<defs>
+  <linearGradient id="orb" x2=".65" y2="1"><stop stop-color="#ffd6f4"/><stop offset=".55" stop-color="#c491ff"/><stop offset="1" stop-color="#7741ca"/></linearGradient>
+  <linearGradient id="ring" x2="1" y2=".24"><stop stop-color="#9360f0"/><stop offset=".6" stop-color="#ffc5ed"/><stop offset="1" stop-color="#e878ba"/></linearGradient>
+  <path id="star" d="M0-20Q4-3 19 0 4 4 0 20-3 4-19 0-3-3 0-20Z"/>
+</defs>
+<ellipse cx="87" cy="77" rx="72" ry="20" fill="none" stroke="url(#ring)" stroke-width="8" transform="rotate(-24 87 77)"/>
+<circle cx="88" cy="77" r="50" fill="url(#orb)"/>
+<circle cx="88" cy="77" r="41" fill="#402856"/>
+<circle cx="87" cy="67" r="17" fill="url(#orb)"/>
+<path d="M56 101Q86 69 119 101Q90 133 56 101" fill="url(#orb)"/>
+<path d="M21 106C33 134 164 74 153 49" fill="none" stroke="url(#ring)" stroke-width="8" stroke-linecap="round"/>
+<use href="#star" fill="#ffe1a3" x="129" y="34"/><use href="#star" fill="#e0c0ff" transform="translate(40 37) scale(.65)"/><use href="#star" fill="#fface0" transform="translate(145 105) scale(.65)"/>
+</svg>

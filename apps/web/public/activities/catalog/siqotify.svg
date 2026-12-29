@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 150">
+<defs>
+  <linearGradient id="sleeve" x2=".85" y2="1"><stop stop-color="#91ffda"/><stop offset="1" stop-color="#099786"/></linearGradient>
+  <linearGradient id="vinyl" x2=".7" y2="1"><stop stop-color="#4d5979"/><stop offset=".5" stop-color="#121a29"/><stop offset="1" stop-color="#384f61"/></linearGradient>
+</defs>
+<circle cx="110" cy="72" r="54" fill="#071218"/>
+<circle cx="110" cy="69" r="53" fill="url(#vinyl)"/>
+<g fill="none" stroke="#9acecb" opacity=".26"><circle cx="110" cy="69" r="48"/><circle cx="110" cy="69" r="44"/><circle cx="110" cy="69" r="39"/><circle cx="110" cy="69" r="34"/><circle cx="110" cy="69" r="30"/></g>
+<circle cx="110" cy="69" r="21" fill="#ffc875"/><circle cx="110" cy="69" r="5" fill="#152730"/>
+<g transform="rotate(-12 67 82)">
+  <rect x="21" y="36" width="92" height="96" rx="11" fill="#025149"/>
+  <rect x="21" y="35" width="92" height="92" rx="11" fill="url(#sleeve)"/>
+  <path d="M38 76v13m9-20v28m10-40v49m10-35v23m10-32v39m10-30v21m9-14v8" stroke="#103e44" stroke-width="6" stroke-linecap="round"/>
+</g>
+<path fill="#8ffadd" d="M151 90v24a8 6 0 1 1-4-5V93l-12 3v21a8 6 0 1 1-4-5V90l20-5Z"/>
+</svg>

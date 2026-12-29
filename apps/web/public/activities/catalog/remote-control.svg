@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 150">
+<defs>
+  <linearGradient id="panel" x2=".65" y2="1"><stop stop-color="#aff4ff"/><stop offset="1" stop-color="#3095cf"/></linearGradient>
+  <linearGradient id="arrow" x2="1" y2="1"><stop stop-color="white"/><stop offset="1" stop-color="#9cf6ff"/></linearGradient>
+</defs>
+<g transform="rotate(-9 82 70)">
+  <path fill="#257596" d="M73 93h17l5 28H69z"/><rect x="49" y="119" width="65" height="8" rx="4" fill="url(#panel)"/>
+  <rect x="17" y="28" width="130" height="86" rx="12" fill="#194b80"/>
+  <rect x="17" y="23" width="130" height="86" rx="12" fill="url(#panel)"/>
+  <rect x="24" y="30" width="116" height="71" rx="7" fill="#173258"/>
+  <path fill="#2d5a86" d="M24 46h116v48q0 7-7 7H31q-7 0-7-7z"/>
+  <path stroke="#9aeaff" stroke-width="5" stroke-linecap="round" d="M34 38h.5m8 0h.5m8 0h.5"/>
+  <path stroke="#5892b2" stroke-width="6" stroke-linecap="round" d="M38 60h37M38 72h25M38 84h41"/>
+</g>
+<g transform="rotate(-12 121 94)"><path d="m98 62 57 41-24 3 13 23-13 6-14-23-18 17z" fill="#083a5a"/><path d="m98 56 57 41-24 3 13 23-13 6-14-23-18 17z" fill="url(#arrow)"/></g>
+</svg>

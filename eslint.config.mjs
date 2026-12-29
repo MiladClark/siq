@@ -20,6 +20,7 @@ const config = [
       "**/next-env.d.ts",
       "**/audio-worklets/*.js",
       "apps/web/public/live-preview/**",
+      "apps/web/public/activities/*/dist/**",
     ],
   },
   { files: ["**/*.jsx"] },

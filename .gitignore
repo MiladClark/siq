@@ -70,3 +70,8 @@ imam-reza-shrine-muqarnas-2k.png
 skills-lock.json
 components.json
 .local-test-account-2.json
+
+/apps/web/public/activities/fonts/
+/apps/web/public/activities/siqammon/dist/
+/apps/web/public/activities/siqhokm/dist/
+/apps/web/public/activities/siqpoker/dist/

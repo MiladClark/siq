@@ -36,8 +36,7 @@ const releaseDir = resolve(targetDir, "release");
 const nsisDir = resolve(releaseDir, "bundle", "nsis");
 const nsisEntries = await readdir(nsisDir).catch(() => []);
 const nsisSourceName =
-  nsisEntries.find((n) => n.endsWith("-setup.exe") && n.includes(version)) ??
-  nsisEntries.find((n) => n.endsWith("-setup.exe"));
+  nsisEntries.find((n) => n.endsWith("-setup.exe") && n.includes(`_${version}_`));
 
 const explicitExe = flag("--exe") ? resolve(flag("--exe")) : null;
 const source = explicitExe ?? (nsisSourceName ? resolve(nsisDir, nsisSourceName) : null);
@@ -45,6 +44,11 @@ if (!source || !(await stat(source).catch(() => null))) {
   throw new Error(
     `No NSIS installer found at ${nsisDir}. Run "pnpm desktop:build" first (portable builds are discontinued).`
   );
+}
+
+const bytes = (await stat(source)).size;
+if (bytes > 70_000_000) {
+  throw new Error(`Installer exceeds the 70 MB budget (${bytes} bytes). Check desktop assets before publishing.`);
 }
 
 // Refuse a stale binary: the exe's own version resource must match tauri.conf.json

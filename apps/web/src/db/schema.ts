@@ -1,4 +1,5 @@
 import {
+  bigint,
   boolean,
   index,
   integer,
@@ -220,6 +221,45 @@ export const channelMusic = pgTable("channel_music", {
   revision: integer("revision").notNull(),
   state: jsonb("state").$type<MusicState>().notNull(),
 });
+
+export const pokerProfiles = pgTable("poker_profiles", {
+  userId: uuid("user_id").primaryKey().references(() => users.id, { onDelete: "cascade" }),
+  balance: bigint("balance", {mode:"number"}).notNull().default(10000),
+  reserved: bigint("reserved", {mode:"number"}).notNull().default(0),
+  hands: integer("hands").notNull().default(0),
+  wins: integer("wins").notNull().default(0),
+  biggestWin: bigint("biggest_win", {mode:"number"}).notNull().default(0),
+  coins: bigint("coins", {mode:"number"}).notNull().default(0),
+  earned: bigint("earned", {mode:"number"}).notNull().default(0),
+  exchangeNo: integer("exchange_no").notNull().default(0),
+  transactions: jsonb("transactions").$type<{kind:"win"|"gift"|"exchange";amount:number;at:string;game?:string;name?:string}[]>().notNull().default([]),
+  refillAt: timestamp("refill_at", {withTimezone:true}),
+  history: jsonb("history").$type<{amount:number;at:string;balance:number}[]>().notNull().default([]),
+});
+
+export const channelGames = pgTable(
+  "channel_games",
+  {
+    instanceId: uuid("instance_id").defaultRandom().notNull(),
+    seatExpiry: jsonb("seat_expiry").$type<Record<string, number>>().notNull().default({}),
+    preview: jsonb("preview").$type<{ at: number; fromId: string; data: object }>(),
+    serverId: uuid("server_id").references(() => servers.id, { onDelete: "cascade" }),
+    slot: integer("slot"),
+    channelId: uuid("channel_id").references(() => channels.id, { onDelete: "cascade" }),
+    gameId: varchar("game_id", { length: 48 }).notNull(),
+    roomSid: text("room_sid"),
+    revision: integer("revision").notNull().default(0),
+    status: varchar("status", { length: 16 }).notNull().default("lobby"),
+    hostUserId: uuid("host_user_id").references(() => users.id, { onDelete: "set null" }),
+    state: jsonb("state").$type<Record<string, unknown>>().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex("channel_games_instance_idx").on(table.instanceId),
+    uniqueIndex("channel_games_server_slot_idx").on(table.serverId, table.gameId, table.slot),
+    index("channel_games_channel_status_idx").on(table.channelId, table.status),
+  ]
+);
 
 export const siqotifyProfiles = pgTable("siqotify_profiles", {
   userId: uuid("user_id")

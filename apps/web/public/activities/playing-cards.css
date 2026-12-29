@@ -1,0 +1,26 @@
+/* One sheet with two faces. Keep the shadow on the sheet only. */
+.paper,.front,.back{position:absolute;display:block;inset:0;border-radius:5% / 3.57%;pointer-events:none}
+.paper{transform-style:preserve-3d;box-shadow:0 3px 7px #050a153d;transition:box-shadow .24s,filter .22s}
+.front,.back{backface-visibility:hidden;overflow:hidden}
+.front{background:#fff}
+.front svg{display:block}
+.front svg>rect[width="239"][height="335"]{stroke:none}
+.front::after{content:"";position:absolute;inset:0;background:linear-gradient(125deg,#fff2,transparent 48%,#9960110b)}
+.paper .back{transform:rotateY(180deg)}
+@keyframes surface-in{from{opacity:0;translate:0 10px}}
+@keyframes soft-in{from{opacity:0;scale:.96}}
+@keyframes shade-in{from{opacity:0}}
+@media(prefers-reduced-motion:no-preference){
+  .home,.lobby,.play,.game{animation:surface-in .36s var(--ease)}
+  .toast,.tag,.payout,.summary,.lobbySeat,.tableRow,.row,.prompt,.desc,.actions,.dock>.moves,.waiting{
+    animation:surface-in .24s var(--ease) backwards
+  }
+  .call,.result,dialog[open]{animation:soft-in .26s var(--ease)}
+  dialog[open]::backdrop{animation:shade-in .23s ease-out}
+  dialog{--dialog-exit:1}
+  dialog[data-closing] .panel{pointer-events:none}
+  dialog[data-closing]::backdrop{animation:shade-in .15s ease-in reverse forwards}
+  button:not(.held){transition:scale .16s var(--ease),transform .18s var(--ease),background-color .22s,color .22s,filter .2s,opacity .18s,box-shadow .22s}
+  button:not(.held):enabled:active{scale:.97;transition-duration:.1s}
+  .front,.badge,.identity,.hole{transition:opacity .24s,box-shadow .3s,filter .25s,translate .3s var(--ease)}
+}

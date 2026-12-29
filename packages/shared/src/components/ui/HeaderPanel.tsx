@@ -10,7 +10,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 
-export type HeaderPanelKind = "search" | "pins" | "notifications" | "invite" | "voice";
+export type HeaderPanelKind = "search" | "pins" | "notifications" | "invite" | "voice" | "activities";
 
 /*
  * Header panels are glass popovers anchored to their trigger
@@ -96,7 +96,7 @@ export function HeaderPanel({
       placement.maxHeight = Math.max(200, anchor.top - GAP - MARGIN);
     } else {
       placement.top = anchor.bottom + GAP;
-      placement.right = Math.max(MARGIN, viewport.w - anchor.right);
+      placement.right = Math.max(MARGIN, Math.min(viewport.w - anchor.right, kind === "activities" ? viewport.w - 320 - MARGIN : viewport.w));
       placement.maxHeight = Math.max(220, viewport.h - anchor.bottom - GAP - MARGIN);
     }
   } else {

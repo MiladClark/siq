@@ -79,7 +79,7 @@ import {
 import type { FriendsTab } from "@siq/shared/components/dm/FriendsHubView";
 import { IncomingCallPopup } from "@siq/shared/components/dm/IncomingCallPopup";
 import { AnimatedIconButton } from "@siq/shared/components/ui/AnimatedIcon";
-import type { HeaderPanelKind } from "@siq/shared/components/ui/HeaderPanel";
+import { HeaderPanel, type HeaderPanelKind } from "@siq/shared/components/ui/HeaderPanel";
 import {
   PhoneIcon,
   UserPlusIcon,
@@ -107,7 +107,10 @@ import { ConnectionStatusButton, VoicePing } from "@siq/shared/components/voice/
 import { useVoice, VoiceProvider } from "@siq/shared/components/voice/VoiceProvider";
 import { ChannelNowPlaying, MusicDock, MusicPanel } from "../music/ChannelMusic";
 import { useChannelMusic } from "../music/useChannelMusic";
-import { installPlugin, requestMemoryTrim, useInstalledPlugins } from "@siq/shared/lib/plugins";
+import { fetchPluginCatalog, installPlugin, requestMemoryTrim, useInstalledPlugins, type PluginCatalogEntry } from "@siq/shared/lib/plugins";
+import { useChannelActivities } from "@siq/shared/lib/channel-activities";
+import { ActivityIcon, ChannelActivityDock } from "@siq/shared/components/plugins/ChannelActivityDock";
+import { RemotePluginHost } from "@siq/shared/components/plugins/RemotePluginHost";
 import {
   readGameActivityEnabled,
   useGameActivityScanner,
@@ -494,6 +497,28 @@ function WorkspaceInner({
   const isRemoteControlInstalled = isPluginInstalled("remote-control");
   const isCosmeticsInstalled = isPluginInstalled("cosmetics-pack");
   const [rcAllowRequests, setRcAllowRequests] = useRcAllowRequests();
+  const [pluginCatalog, setPluginCatalog] = useState<PluginCatalogEntry[]>([]);
+  const [activeRemoteSession, setActiveRemoteSession] = useState<{
+    pluginId: string;
+    channelId: string;
+    channelName: string;
+    serverId: string;
+  } | null>(null);
+  const [activityMembers, setActivityMembers] = useState(false);
+  const { activities: channelActivities, refresh: refreshActivities } = useChannelActivities();
+  useEffect(() => {
+    if (activeRemoteSession && !isPluginInstalled(activeRemoteSession.pluginId)) setActiveRemoteSession(null);
+  }, [activeRemoteSession, isPluginInstalled]);
+  const pluginCatalogById = useMemo(
+    () => new Map(pluginCatalog.map((entry) => [entry.id, entry])),
+    [pluginCatalog]
+  );
+  useEffect(() => {
+    const load = () => void fetchPluginCatalog().then(setPluginCatalog).catch(() => {});
+    load();
+    window.addEventListener("focus", load);
+    return () => window.removeEventListener("focus", load);
+  }, []);
   const [gameActivityEnabled, setGameActivityEnabled] = useState(true);
   useEffect(() => {
     setGameActivityEnabled(readGameActivityEnabled());
@@ -1199,6 +1224,73 @@ function WorkspaceInner({
       notifyOs({ title: payload.title, body: cleanMsg, tag: payload.os, route: payload.os });
     }
   }, [notifyOs]);
+
+  const openRemotePlugin = useCallback(
+    async (
+      pluginId: string,
+      target?: { serverId: string }
+    ) => {
+      const entry = pluginCatalogById.get(pluginId);
+      const runtime = entry?.runtime ?? installedPlugins.find((p) => p.id === pluginId)?.runtime;
+      const resolvedServerId = target?.serverId ?? (runtime?.requiresVoiceChannel ? voice.activeChannel?.serverId : activeServer?.id);
+      if (activeRemoteSession?.serverId === resolvedServerId && activeRemoteSession?.pluginId === pluginId) return;
+      const server = servers.find(s => s.id === resolvedServerId);
+      const fallback = runtime?.requiresVoiceChannel ? voice.activeChannel : server?.id === activeServer?.id ? activeChannel : undefined;
+      const resolvedChannelId = fallback?.id ?? pickInitialChannelId(server, user.id);
+      const resolvedChannelName = fallback?.name ?? server?.channels.find(c => c.id === resolvedChannelId)?.name ?? "";
+      if (runtime?.requiresVoiceChannel && (!voice.activeChannel || resolvedChannelId !== voice.activeChannel.id)) {
+        pushSystemNotification({ kind: "warning", title: entry?.name || pluginId, message: "Join the voice channel first." });
+        return;
+      }
+      if (!resolvedServerId || !server) {
+        pushSystemNotification({
+          kind: "warning",
+          title: entry?.name || pluginId,
+          message: "Join a server first to start this game.",
+        });
+        return;
+      }
+      if (!isPluginInstalled(pluginId)) {
+        try {
+          await installPlugin(pluginId);
+        } catch (err) {
+          pushSystemNotification({
+            kind: "error",
+            title: "Plugin Install Failed",
+            message: err instanceof Error ? err.message : "Could not install plugin.",
+          });
+          return;
+        }
+      }
+      setViewMode("server");
+      setActiveServerId(resolvedServerId);
+      if (resolvedChannelId) setSelectedChannelId(resolvedChannelId);
+      setMobileMenuOpen(false);
+      setMobileMembersOpen(false);
+      setIsStageMaximized(false);
+      setActivityMembers(false);
+      setChatId(null);
+      setMusicOpen(false);
+      setActiveRemoteSession({
+        pluginId,
+        channelId: resolvedChannelId ?? "",
+        channelName: resolvedChannelName,
+        serverId: resolvedServerId,
+      });
+    },
+    [
+      activeChannel,
+      activeServer,
+      activeRemoteSession,
+      servers,
+      user.id,
+      installedPlugins,
+      isPluginInstalled,
+      pluginCatalogById,
+      pushSystemNotification,
+      voice.activeChannel,
+    ]
+  );
 
   // Friend requests and accepted requests, spotted between presence polls
   const announceFriendChangesRef = useRef<((prev: FriendItem[], next: FriendItem[]) => void) | null>(null);
@@ -3187,7 +3279,14 @@ function WorkspaceInner({
     myServerPermissions.createInvites;
   const isPluginsOpen = viewMode === "plugins";
   const baseViewMode: "home" | "server" = isPluginsOpen ? prevViewModeRef.current : viewMode;
-  const voiceChat = baseViewMode === "server" && activeChannel?.type === "voice" && !isStageMaximized;
+  const channelGames = pluginCatalog.filter((entry) => entry.kind === "game" && entry.runtime?.kind === "remote-iframe");
+  const activityVisible = !!activeRemoteSession && baseViewMode === "server" &&
+    activeRemoteSession.serverId === activeServer?.id;
+  // Moving between channels in this server leaves the same game frame mounted.
+  useEffect(() => {
+    if (activeRemoteSession && !activityVisible) setActiveRemoteSession(null);
+  }, [activeRemoteSession, activityVisible]);
+  const voiceChat = baseViewMode === "server" && (activeChannel?.type === "voice" || activityVisible) && !isStageMaximized;
   const chatOpen = voiceChat && chatId === activeChannel?.id && !musicOpen;
   useEffect(() => {
     setChatId(null);
@@ -3207,7 +3306,7 @@ function WorkspaceInner({
     setChatId(chatOpen ? null : activeChannel.id);
   };
   const showMembersRail =
-    baseViewMode === "server" && appPrefs.showMembersSidebar && !isStageMaximized && !chatOpen;
+    baseViewMode === "server" && (activityVisible ? activityMembers : appPrefs.showMembersSidebar) && !isStageMaximized && !chatOpen;
   useEffect(() => {
     if (!showMembersRail) setMobileMembersOpen(false);
   }, [showMembersRail]);
@@ -4303,6 +4402,21 @@ function WorkspaceInner({
                 },
               };
             }
+            const catalogEntry = pluginCatalogById.get(plugin.id);
+            const runtime = catalogEntry?.runtime ?? plugin.runtime;
+            if (runtime?.kind === "remote-iframe") {
+              const isRunning = channelActivities.some((a) => a.gameId === plugin.id && a.serverId === activeServer?.id);
+              return {
+                id: plugin.id,
+                label: runtime.shortLabel || plugin.name || plugin.id,
+                active: activityVisible && activeRemoteSession?.pluginId === plugin.id,
+                playing: isRunning,
+                icon: <ActivityIcon runtime={runtime} size={24} />,
+                onSelect: () => {
+                  if (!activityVisible || activeRemoteSession.pluginId !== plugin.id) void openRemotePlugin(plugin.id);
+                },
+              };
+            }
             return {
               id: plugin.id,
               label: plugin.name || plugin.id,
@@ -4867,6 +4981,17 @@ function WorkspaceInner({
           >
           {!voice.activeChannel && <MobileInstall />}
           <div className="siq-dock-shell">
+          <ChannelActivityDock
+            userId={user.id}
+            activities={channelActivities.filter((a) => (baseViewMode === "home" || a.serverId === activeServer?.id) &&
+              !(activityVisible && a.gameId === activeRemoteSession?.pluginId && a.serverId === activeRemoteSession.serverId))}
+            catalogById={pluginCatalogById}
+            onOpenActivity={(activity) =>
+              void openRemotePlugin(activity.gameId, {
+                serverId: activity.serverId,
+              })
+            }
+          />
           {isSiqotifyInstalled && baseViewMode === "server" && <MusicDock music={music} open={() => openMusic()} />}
           <AnimatePresence>
             {isVoiceConnected && voice.activeChannel && (
@@ -5305,6 +5430,39 @@ function WorkspaceInner({
                 {renderDesktopDownload()}
 
 
+                {activeChannel && channelGames.length > 0 && (
+                  <>
+                    <button type="button" className="siq-icon-btn" title="Server games" aria-label="Server games"
+                      data-header-trigger="activities" aria-expanded={headerPanel === "activities"}
+                      aria-controls="workspace-header-activities" onClick={() => toggleHeaderPanel("activities")}>
+                      <Gamepad2 size={19} />
+                    </button>
+                    {headerPanel === "activities" && (
+                      <HeaderPanel kind="activities" label="Server games" style={{ width: "min(320px, calc(100vw - 24px))" }}>
+                        <div className="overflow-y-auto p-2">
+                          <h2 className="px-2 py-2 text-sm font-bold">Server games</h2>
+                          {channelGames.map((game) => {
+                            const tableCount = channelActivities.filter(a => a.serverId === activeServer?.id && a.gameId === game.id).length;
+                            const action = !isPluginInstalled(game.id) ? "Install & play" : tableCount ? "Open" : "Play";
+                            return (
+                              <button key={game.id} type="button" className="flex w-full items-center gap-3 rounded-xl p-2 text-left hover:bg-[var(--siq-fill-2)]"
+                                onClick={() => { closeHeaderPanel(); void openRemotePlugin(game.id); }}>
+                                <ActivityIcon runtime={game.runtime} size={44} />
+                                <span className="min-w-0 flex-1">
+                                  <strong className="block truncate text-sm">{game.name}</strong>
+                                  <span className="block truncate text-xs text-zinc-400">
+                                    {tableCount ? tableCount + (tableCount === 1 ? " table" : " tables") : activeServer?.name}
+                                  </span>
+                                </span>
+                                <span className="siq-cta rounded-lg px-3 py-2 text-xs font-bold">{action}</span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </HeaderPanel>
+                    )}
+                  </>
+                )}
                 {voiceChat && (
                   <button type="button" className="siq-icon-btn" title="Channel chat" aria-label="Channel chat"
                     aria-pressed={chatOpen} aria-controls="voice-channel-chat" onClick={toggleChat}>
@@ -5318,7 +5476,8 @@ function WorkspaceInner({
                     closeHeaderPanel();
                     if (musicOpen) closeMusic();
                     setChatId(null);
-                    updateAppPrefs({ showMembersSidebar: musicOpen || !showMembersRail });
+                    if (activityVisible) setActivityMembers(musicOpen || !showMembersRail);
+                    else updateAppPrefs({ showMembersSidebar: musicOpen || !showMembersRail });
                   }}>
                   <Users size={17} />
                 </button>
@@ -5433,7 +5592,31 @@ function WorkspaceInner({
         })()}
         </AnimatePresence>
         <div ref={viewportRef} className="flex min-h-0 min-w-0 flex-1 select-text">
-          {baseViewMode === "home" && homeView === "friends" ? (
+          {activityVisible && (() => {
+            const installedEntry = installedPlugins.find((p) => p.id === activeRemoteSession.pluginId);
+            const catalogEntry = pluginCatalogById.get(activeRemoteSession.pluginId);
+            const runtime = catalogEntry?.runtime ?? installedEntry?.runtime;
+            if (!runtime || runtime.kind !== "remote-iframe") return null;
+            return (
+              <RemotePluginHost
+                key={activeRemoteSession.pluginId + "/" + activeRemoteSession.serverId}
+                onChange={refreshActivities}
+                pluginId={activeRemoteSession.pluginId}
+                pluginName={catalogEntry?.name || installedEntry?.name || activeRemoteSession.pluginId}
+                runtime={runtime}
+                channelId={activeRemoteSession.channelId}
+                channelName={activeRemoteSession.channelName}
+                serverId={activeRemoteSession.serverId}
+                serverName={activeServer?.name ?? ""}
+                user={user}
+                onClose={() => setActiveRemoteSession(null)}
+                onNotify={(title, message) =>
+                  pushSystemNotification({ kind: "info", title, message })
+                }
+              />
+            );
+          })()}
+          {activityVisible ? null : baseViewMode === "home" && homeView === "friends" ? (
             <>
               <FriendsHubView
                 currentUser={user}
@@ -5839,7 +6022,7 @@ function WorkspaceInner({
               borderRadius: "var(--workspace-radius)",
               background: "var(--siq-content-bg, var(--siq-content))",
             }}
-            className="absolute inset-y-0 right-0 left-0 z-[25] flex flex-col overflow-hidden border border-[var(--siq-hairline)] shadow-[0_24px_64px_rgba(0,0,0,0.45)] md:left-[var(--workspace-tab-width)]"
+            className="absolute inset-y-0 right-0 left-0 z-[25] flex flex-col overflow-hidden shadow-[0_24px_64px_rgba(0,0,0,0.45)] md:left-[var(--workspace-tab-width)]"
           >
             <div
               className="siq-workspace-header"
@@ -5886,6 +6069,8 @@ function WorkspaceInner({
             <div className="flex min-h-0 min-w-0 flex-1 select-text">
               <PluginsHubView
                 installed={installedPlugins}
+                onCatalog={setPluginCatalog}
+                onOpenRemotePlugin={(plugin) => void openRemotePlugin(plugin.id)}
                 onOpenSiqotify={() => {
                   if (activeServerId) {
                     setViewMode("server");

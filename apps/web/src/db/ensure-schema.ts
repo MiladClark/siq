@@ -302,6 +302,51 @@ export async function ensureAppSchema(): Promise<void> {
       )
     `);
     await db.execute(sql`
+      CREATE TABLE IF NOT EXISTS channel_games (
+        channel_id UUID NOT NULL REFERENCES channels(id) ON DELETE CASCADE,
+        game_id VARCHAR(48) NOT NULL,
+        room_sid TEXT NOT NULL,
+        revision INTEGER NOT NULL DEFAULT 0,
+        status VARCHAR(16) NOT NULL DEFAULT 'lobby',
+        host_user_id UUID REFERENCES users(id) ON DELETE SET NULL,
+        state JSONB NOT NULL,
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+      )
+    `);
+    await db.execute(sql`
+      ALTER TABLE channel_games
+        ADD COLUMN IF NOT EXISTS instance_id UUID NOT NULL DEFAULT gen_random_uuid(),
+        ADD COLUMN IF NOT EXISTS seat_expiry JSONB NOT NULL DEFAULT '{}'::jsonb,
+        ADD COLUMN IF NOT EXISTS preview JSONB,
+        ADD COLUMN IF NOT EXISTS server_id UUID REFERENCES servers(id) ON DELETE CASCADE,
+        ADD COLUMN IF NOT EXISTS slot INTEGER,
+        ALTER COLUMN channel_id DROP NOT NULL,
+        ALTER COLUMN room_sid DROP NOT NULL
+    `);
+    await db.execute(
+      sql`CREATE UNIQUE INDEX IF NOT EXISTS channel_games_instance_idx ON channel_games(instance_id)`
+    );
+    await db.execute(
+      sql`CREATE UNIQUE INDEX IF NOT EXISTS channel_games_server_slot_idx ON channel_games(server_id, game_id, slot)`
+    );
+    // Convert legacy channel tables once, keeping their instance IDs and state.
+    await db.execute(sql`
+      WITH legacy AS (
+        SELECT g.instance_id, c.server_id,
+          row_number() OVER (PARTITION BY c.server_id, g.game_id ORDER BY g.updated_at DESC, g.instance_id) AS slot
+        FROM channel_games g JOIN channels c ON g.channel_id = c.id
+        WHERE g.server_id IS NULL AND c.server_id IS NOT NULL
+      )
+      UPDATE channel_games g SET server_id = l.server_id, slot = l.slot, channel_id = NULL, room_sid = NULL
+      FROM legacy l WHERE g.instance_id = l.instance_id AND g.server_id IS NULL
+    `);
+    await db.execute(
+      sql`DROP INDEX IF EXISTS channel_games_channel_game_idx`
+    );
+    await db.execute(
+      sql`CREATE INDEX IF NOT EXISTS channel_games_channel_status_idx ON channel_games(channel_id, status)`
+    );
+    await db.execute(sql`
       CREATE TABLE IF NOT EXISTS siqotify_profiles (
         user_id UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
         external_id TEXT NOT NULL UNIQUE,

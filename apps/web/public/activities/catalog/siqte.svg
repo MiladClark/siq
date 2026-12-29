@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 150">
+<defs>
+  <linearGradient id="frame" x2=".86" y2="1"><stop stop-color="#e1c1ff"/><stop offset="1" stop-color="#6e70d2"/></linearGradient>
+  <g id="ivory"><circle cy="3" r="10" fill="#be8d6b"/><circle r="10" fill="#ffeecb"/><circle r="6.7" fill="none" stroke="#dcb797"/></g>
+  <g id="night"><circle cy="3" r="10" fill="#121439"/><circle r="10" fill="#6463ca"/><circle r="6.7" fill="none" stroke="#302e87"/></g>
+  <g id="points"><path fill="#e8b4a1" d="M0 0h17L8.5 31zm34 0h17l-8.5 31zm34 0h17l-8.5 31zM102 0h17l-8.5 31z"/><path fill="#8685e6" d="M17 0h17l-8.5 31zm34 0h17l-8.5 31zm34 0h17l-8.5 31zM119 0h17l-8.5 31z"/></g>
+</defs>
+<g transform="rotate(-13 90 75)">
+<rect x="15" y="33" width="150" height="98" rx="10" fill="#403581"/><rect x="15" y="25" width="150" height="98" rx="10" fill="url(#frame)"/>
+<rect x="22" y="32" width="136" height="84" rx="4" fill="#232253"/>
+<use href="#points" x="22" y="32"/><use href="#points" transform="translate(158 116) rotate(180)"/>
+<path stroke="#958fee" stroke-width="6" d="M90 25v98"/>
+<use href="#ivory" x="35" y="45"/><use href="#ivory" x="35" y="66"/><use href="#ivory" x="35" y="87"/>
+<use href="#night" x="70" y="103"/><use href="#night" x="70" y="82"/>
+<use href="#night" x="143" y="45"/><use href="#night" x="143" y="66"/>
+<use href="#ivory" x="108" y="103"/>
+</g>
+<g transform="rotate(13 137 110)"><rect x="117" y="96" width="38" height="37" rx="9" fill="#9881c6"/><rect x="117" y="92" width="38" height="37" rx="9" fill="#f5ecff"/><g fill="#3f256e"><circle cx="127" cy="101" r="3.5"/><circle cx="136" cy="110" r="3.5"/><circle cx="145" cy="119" r="3.5"/></g></g>
+</svg>
