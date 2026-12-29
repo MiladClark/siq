@@ -27,9 +27,10 @@ function visiblePreview(preview: Table["preview"], userId: string) {
 
 async function handle(req: Request) {
   const params = new URL(req.url).searchParams;
-  const gameId = params.get("game") ?? "";
-  const game = games.get(gameId);
-  if (!game) return fail("Unsupported game.", 404);
+  const plugin = params.get("game") ?? "";
+  const hub = plugin === "siqgames";
+  let errorGame = games.get(plugin);
+  if (!hub && !errorGame) return fail("Unsupported game.", 404);
   const uuid = z.string().uuid();
   const serverId = uuid.safeParse(params.get("server")).data;
   if (!serverId) return fail("Invalid server.", 400);
@@ -47,15 +48,19 @@ async function handle(req: Request) {
     // Watching does not renew a seat or run the game clock.
     if (params.has("preview")) {
       const instance = uuid.safeParse(params.get("instance")).data;
-      if (!game.preview || !instance) return fail("Invalid preview.", 400);
+      if (!instance) return fail("Invalid preview.", 400);
       const [table] = await db.select({
+        gameId: channelGames.gameId,
         revision: channelGames.revision, preview: channelGames.preview,
         ...(write ? { state: channelGames.state } : {}),
       }).from(channelGames).innerJoin(serverMembers, eq(channelGames.serverId, serverMembers.serverId))
         .where(and(eq(serverMembers.userId, user.id), eq(channelGames.serverId, serverId),
-          eq(channelGames.gameId, gameId), eq(channelGames.instanceId, instance),
+          hub ? undefined : eq(channelGames.gameId, plugin), eq(channelGames.instanceId, instance),
           sql`(${channelGames.seatExpiry} ->> ${user.id}::text)::bigint > ${Date.now()}`));
       if (!table) return fail("No active seat.", 403);
+      const game = games.get(table.gameId);
+      errorGame = game;
+      if (!game?.preview) return fail("Invalid preview.", 400);
       if (!write) return reply({ revision: table.revision, preview: visiblePreview(table.preview, user.id) });
       const body = await req.json().catch(() => null);
       if (!table.state || body?.revision !== table.revision) return conflict();
@@ -66,40 +71,86 @@ async function handle(req: Request) {
         .where(and(eq(channelGames.instanceId, instance), eq(channelGames.revision, table.revision)));
       return reply({ ok: true });
     }
+    // 1.0.8 pins the host URL to a single plugin. Commands carry the chosen
+    // game, while polls and the host's final leave carry only an instance ID.
     const input = write ? z.object({
-      revision: z.number().int().nonnegative(), instanceId: uuid.optional(), command: game.command,
+      revision: z.number().int().nonnegative(), instanceId: uuid.optional(),
+      command: z.object({action:z.string(),gameId:z.string().optional()}).passthrough(),
     }).safeParse(await req.json().catch(() => null)).data : undefined;
     if (write && !input) return fail("Invalid game command.", 400);
-    const command = input?.command;
-    const create = command?.action === "create";
-    const exchange = gameId === "siqpoker" ? exchangeCommand.safeParse(command).data : undefined;
-    const standings = gameId === "siqpoker" && command?.action === "standings";
     const instanceId = write ? input?.instanceId : params.get("instance") ?? undefined;
-    if ((instanceId && !uuid.safeParse(instanceId).success) || (write && (create || !!exchange || standings) === !!instanceId)) {
-      return fail("Invalid table.", 400);
-    }
+    if (instanceId !== undefined && !uuid.safeParse(instanceId).success) return fail("Invalid table.",400);
+    const action = input?.command.action;
+    const directory = hub && !instanceId && (!write || action === "exchange" || action === "standings");
+    const selected = hub ? input?.command.gameId : plugin;
+    if (selected !== undefined && !games.has(selected)) return fail("Unsupported game.",400);
+    if (hub && write && !selected && !(instanceId && action === "leave")) return fail("Choose a game.",400);
+    if (directory && write && selected !== "siqpoker") return fail("Invalid game command.",400);
 
     // A seat belongs to a server table. Channel selection grants no access.
     const freeChips = sql<number>`coalesce((select balance-reserved from poker_profiles where user_id=${user.id}),10000)`.mapWith(Number);
     // Betting moves chips within the reservation. Only buy-ins and gifts
     // need a fresh availability read after the table write.
-    const changesFunds = command && ["create","join","rebuy","gift"].includes(command.action);
+    const changesFunds = action && ["create","join","rebuy","gift"].includes(action);
     const matches = await db.select({ row: channelGames,
-      ...(gameId === "siqpoker" && instanceId && !changesFunds ? { available: freeChips } : {}),
-      ...(gameId !== "siqpoker" && !instanceId && !write ? {
+      ...((!selected || selected === "siqpoker") && instanceId && !changesFunds ? { available: freeChips } : {}),
+      ...(!hub && selected !== "siqpoker" && !instanceId && !write ? {
         coins:sql<number>`coalesce((select coins from poker_profiles where user_id=${user.id}),0)`.mapWith(Number)
       } : {}),
     }).from(serverMembers)
       .leftJoin(channelGames, and(eq(channelGames.serverId, serverMembers.serverId),
-        eq(channelGames.gameId, gameId), instanceId ? eq(channelGames.instanceId, instanceId) : undefined))
+        !directory && selected ? eq(channelGames.gameId, selected) : undefined,
+        instanceId ? eq(channelGames.instanceId, instanceId) : undefined))
       .where(and(eq(serverMembers.serverId, serverId), eq(serverMembers.userId, user.id)));
     if (!matches.length) return fail("No server access.", 403);
-    const tables = [];
+    const gameId = selected ?? matches[0].row?.gameId;
+    const game = gameId ? games.get(gameId) : undefined;
+    errorGame = game;
+    if (instanceId && !game) return reply({ exists: false, seated: false });
+    const command = input && game?.command.safeParse(input.command).data;
+    if (write && !command) return fail("Invalid game command.", 400);
+    const create = command?.action === "create";
+    const exchange = gameId === "siqpoker" ? exchangeCommand.safeParse(command).data : undefined;
+    const standings = gameId === "siqpoker" && command?.action === "standings";
+    if (write && (create || !!exchange || standings) === !!instanceId) return fail("Invalid table.",400);
+    const tables: Table[] = [];
     for (const match of matches) {
       if (!match.row) continue;
-      const live = await liveTable(match.row, game);
+      const tableGame = games.get(match.row.gameId);
+      if (!tableGame) continue;
+      const live = await liveTable(match.row, tableGame);
       if (live) tables.push(live);
     }
+    if (!instanceId && (!write || exchange || standings)) {
+      let wallet;
+      if (exchange) {
+        const { coins, sequence } = exchange;
+        const [receipt] = await db.update(pokerProfiles).set({
+          coins: sql`${pokerProfiles.coins} - ${coins}`,
+          balance: sql`${pokerProfiles.balance} + ${coins * 10}`,
+          exchangeNo: sequence + 1,
+          transactions: sql`(jsonb_build_array(jsonb_build_object('kind','exchange','at',now(),
+            'amount',${coins}::bigint)) || ${pokerProfiles.transactions}) - 20`,
+        }).where(and(eq(pokerProfiles.userId,user.id),eq(pokerProfiles.exchangeNo,sequence),
+          gte(pokerProfiles.coins,coins))).returning();
+        if (!receipt) return fail("Check coin balance",422);
+        wallet = receipt;
+      } else if (hub || gameId === "siqpoker") {
+        [wallet] = await db.select().from(pokerProfiles).where(eq(pokerProfiles.userId,user.id));
+      }
+      const leaders = standings ? await db.select({ name:users.displayName, earned:pokerProfiles.earned })
+        .from(serverMembers).innerJoin(users,eq(users.id,serverMembers.userId))
+        .innerJoin(pokerProfiles,eq(users.id,pokerProfiles.userId))
+        .where(and(eq(serverMembers.serverId,serverId),gt(pokerProfiles.earned,0)))
+        .orderBy(desc(pokerProfiles.earned),users.id).limit(5) : undefined;
+      return reply({
+        menu: true, limit: TABLE_LIMIT, coins:wallet?.coins ?? matches[0].coins ?? 0, leaders,
+        wallet: hub || gameId === "siqpoker" ? wallet : undefined,
+        tables: tables.map(t => ({...tableSummary(t, games.get(t.gameId)!), ...(hub ? {gameId:t.gameId} : {})}))
+          .sort((a, b) => (a.slot ?? 0) - (b.slot ?? 0)),
+      });
+    }
+    if (!gameId || !game) return fail("Unsupported game.", 404);
     const actor = { id: user.id, name: user.displayName, avatarUrl: user.avatarUrl, avatarColor: user.avatarColor };
     const seated = (state: object) => !!game.participants?.(state).some(p => p.id === user.id);
     const background = params.get("background") === "1";
@@ -116,35 +167,7 @@ async function handle(req: Request) {
     } : { exists: false, seated: false });
 
     const row = tables[0];
-    if (!command || !input || exchange || standings) {
-      if (!instanceId) {
-        let wallet;
-        if (exchange) {
-          const { coins, sequence } = exchange;
-          const [receipt] = await db.update(pokerProfiles).set({
-            coins: sql`${pokerProfiles.coins} - ${coins}`,
-            balance: sql`${pokerProfiles.balance} + ${coins * 10}`,
-            exchangeNo: sequence + 1,
-            transactions: sql`(jsonb_build_array(jsonb_build_object('kind','exchange','at',now(),
-              'amount',${coins}::bigint)) || ${pokerProfiles.transactions}) - 20`,
-          }).where(and(eq(pokerProfiles.userId,user.id),eq(pokerProfiles.exchangeNo,sequence),
-            gte(pokerProfiles.coins,coins))).returning();
-          if (!receipt) return fail("Check coin balance",422);
-          wallet = receipt;
-        } else if (gameId === "siqpoker") {
-          [wallet] = await db.select().from(pokerProfiles).where(eq(pokerProfiles.userId,user.id));
-        }
-        const leaders = standings ? await db.select({ name:users.displayName, earned:pokerProfiles.earned })
-          .from(serverMembers).innerJoin(users,eq(users.id,serverMembers.userId))
-          .innerJoin(pokerProfiles,eq(users.id,pokerProfiles.userId))
-          .where(and(eq(serverMembers.serverId,serverId),gt(pokerProfiles.earned,0)))
-          .orderBy(desc(pokerProfiles.earned),users.id).limit(5) : undefined;
-        return reply({
-          menu: true, limit: TABLE_LIMIT, coins:wallet?.coins ?? matches[0].coins ?? 0, leaders,
-          wallet: gameId === "siqpoker" ? wallet : undefined,
-          tables: tables.map(t => tableSummary(t, game)).sort((a, b) => (a.slot ?? 0) - (b.slot ?? 0)),
-        });
-      }
+    if (!command || !input) {
       if (!row) return result(null);
       if (seated(row.state)) await renewSeat(row, user.id, background);
       return result(row);
@@ -198,7 +221,7 @@ async function handle(req: Request) {
     // Voice rooms only accelerate refresh. Membership and storage are server-wide.
     const channelId = uuid.safeParse(params.get("channel")).data;
     if (channelId && isLiveKitConfigured()) {
-      const hint = { type: "siq-activity", serverId, gameId, instanceId: saved?.instanceId ?? instanceId, revision: saved?.revision };
+      const hint = { type: "siq-activity", serverId, gameId: "siqgames", instanceId: saved?.instanceId ?? instanceId, revision: saved?.revision };
       after(async () => {
         try {
           const [voice] = await db.select({ slug: channels.slug }).from(channels)
@@ -209,7 +232,7 @@ async function handle(req: Request) {
     }
     return result(saved);
   } catch (error) {
-    const message = game.error(error);
+    const message = errorGame?.error(error);
     if (message) return fail(message, 422);
     console.error("[games/session]", error);
     return fail("Cannot sync game session.", 503);

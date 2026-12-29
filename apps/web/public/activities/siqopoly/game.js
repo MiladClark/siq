@@ -149,7 +149,7 @@
   const sheet = document.querySelector("#sheet");
   const notice = document.querySelector("#toast");
   const reduced = matchMedia("(prefers-reduced-motion: reduce)");
-  let lang = "fa", sound = true, me, state, revision = -1, clockOffset = 0;
+  let lang = "fa", sound = true, hub = false, me, state, revision = -1, clockOffset = 0;
   let busy = false, moving = false, leaving = false, timer, toastTimer, audio, view, draft, queuedState;
   let trigger, throwStarted, menu, serverName, tableSlot;
   let preview, previewHeartbeat, remoteGhost, watching = false;
@@ -514,6 +514,7 @@
           <div class="menu-choices">
             ${own ? `<button class="btn primary" data-join="${esc(own.instanceId)}">${txt("Resume table","ادامهٔ میز")} ${own.slot}</button>` : buttons("create", txt("Create table","ساخت میز"), "primary", full)}
             ${full ? `<small role="status">${txt("All tables are full.","تمام میزها پره")}</small>` : ""}
+            ${hub ? ui("all_games", icon("cards") + txt("All games","همهٔ بازی‌ها"), "quiet") : ""}
             ${ui("exit_game", icon("exit") + txt("Exit game","خروج از بازی"), "quiet")}
           </div>
           ${controls(false)}
@@ -539,7 +540,7 @@
     return `<h2 id="sheet-title">${title}</h2>
       <p>${txt("Your seat will be released. Return to the main menu or exit the game?", "جایگاهت آزاد می‌شه. به منوی اصلی برمی‌گردی یا از بازی خارج می‌شی؟")}</p>
       <div class="exit-options">
-        ${ui("leave_table",icon("estate")+txt("Leave table · Main menu","خروج از میز و بازگشت به منو"),"primary")}
+        ${ui("leave_table",icon("estate")+(hub ? txt("All games","همهٔ بازی‌ها") : txt("Leave table · Main menu","خروج از میز و بازگشت به منو")),"primary")}
         ${ui("exit_game",icon("exit")+txt("Exit game","خروج از بازی"),"danger")}
         ${ui("dismiss",tr().cancel,"quiet")}
       </div>`;
@@ -1418,6 +1419,7 @@
     if (!button || button.disabled || button === historyToggle) return;
     const {act,ui:key,tile,bid} = button.dataset;
     if (key === "dismiss") { sheet.close(); return; }
+    if (key === "all_games" && hub && !state) { post("back"); return; }
     if (key === "exit_game") { post("close"); return; }
     if (key === "leave") { openSheet("leave"); return; }
     if (key === "leave_table") {
@@ -1632,6 +1634,7 @@
     const data = event.data;
     if (event.source !== parent || data?.source !== "siq-host") return;
     if (data.type === "init") {
+      hub = data.hub === true;
       me = data.user;
       serverName = data.server?.name || "";
       lang = data.preferences?.lang === "en" ? "en" : "fa";

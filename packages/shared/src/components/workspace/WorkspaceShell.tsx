@@ -491,13 +491,13 @@ function WorkspaceInner({
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const platform = useAppPlatform();
   const [mobileMembersOpen, setMobileMembersOpen] = useState(false);
-  const { installed: installedPlugins, isInstalled: isPluginInstalled } = useInstalledPlugins();
+  const [pluginCatalog, setPluginCatalog] = useState<PluginCatalogEntry[]>([]);
+  const { installed: installedPlugins, isInstalled: isPluginInstalled } = useInstalledPlugins(pluginCatalog);
   const isSiqotifyInstalled = isPluginInstalled("siqotify");
   const isGameActivityInstalled = isPluginInstalled("game-activity");
   const isRemoteControlInstalled = isPluginInstalled("remote-control");
   const isCosmeticsInstalled = isPluginInstalled("cosmetics-pack");
   const [rcAllowRequests, setRcAllowRequests] = useRcAllowRequests();
-  const [pluginCatalog, setPluginCatalog] = useState<PluginCatalogEntry[]>([]);
   const [activeRemoteSession, setActiveRemoteSession] = useState<{
     pluginId: string;
     channelId: string;

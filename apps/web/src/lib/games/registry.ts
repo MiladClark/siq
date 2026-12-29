@@ -33,5 +33,5 @@ export interface Game {
   closeAfter(state: object, action: string): boolean;
 }
 
-// Keys match the plugin manifest and existing channel_games rows.
+// Keys match the SiqGames selector and existing channel_games rows.
 export const games = new Map<string, Game>([["monopoly", siqopoly], ["siqammon", siqammon], ["siqhokm", siqhokm], ["siqpoker", siqpoker]]);

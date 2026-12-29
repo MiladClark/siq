@@ -258,7 +258,7 @@ function TableView({session,seat,t,busy,send}:Controls&{session:Session;seat:num
 }
 
 function App(){
-  const {profile,server,prefs,menu,session,busy,modal,show,error,audio,fa,t,send,prefer,post}=useCardGame<Menu,Session,Command>("siqpoker");
+  const {hub,profile,server,prefs,menu,session,busy,modal,show,error,audio,fa,t,send,prefer,post}=useCardGame<Menu,Session,Command>("siqpoker");
   const previous=useRef<Match|undefined>(undefined);
   useEffect(()=>{
     const s=session?.state, last=previous.current;
@@ -303,6 +303,9 @@ function App(){
   const tool=(label:string,icon:ReactNode,click:()=>void)=><button title={label} aria-label={label} onClick={click}>{icon}</button>;
   return <>
     <nav dir="ltr">
+      {hub&&!session&&<button className="all-games" disabled={busy} onClick={()=>post("back")} title={t("All games","همهٔ بازی‌ها")}>
+        <Icon id="undo"/><span>{t("All games","همهٔ بازی‌ها")}</span>
+      </button>}
       {tool(fa?"English":"فارسی",<Flag fa={!fa}/>,()=>prefer({lang:fa?"en":"fa"}))}
       {tool(t("How to play","راهنمای بازی"),<Icon id="help"/>,()=>show("help"))}
       {tool(prefs.sound?t("Mute","قطع صدا"):t("Sound on","فعال کردن صدا"),<Icon id={prefs.sound?"audio":"mute"}/>,()=>prefer({sound:!prefs.sound}))}
@@ -314,7 +317,7 @@ function App(){
     {session&&seat>=0&&<TableView {...{session,seat,t,busy,send}}/>}
     {modal==="exit"&&<Dialog title={t("Leave table","خروج از میز")} close={close}>
       <p>{t("Leaving folds your hand unless you are all in. Unplayed Master chips return to your wallet.","خروج وسط دست یعنی فولد، مگر اینکه آل‌این کرده باشی. چیپ‌های استفاده‌نشدهٔ مستر به کیف پولت برمی‌گردن")}</p>
-      <button className="primary" disabled={busy} onClick={()=>send({action:"leave"})}>{t("Back to menu","برگشت به منو")}</button>
+      <button className="primary" disabled={busy} onClick={()=>send({action:"leave"})}>{hub?t("All games","همهٔ بازی‌ها"):t("Back to menu","برگشت به منو")}</button>
       <button disabled={busy} onClick={()=>post("close")}>{t("Exit game","خروج از بازی")}</button>
     </Dialog>}
     {modal==="help"&&<Dialog title={t("How to play","راهنمای پوکر")} close={close}>
@@ -326,4 +329,6 @@ function App(){
     {error&&<div className="toast" role="alert">{!fa?error:error==="Insufficient chips"?"چیپ آزاد کافی نداری":error==="Please wait"?"کمی صبر کن":error==="Check coin balance"?"موجودی سکه رو بررسی کن":error==="All tables are full."?"همهٔ میزها پره":"وضعیت میز عوض شد، دوباره امتحان کن"}</div>}
   </>;
 }
-createRoot(document.getElementById("root")!).render(<App/>);
+const root=createRoot(document.getElementById("root")!);
+root.render(<App/>);
+window.addEventListener("pagehide",event=>{if(!event.persisted)root.unmount();},{once:true});

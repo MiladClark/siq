@@ -34,7 +34,7 @@ export async function GET() {
       const game = games.get(row.gameId);
       if (!game) continue;
       const live = await liveTable(row, game);
-      if (live) activities.push({ gameId: live.gameId, serverId: live.serverId, serverName, turnUserId: game.summarize(live.state).turnUserId });
+      if (live) activities.push({ gameId: "siqgames", activityId: live.gameId, serverId: live.serverId, serverName, turnUserId: game.summarize(live.state).turnUserId });
     }
     return NextResponse.json({ activities }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {

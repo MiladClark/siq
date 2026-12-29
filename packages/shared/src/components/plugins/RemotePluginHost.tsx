@@ -3,7 +3,7 @@
 import { Loader2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { apiFetch, siteUrl } from "@/lib/client-api";
-import type { PluginRuntimeConfig } from "@siq/shared/lib/plugins";
+import { requestMemoryTrim, type PluginRuntimeConfig } from "@siq/shared/lib/plugins";
 import type { PublicUser } from "@siq/shared/lib/types";
 import { ActivityIcon } from "./ChannelActivityDock";
 
@@ -106,6 +106,9 @@ export function RemotePluginHost(props: RemotePluginHostProps) {
       alive = false;
       queued = false;
       queuedAction = null;
+      previewQueue = undefined;
+      menuSignature = "";
+      exit.current = () => latest.current.onClose();
       poll?.abort();
       previewRead?.abort();
       previewWrite?.abort();
@@ -116,6 +119,8 @@ export function RemotePluginHost(props: RemotePluginHostProps) {
       document.removeEventListener("visibilitychange", visibility);
       window.removeEventListener("message", receive);
       window.removeEventListener("siq:activity-sync", refresh);
+      // Let React detach the frame before trimming the native working set.
+      if (connected) window.setTimeout(requestMemoryTrim, 150);
       void release();
     }
     function closeView() {
@@ -232,7 +237,7 @@ export function RemotePluginHost(props: RemotePluginHostProps) {
         if (!writing && (!alive || poll?.signal.aborted)) return;
         if (data.menu) {
           if (!alive) return;
-          const signature = JSON.stringify(data.tables);
+          const signature = JSON.stringify(data);
           revision = 0;
           setReady(true);
           if (signature !== menuSignature || command) post("menu", data);
@@ -345,6 +350,9 @@ export function RemotePluginHost(props: RemotePluginHostProps) {
           break;
         case "sync": void sync(); break;
         case "fullscreen": expand(); break;
+        case "unloaded":
+          if (pluginId === "siqgames" && !seated) requestMemoryTrim();
+          break;
         case "close": closeView(); break;
         case "notify": if (typeof data.message === "string") onNotify?.(pluginName, data.message); break;
       }

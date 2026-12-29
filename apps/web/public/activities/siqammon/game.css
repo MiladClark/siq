@@ -18,6 +18,8 @@ button:focus-visible{outline:3px solid var(--apricot);outline-offset:2px}
 button.primary{background:linear-gradient(#ffd5a2,#f3a963);color:#352004;box-shadow:0 4px #a65a30,0 9px 14px #0002;padding-block:12px;margin-bottom:4px}
 #root{min-height:100dvh;display:flex;flex-direction:column;padding:12px 20px 20px;gap:10px}
 nav{display:flex;gap:4px;align-self:flex-end}
+nav button.all-games{width:auto;gap:7px;padding-inline:12px;font-size:.86rem;background:#ffffff0d}
+@media(max-width:425px){nav button.all-games{width:40px;padding:0}nav .all-games span{display:none}}
 nav button,.heading button{width:40px;min-height:40px;padding:0;background:transparent;color:var(--muted)}
 nav button:hover,.heading button:hover{background:#303454;color:#fff}
 nav button:last-child:hover{color:#ff9e82}

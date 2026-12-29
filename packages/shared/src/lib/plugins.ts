@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { apiFetch } from "@/lib/client-api";
 
 import type { PluginCatalogEntry, PluginRuntimeConfig } from "@siq/shared/lib/plugin-manifest";
@@ -182,10 +182,29 @@ export async function installPlugin(pluginId: string): Promise<InstalledPluginIn
   return info;
 }
 
+const previousGames = new Set(["monopoly", "siqammon", "siqhokm", "siqpoker"]);
+
+// Installed games contain only launch metadata. Prefer the server's new
+// launcher when available, retaining the old entries for offline/older servers.
+function resolveInstalled(list: InstalledPluginInfo[], catalog: PluginCatalogEntry[]) {
+  const launcher = catalog.find(p => p.id === "siqgames" && p.runtime?.kind === "remote-iframe");
+  const legacy = list.find(p => previousGames.has(p.id));
+  if (!launcher || !legacy) return list;
+  const next = list.filter(p => !previousGames.has(p.id));
+  if (!next.some(p => p.id === launcher.id)) {
+    const { id, name, version, sizeBytes, kind, runtime } = launcher;
+    next.push({ id, name, version, sizeBytes, kind, runtime, installedAt: legacy.installedAt });
+  }
+  return next;
+}
+
 export async function uninstallPlugin(pluginId: string): Promise<void> {
+  const matches = (p: InstalledPluginInfo) =>
+    p.id === pluginId || (pluginId === "siqgames" && previousGames.has(p.id));
   if (hostBridge) {
-    await hostBridge.uninstall(pluginId);
-    setCachedInstalled(cachedInstalled.filter((p) => p.id !== pluginId));
+    const ids = pluginId === "siqgames" ? cachedInstalled.filter(matches).map(p => p.id) : [pluginId];
+    for (const id of ids) await hostBridge.uninstall(id);
+    setCachedInstalled(cachedInstalled.filter(p => !matches(p)));
     emitPluginsChanged();
     purgePluginLocalCaches(pluginId);
     if (pluginId === "cosmetics-pack") {
@@ -195,15 +214,16 @@ export async function uninstallPlugin(pluginId: string): Promise<void> {
     return;
   }
 
-  const next = readWebInstalled().filter((p) => p.id !== pluginId);
+  const next = readWebInstalled().filter(p => !matches(p));
   writeWebInstalled(next);
   purgePluginLocalCaches(pluginId);
   setCachedInstalled(next);
   emitPluginsChanged();
 }
 
-export function useInstalledPlugins() {
-  const [installed, setInstalled] = useState<InstalledPluginInfo[]>(cachedInstalled);
+export function useInstalledPlugins(catalog: PluginCatalogEntry[]) {
+  const [raw, setInstalled] = useState<InstalledPluginInfo[]>(cachedInstalled);
+  const installed = useMemo(() => resolveInstalled(raw, catalog), [raw, catalog]);
   const [loaded, setLoaded] = useState(cacheLoaded);
 
   const refresh = useCallback(async () => {

@@ -2,16 +2,19 @@
 
 The desktop and web clients share a sandboxed activity host. Game rules and
 presentation ship with the web server. A table belongs to one server and one
-catalog ID. Changing channels within the server preserves the game and seat.
+game ID. SiqGames is the single installable plugin. Changing channels within the server preserves the game and seat.
 Moving home or to another server unmounts the activity.
 The frame fills the available space. Provide exit and fullscreen controls
 within the activity itself. Selecting the active plugin again leaves it open.
 
 ## Lobby and table selection
 
-The workspace dock opens the main menu. Only the game's menu receives
-the seat list and displays circular profile photos. Opening it neither
-creates a table nor joins one. Server membership is required for all reads
+The workspace dock opens the SiqGames selector. Each card shows the number
+of available or running tables. Selecting a game mounts one sandboxed frame
+and forwards only that game's tables. The selector never joins a table.
+Returning from a lobby removes the game frame. Leaving a table for the
+selector also releases the seat and resets the host. Closing SiqGames
+disposes both frames and stops the session and preview requests. Server membership is required for all reads
 and commands. A voice channel can deliver a refresh hint but is optional.
 
 The shared endpoint allocates slots 1–4 per server and game. A unique index
@@ -146,31 +149,23 @@ include the wallet integration test. Its isolated schema is rolled back.
 
 ## Adding a game
 
-1. Add a definition to `apps/web/src/lib/plugins-catalog.ts`. Use a stable ID
-   of 2–48 lowercase letters, numbers and internal hyphens. Use `kind: "game"`
-   and `runtime.kind: "remote-iframe"`. The catalog supplies the name,
-   `shortLabel`, optional `iconPath` under `/activities/`, `allowFullscreen`
-   and `requiresVoiceChannel`. Reuse the same ID in `widget.entry`.
-   The library groups entries by `category`. For custom library artwork,
-   set `card.summary`, a six-digit hex `card.tint`, and `card.artwork` to the
-   slug of an SVG in `apps/web/public/activities/catalog/` without its extension.
-   These fields are catalog metadata and do not change the installed bundle.
-   Cards fall back to the plugin icon and description.
+1. Give the game a stable ID. Add a card in the `titles` list in
+   `apps/web/src/app/api/plugins/siqgames/app/route.ts`. Supply the display
+   name, localized labels, player counts, entry function, and the slug of an
+   SVG in `apps/web/public/activities/catalog/`. Set the card colors in
+   `activities/siqgames/hub.css`. Keep a single SiqGames catalog entry.
 2. Return an HTML document from `apps/web/src/app/api/plugins/<id>/app/route.ts`.
-   Keep app assets under `apps/web/public/activities/<name>/`. The host only
-   loads `/api/plugins/<id>/app` on the configured server. Use the CSP and
-   no-store headers from the siqopoly route. The opaque iframe cannot access
-   the host's DOM, credentials or storage. Public game fonts are synced during
-   web dev and build.
-3. Implement `Game` and register it under the catalog ID in
+   Keep assets under `apps/web/public/activities/<name>/`. The launcher
+   embeds only static HTML as inert JSON. Use absolute paths from the web
+   origin for scripts and styles. The selected frame inherits the launcher
+   CSP and cannot access the host's DOM, credentials or storage.
+3. Implement `Game` and register it under the game ID in
    `apps/web/src/lib/games/registry.ts`. Validate commands, check players and
    roles, supply seat photos, capacity and status in the summary, and remove secrets in `publicState`.
    Include `create` and `leave` in the validation schema. The shared session
-   endpoint handles channel access, creation, seat release,
+   endpoint handles server access, creation, seat release,
    revision checks and storage. Use `closeAfter` for last-player cleanup.
-   For a different persistence model the host also supports the fixed path
-   `/api/plugins/<id>/session` with the same response protocol. The shared
-   active list reads registered games from `channel_games`.
+   The active list groups registered games under `siqgames`.
 4. Test with members in different channels and a non-member. Check duplicate actions,
    stale revisions, loss of channel access, leaving, reconnect and mobile.
    Redeploy the web service. The catalog refreshes on focus and in Plugins.
@@ -204,7 +199,12 @@ The host checks the sending frame. Only the host makes authenticated API calls.
 - `fullscreen`, `close` and `notify` are host controls. Send `close` to exit
   the frame and release the current user's seat.
 
-The existing catalog key `monopoly` is retained for siqopoly to preserve
+When init includes `hub: true`, send `back` from the game menu to return to
+the selector. SiqGames validates the frame and sends its game ID on commands.
+Polls and the 1.0.8 host's final leave can omit the game ID. The session
+endpoint resolves it from the table instance after verifying membership.
+
+The existing game key `monopoly` is retained for siqopoly to preserve
 installed manifests and stored tables. New games using this protocol need no
 installer changes. Native capabilities or a different host protocol require
 a client release.

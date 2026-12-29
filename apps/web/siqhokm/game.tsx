@@ -250,7 +250,7 @@ function Play({session,seat,offset,t,send,busy}:Controls&{session:Session;seat:n
   </section>;
 }
 function App(){
-  const {profile,server,prefs,menu,session,busy,modal,show,error,audio,fa,t,send,prefer,post,offset}=useCardGame<Menu,Session,Command>("siqhokm");
+  const {hub,profile,server,prefs,menu,session,busy,modal,show,error,audio,fa,t,send,prefer,post,offset}=useCardGame<Menu,Session,Command>("siqhokm");
   const previous=useRef<Match|undefined>(undefined);
   useEffect(()=>{
     const s=session?.state, last=previous.current;
@@ -278,6 +278,9 @@ function App(){
   const tool=(label:string,icon:ReactNode,click:()=>void)=><button title={label} aria-label={label} onClick={click}>{icon}</button>;
   return <>
     <nav dir="ltr">
+      {hub&&!session&&<button className="all-games" disabled={busy} onClick={()=>post("back")} title={t("All games","همهٔ بازی‌ها")}>
+        <Icon id="undo"/><span>{t("All games","همهٔ بازی‌ها")}</span>
+      </button>}
       {tool(fa?"English":"فارسی",<Flag fa={!fa}/>,()=>prefer({lang:fa?"en":"fa"}))}
       {tool(t("How to play","راهنمای بازی"),<Icon id="help"/>,()=>show("help"))}
       {tool(prefs.sound?t("Mute","قطع صدا"):t("Sound on","فعال کردن صدا"),<Icon id={prefs.sound?"audio":"mute"}/>,()=>prefer({sound:!prefs.sound}))}
@@ -289,7 +292,7 @@ function App(){
       <Play {...{session,seat,offset:offset.current,t,busy,send}}/>)}
     {modal==="exit" && <Dialog title={t("Leave table","خروج از میز")} close={close}>
       <p>{t("A bot takes your seat during play. When everyone leaves, the table closes.","وسط بازی، بات جات رو می‌گیره و وقتی همه خارج بشن میز بسته می‌شه")}</p>
-      <button className="primary" disabled={busy} onClick={()=>send({action:"leave"})}>{t("Back to game menu","برگشت به منوی بازی")}</button>
+      <button className="primary" disabled={busy} onClick={()=>send({action:"leave"})}>{hub?t("All games","همهٔ بازی‌ها"):t("Back to game menu","برگشت به منوی بازی")}</button>
       <button disabled={busy} onClick={()=>post("close")}>{t("Exit game","خروج از بازی")}</button>
     </Dialog>}
     {modal==="help" && <Dialog title={t("How to play","راهنمای حکم")} close={close}>
@@ -301,4 +304,6 @@ function App(){
     {error&&<div className="toast" role="alert">{fa ? error==="All tables are full."?"همهٔ میزها پره":"وضعیت میز تغییر کرد، دوباره امتحان کن" : error}</div>}
   </>;
 }
-createRoot(document.getElementById("root")!).render(<App/>);
+const root=createRoot(document.getElementById("root")!);
+root.render(<App/>);
+window.addEventListener("pagehide",event=>{if(!event.persisted)root.unmount();},{once:true});

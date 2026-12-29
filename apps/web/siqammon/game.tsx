@@ -191,6 +191,7 @@ function App(){
   const [prefs,save]=useState<Preferences>({lang:"fa",sound:true});
   const [menu,setMenu]=useState<Menu>();
   const [session,update]=useState<Session>();
+  const [hub,setHub]=useState(false);
   const [busy,lock]=useState(false);
   const [modal,show]=useState<"help"|"exit">();
   const [error,warn]=useState("");
@@ -216,6 +217,7 @@ function App(){
       if(data.type==="init"){
         clearInterval(retry);
         setProfile(data.user);setServer(data.server.name);
+        setHub(data.hub===true);
         save({lang:data.preferences?.lang==="en"?"en":"fa",sound:data.preferences?.sound!==false});
         return;
       }
@@ -239,7 +241,8 @@ function App(){
       window.removeEventListener("message",receive);
       window.removeEventListener("pointerdown",unlock);
       window.removeEventListener("keydown",unlock);
-      void audio.current?.close();
+      void audio.current?.close().catch(()=>{});
+      audio.current=null;
     };
   },[]);
   useEffect(()=>{
@@ -281,6 +284,9 @@ function App(){
   const tool=(label:string,icon:ReactNode,click:()=>void)=><button title={label} aria-label={label} onClick={click}>{icon}</button>;
   return <>
     <nav dir="ltr">
+      {hub&&!session&&<button className="all-games" disabled={busy} onClick={()=>post("back")} title={t("All games","همهٔ بازی‌ها")}>
+        <Icon id="undo"/><span>{t("All games","همهٔ بازی‌ها")}</span>
+      </button>}
       {tool(fa?"English":"فارسی",<Flag fa={!fa}/>,()=>prefer({lang:fa?"en":"fa"}))}
       {tool(t("How to play","راهنمای بازی"),<Icon id="help"/>,()=>show("help"))}
       {tool(prefs.sound?t("Mute","قطع صدا"):t("Sound on","فعال کردن صدا"),<Icon id={prefs.sound?"audio":"mute"}/>,()=>prefer({sound:!prefs.sound}))}
@@ -292,7 +298,7 @@ function App(){
       <Play {...{session,seat,offset:offset.current,t,busy,send}}/>)}
     {modal==="exit" && <Dialog title={t("Leave table","خروج از میز")} close={close}>
       <p>{t("Your seat will be released and the current game will end.","با خروج از میز، صندلیت آزاد می‌شه و بازی فعلی تموم می‌شه")}</p>
-      <button className="primary" disabled={busy} onClick={()=>send({action:"leave"})}>{t("Back to game menu","برگشت به منوی بازی")}</button>
+      <button className="primary" disabled={busy} onClick={()=>send({action:"leave"})}>{hub?t("All games","همهٔ بازی‌ها"):t("Back to game menu","برگشت به منوی بازی")}</button>
       <button disabled={busy} onClick={()=>post("close")}>{t("Exit game","خروج از بازی")}</button>
     </Dialog>}
     {modal==="help" && <Dialog title={t("How to play","راهنمای بازی")} close={close}>
@@ -305,4 +311,6 @@ function App(){
   </>;
 }
 
-createRoot(document.getElementById("root")!).render(<App/>);
+const root=createRoot(document.getElementById("root")!);
+root.render(<App/>);
+window.addEventListener("pagehide",event=>{if(!event.persisted)root.unmount();},{once:true});

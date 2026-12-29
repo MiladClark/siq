@@ -1,3 +1,5 @@
+nav button.all-games{width:auto;gap:7px;padding-inline:12px;font-size:.86rem;background:#ffffff0d}
+@media(max-width:390px){nav button.all-games{width:40px;padding:0}nav .all-games span{display:none}}
 /* One sheet with two faces. Keep the shadow on the sheet only. */
 .paper,.front,.back{position:absolute;display:block;inset:0;border-radius:5% / 3.57%;pointer-events:none}
 .paper{transform-style:preserve-3d;box-shadow:0 3px 7px #050a153d;transition:box-shadow .24s,filter .22s}

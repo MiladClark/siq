@@ -7,6 +7,7 @@ export function useCardGame<Menu, Session extends {revision:number}, Command>(pl
   const post=useCallback((type:string,data={})=>parent.postMessage({source:"siq-plugin",pluginId,type,...data},"*"),[pluginId]);
   const [profile,setProfile]=useState<Profile>();
   const [server,setServer]=useState("");
+  const [hub,setHub]=useState(false);
   const [prefs,save]=useState<Preferences>({lang:"fa",sound:true});
   const [menu,setMenu]=useState<Menu>();
   const [session,update]=useState<Session>();
@@ -34,6 +35,7 @@ export function useCardGame<Menu, Session extends {revision:number}, Command>(pl
       if(data.type==="init"){
         clearInterval(retry);
         setProfile(data.user);setServer(data.server.name);
+        setHub(data.hub===true);
         save({lang:data.preferences?.lang==="en"?"en":"fa",sound:data.preferences?.sound!==false});
         return;
       }
@@ -57,7 +59,8 @@ export function useCardGame<Menu, Session extends {revision:number}, Command>(pl
       window.removeEventListener("message",receive);
       window.removeEventListener("pointerdown",unlock);
       window.removeEventListener("keydown",unlock);
-      void audio.current?.close();
+      void audio.current?.close().catch(()=>{});
+      audio.current=null;
     };
   },[pluginId,post]);
   useEffect(()=>{
@@ -78,5 +81,5 @@ export function useCardGame<Menu, Session extends {revision:number}, Command>(pl
     save(preferences);post("preferences",{preferences});
   }
 
-  return {profile,server,prefs,menu,session,busy,modal,show,error,audio,fa,t,send,prefer,post,offset};
+  return {profile,server,prefs,menu,session,busy,modal,show,error,audio,fa,t,send,prefer,post,offset,hub};
 }
