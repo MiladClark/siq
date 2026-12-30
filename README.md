@@ -1,7 +1,29 @@
 # siq
 
-Lightweight, private voice channels, screen sharing, and text chat for friends.
+Private voice channels, screen sharing, text chat and multiplayer games for friends.
 Built with Next.js (App Router), Tailwind CSS v4, Drizzle ORM (Neon or standard Postgres), Vercel Blob (with local upload fallback), and LiveKit.
+
+## Play with friends
+
+On a server running SiqGames, open **Plugins**, find **SiqGames** and select **Install**. Select **Play** to choose a game.
+
+- **Host a table** — Select **Create table** and invite friends from your server to join. You can also practice with bots.
+- **Join a friend** — Choose the same game and select their open table. You can play without joining a voice channel and switch channels without losing your seat.
+
+![SiqGames showing the four game cards in the English interface](docs/siqgames.png)
+
+| Game | Players | How to play |
+| --- | --- | --- |
+| Siqopoly | 2–8 | Buy cities, build hotels and negotiate trades. |
+| Siqte | 2 | Play backgammon with a friend or a bot. |
+| SiqHokm | 4 | Pick trumps and win tricks with your partner. |
+| SiqPoker | 2–6 | Choose Hold’em, Omaha, Turbo or Master Poker. |
+
+Every winning player earns **100 SiqCoin**, including both teammates in SiqHokm. A poker hand counts as a win when you make a net profit. Your balance follows you across servers. You can spend it on virtual Master Poker chips at 10 chips per coin. Neither coins nor chips have cash value.
+
+Each game supports four tables per server. Only the selected game runs. Choose **All games** to return to the selector or **Exit game** to close it. The table closes when the last human player leaves.
+
+For self-hosting, see [how the server delivers games and manages seats](docs/channel-games.md).
 
 ## Quick Start (Local Development with Docker)
 
