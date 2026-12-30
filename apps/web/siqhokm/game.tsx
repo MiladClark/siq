@@ -35,7 +35,7 @@ function MenuView({menu,user,t,send,busy,server}:Controls & {menu:Menu;user:Prof
     <Hero/>
     <div className="menu">
       <div className="subtitle"><span>♦</span>{t("Four-player Hokm","حکم چهار نفره")}<span>♦</span></div>
-      <p className="siq-coins"><bdi>{menu.coins??0} SiqCoin</bdi> · {t("Win +200 · Spend in Master Poker","برد ۲۰۰ سکه · تبدیل در مستر پوکر")}</p>
+      <p className="siq-coins"><bdi>{menu.coins??0} SiqCoin</bdi> · {t("Win +100 each · Spend in Master Poker","هر برنده ۱۰۰ سکه · تبدیل در مستر پوکر")}</p>
       <button className="primary create" disabled={busy||full} onClick={()=>send({action:"create"})}>
         {!full&&<Icon id="plus"/>}{full?t("All tables in use","همهٔ میزها پره"):t("Create table","ساخت میز")}</button>
       <div className="heading"><strong><bdi>{server}</bdi></strong><span>{t("Tables","میزها")} <bdi>{menu.tables.length} / {menu.limit}</bdi></span></div>

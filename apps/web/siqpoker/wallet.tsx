@@ -39,10 +39,9 @@ export function Shop({wallet:w,available,leaders,busy,error,t,send,close}:Props)
       <div role="status">{receipt?<strong className="success">{t("Added to Master Poker","به مستر پوکر اضافه شد")} <bdi>+{fmt(receipt.amount*10)}</bdi></strong>:
         !valid&&<small>{t("Choose an amount within your balance","مبلغ رو متناسب با موجودی انتخاب کن")}</small>}</div>
       <section className="earn">
-        <b>{t("Earn SiqCoin","راه‌های گرفتن سکه")}</b>
-        <div className="line"><span>Siqopoly +300</span><span>SiqHokm +200</span></div>
-        <div className="line"><span>Siqte +100</span><span>SiqPoker +10</span></div>
-        <small>{t("Win a match, or profit at showdown in poker. Siqopoly needs 8 rolls and a finish without forfeiting. Games with bots pay half.","برد مسابقه یا سود در پوکر با رو شدن کارت‌ها. سیکوپولی حداقل ۸ بار تاس و پایان بدون انصراف می‌خواد. با بات جایزه نصف می‌شه")}</small>
+        <b>{t("100 SiqCoin per win in every game","هر برد در هر بازی ۱۰۰ سیک‌کوین")}</b>
+        <small>{t("Every winning player gets the full reward, even against bots. In poker, each hand with a net profit counts as a win.","هر بازیکن برنده جایزهٔ کامل می‌گیره، حتی مقابل بات. در پوکر هر دست با سود خالص یک برد محسوب می‌شه")}</small>
+        <small>{t("All games share your balance. For now, spend SiqCoin on Master Poker chips.","موجودی همهٔ بازی‌ها مشترکه. فعلاً با سیک‌کوین فقط می‌تونی چیپ مستر پوکر بخری")}</small>
       </section>
     </div>:tab===1?<div className="ledger">
       {!w.transactions.length&&<p>{t("Wins, exchanges and gifts will appear here.","بردها، خریدها و هدیه‌هات اینجا ثبت می‌شن")}</p>}

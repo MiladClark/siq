@@ -71,7 +71,10 @@ test("Master Poker reserves chips atomically, settles once and keeps a private r
     await denied(()=>insert(2,newTable(a,"master",500)));
 
     const profile=async p=>(await q("SELECT coins::int,earned::int,transactions FROM poker_profiles WHERE user_id=$1",[p.id])).rows[0];
-    assert.equal((await profile(b)).earned,0); // no bonus for folds
+    // Six profitable folds each, then B wins when A leaves. Repeated saves
+    // of the same result above must never credit a second prize.
+    assert.equal((await profile(a)).coins,600);
+    assert.equal((await profile(b)).earned,700);
     await q("UPDATE poker_profiles SET balance=550 WHERE user_id=$1",[a.id]);
     s=newTable(a,"master",500);
     await insert(1,s);
@@ -83,6 +86,8 @@ test("Master Poker reserves chips atomically, settles once and keeps a private r
     assert.equal((await wallet(b)).balance,10100);
     assert.equal((await profile(b)).transactions[0].name,"A");
     assert.equal((await profile(a)).transactions[0].amount,-50);
+    assert.equal((await profile(a)).coins,600);
+    assert.equal((await profile(b)).coins,700);
     const reward=async(game,initial,result)=>{
       await q("DELETE FROM channel_games");
       await q("INSERT INTO channel_games VALUES (1,$1,$2)",[game,{phase:initial}]);
@@ -93,15 +98,28 @@ test("Master Poker reserves chips atomically, settles once and keeps a private r
       return prizes;
     };
     const bot={name:"Bot",id:"bot-1",isBot:true};
-    assert.deepEqual(await reward("siqammon","playing",{players:[a,bot],turn:0,board:{off:[15,1]}}),{[a.id]:50});
+    assert.deepEqual(await reward("siqammon","playing",{players:[a,bot],turn:0,board:{off:[15,1]}}),{[a.id]:100});
+    assert.deepEqual(await reward("siqammon","playing",{players:[a,bot],turn:1,board:{off:[1,15]}}),{});
     assert.deepEqual(await reward("siqhokm","collect",{seats:[a,bot,b,bot],scores:[7,5]}),{[a.id]:100,[b.id]:100});
+    assert.deepEqual(await reward("siqhokm","collect",{seats:[a,b,bot,bot],scores:[5,8]}),{[b.id]:100});
     const finish={players:[a,b],rollCount:22,winnerId:b.id};
-    await reward("monopoly","playing",{...finish,forfeit:true});
-    assert.deepEqual(await reward("monopoly","playing",finish),{[b.id]:300});
+    assert.deepEqual(await reward("monopoly","playing",{...finish,rollCount:1,forfeit:true}),{[b.id]:100});
+    assert.deepEqual(await reward("monopoly","playing",finish),{[b.id]:100});
     assert.deepEqual(await reward("siqpoker","playing",{mode:"holdem",phase:"result",
-      seats:[{...a,rank:0,won:100,refund:0,paid:50},{...b,rank:2,won:0,refund:0,paid:50}]}),{[a.id]:10});
-    assert.equal((await profile(a)).coins,160);
-    assert.equal((await profile(b)).earned,400);
+      seats:[{...a,rank:0,won:100,refund:0,paid:50},{...b,rank:2,won:0,refund:0,paid:50}]}),{[a.id]:100});
+    assert.deepEqual(await reward("siqpoker","playing",{mode:"omaha",phase:"result",
+      seats:[{...a,won:50,refund:0,paid:50},{...b,won:0,refund:50,paid:50}]}),{});
+    // Short stacks can settle on the blinds before a playing state is saved.
+    assert.deepEqual(await reward("siqpoker","result",{mode:"turbo",hand:2,phase:"result",
+      seats:[{...a,won:15,refund:0,paid:5},{...b,won:15,refund:0,paid:5},{...bot,paid:20}]}),{[a.id]:100,[b.id]:100});
+    for(const [player,total] of [[a,1000],[b,1200]]){
+      const {coins,earned,transactions}=await profile(player);
+      assert.equal(coins,total);
+      assert.equal(earned,total);
+      const wins=transactions.filter(e=>e.kind==="win");
+      assert.equal(wins.length,total/100);
+      assert.ok(wins.every(e=>e.amount===100));
+    }
   }finally{
     await q("ROLLBACK");
     await client.end();

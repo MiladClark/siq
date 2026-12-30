@@ -510,7 +510,7 @@
         <div class="menu-brand">
           <div class="skyline">${city()}</div>
           <h1 dir="ltr">siq<span>opoly</span></h1>
-          <small class="siq-coins"><bdi>${Number(menu.coins||0)} SiqCoin</bdi> · ${txt("Win +300 · Spend in Master Poker","برد ۳۰۰ سکه · تبدیل در مستر پوکر")}</small>
+          <small class="siq-coins"><bdi>${Number(menu.coins||0)} SiqCoin</bdi> · ${txt("Win +100 · Spend in Master Poker","برد ۱۰۰ سکه · تبدیل در مستر پوکر")}</small>
           <div class="menu-choices">
             ${own ? `<button class="btn primary" data-join="${esc(own.instanceId)}">${txt("Resume table","ادامهٔ میز")} ${own.slot}</button>` : buttons("create", txt("Create table","ساخت میز"), "primary", full)}
             ${full ? `<small role="status">${txt("All tables are full.","تمام میزها پره")}</small>` : ""}
