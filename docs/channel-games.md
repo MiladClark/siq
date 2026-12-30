@@ -216,11 +216,14 @@ Each account has a shared SiqCoin balance across servers. Menus receive
 reward trigger in `apps/web/src/db/poker.ts` runs on the first transition to
 the final phase, including a final move driven by server ticks. New games
 must explicitly register award rules there. The returned state's `prizes`
-maps winning account IDs to credits. Games with bots pay half.
+maps winning account IDs to credits. Every human winner earns 100 SiqCoin
+once per win, including games with bots. Bots receive no coins.
 
-Siqte pays 100 for bearing off. SiqHokm pays 200 to each winning human.
-Siqopoly pays 300 after at least eight rolls unless the last opponent left.
-SiqPoker pays 10 for a profitable showdown. The server leaderboard ranks
+Siqte pays for bearing off. SiqHokm pays each member of the winning team.
+Siqopoly pays the declared winner even if the opponent forfeits.
+In every SiqPoker mode, each hand with positive net profit counts, including
+wins by folds. Refunds and break-even hands earn nothing. Only Master Poker
+chip purchases can spend the shared balance. The server leaderboard ranks
 members by lifetime earnings across all servers.
 
 SiqPoker accepts menu actions `standings` and `exchange`. An exchange spends

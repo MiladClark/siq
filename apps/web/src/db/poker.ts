@@ -43,7 +43,10 @@ async function install(db:ReturnType<typeof getDb>){
       IF TG_OP <> 'INSERT' THEN prev := OLD.state; END IF;
       IF TG_OP <> 'DELETE' THEN curr := NEW.state; END IF;
       IF coalesce(NEW.game_id,OLD.game_id)<>'siqpoker' OR coalesce(curr,prev)->>'mode' IS DISTINCT FROM 'master' THEN RETURN NULL; END IF;
-      finished := prev->>'phase' = 'playing' AND curr->>'phase' = 'result';
+      -- Short stacks can go all-in on the blinds. Such a hand can settle
+      -- in the same write that deals it, without a stored playing phase.
+      finished := curr->>'phase' = 'result' AND
+        (prev->>'phase' = 'playing' OR curr->'hand' IS DISTINCT FROM prev->'hand');
       -- Lock wallets in stable order across concurrent tables. Never use a
       -- client-supplied balance. Only compare the old and new server states.
       FOR seat IN
@@ -92,12 +95,14 @@ async function install(db:ReturnType<typeof getDb>){
       s JSONB := NEW.state;
       phase TEXT := s->>'phase';
       prior TEXT := OLD.state->>'phase';
+      poker_finished BOOLEAN := NEW.game_id='siqpoker' AND phase='result' AND
+        (prior='playing' OR s->'hand' IS DISTINCT FROM OLD.state->'hand');
       people JSONB := coalesce(s->'seats',s->'players');
       gift JSONB := s->'gifts'->-1;
       sender UUID;
       recipient UUID;
       amount INTEGER;
-      prize INTEGER;
+      prize CONSTANT INTEGER := 100;
       prizes JSONB := '{}';
       person RECORD;
     BEGIN
@@ -124,34 +129,31 @@ async function install(db:ReturnType<typeof getDb>){
         IF NOT FOUND THEN RAISE EXCEPTION 'poker_insufficient_chips'; END IF;
       END IF;
 
-      IF phase IS NOT DISTINCT FROM prior THEN RETURN NEW; END IF;
+      IF phase IS NOT DISTINCT FROM prior AND NOT poker_finished THEN RETURN NEW; END IF;
       IF s ? 'prizes' THEN NEW.state := s - 'prizes'; END IF;
       -- Only a first transition into the result is eligible. Rematch votes,
       -- subsequent ready events and repeated polling cannot pay again.
-      IF NEW.game_id='siqpoker' AND prior='playing' AND phase='result' THEN
-        prize := 10;
+      IF poker_finished THEN
         IF s->>'mode'='master' THEN
           -- Acquire the same set in the same order as the settlement trigger.
           PERFORM user_id FROM poker_profiles WHERE user_id IN
             (SELECT (p->>'id')::uuid FROM jsonb_array_elements(people) p) ORDER BY user_id FOR UPDATE;
         END IF;
-      ELSIF NEW.game_id='siqammon' AND prior='playing' AND phase='finished'
-        AND s->'board'->'off'->>(s->>'turn')::int='15' THEN prize := 100;
-      ELSIF NEW.game_id='siqhokm' AND prior='collect' AND phase='finished' THEN prize := 200;
-      ELSIF NEW.game_id='monopoly' AND prior='playing' AND phase='finished'
-        AND (s->>'rollCount')::int >= 8 AND s->>'forfeit' IS DISTINCT FROM 'true' THEN prize := 300;
-      ELSE RETURN NEW;
+      ELSIF (phase='finished' AND (
+        (NEW.game_id='siqammon' AND prior='playing' AND s->'board'->'off'->>(s->>'turn')::int='15')
+        OR (NEW.game_id='siqhokm' AND prior='collect')
+        OR (NEW.game_id='monopoly' AND prior='playing')
+      )) IS NOT TRUE THEN RETURN NEW;
       END IF;
-      IF EXISTS(SELECT FROM jsonb_array_elements(people) p WHERE p->>'isBot'='true' AND p->>'left' IS DISTINCT FROM 'true')
-        THEN prize := prize/2; END IF;
       FOR person IN
         SELECT u.id, p, n-1 AS idx FROM jsonb_array_elements(people) WITH ORDINALITY AS seats(p,n)
         JOIN users u ON u.id=CASE WHEN p->>'isBot' IS DISTINCT FROM 'true' THEN (p->>'id')::uuid END
-        WHERE p->>'isBot' IS DISTINCT FROM 'true' AND p->>'left' IS DISTINCT FROM 'true'
+        -- A departed all-in player can still win a pot at showdown.
+        WHERE p->>'isBot' IS DISTINCT FROM 'true' AND (p->>'left' IS DISTINCT FROM 'true' OR poker_finished)
         ORDER BY u.id
       LOOP
         IF (CASE NEW.game_id
-          WHEN 'siqpoker' THEN person.p->>'rank' IS NOT NULL AND
+          WHEN 'siqpoker' THEN
             (person.p->>'won')::bigint+(person.p->>'refund')::bigint>(person.p->>'paid')::bigint
           WHEN 'siqammon' THEN person.idx=(s->>'turn')::int
           WHEN 'siqhokm' THEN (s->'scores'->>(person.idx%2)::int)::int>=7
