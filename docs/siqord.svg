@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1200" height="196" viewBox="0 0 1200 196" role="img" aria-labelledby="title">
+  <title id="title">Siqord</title>
+  <defs>
+    <radialGradient id="glow" r="50%">
+      <stop stop-color="#ff8140" stop-opacity=".2"/>
+      <stop offset="1" stop-color="#ff8140" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="levels">
+      <stop stop-color="#ff9159" stop-opacity=".15"/>
+      <stop offset=".6" stop-color="#ff9159"/>
+      <stop offset="1" stop-color="#ffbc8e" stop-opacity=".32"/>
+    </linearGradient>
+    <pattern id="grid" width="14" height="14" patternUnits="userSpaceOnUse">
+      <circle cx="5" cy="7" r="1" fill="#ffcfb7" opacity=".13"/>
+    </pattern>
+    <g id="wave">
+      <ellipse cx="204" cy="98" rx="185" ry="126" fill="url(#glow)"/>
+      <path stroke="url(#levels)" stroke-width="6" stroke-linecap="round" d="M5 96v4m14-7v10m14-14v18m14-13v8m14-6v4m14-11v18m14-26v34m14-26v18m14-27v36m14-49v62m14-47v32m14-24v16m14-13v10m14-19v28m14-52v76m14-98v120m14-101v82m14-61v40m14-53v66m14-83v100m14-74v48m14-36v24m14-18v12m14-9v6m14-15v24m14-32v40m14-29v18m14-13v8m14-6v4"/>
+    </g>
+    <path id="round" fill-rule="evenodd" d="M13 0H51L64 14V63L51 78H13L0 63V14ZM20 16L14 21V57L20 62H44L50 57V21L44 16Z"/>
+    <clipPath id="frame"><rect width="1200" height="196" rx="24"/></clipPath>
+  </defs>
+  <g clip-path="url(#frame)">
+    <rect width="1200" height="196" fill="#121214"/>
+    <rect width="1200" height="196" fill="url(#grid)"/>
+    <use xlink:href="#wave"/>
+    <use xlink:href="#wave" transform="translate(1200 0) scale(-1 1)"/>
+    <!-- Letterforms from .siq-mark in packages/shared/src/globals.css. -->
+    <g transform="translate(410 57)" fill="#fff" fill-rule="evenodd">
+      <path d="M13 0H59V15H18L14 20V31H47L59 43V63L46 78H0V63H41L45 58V47H12L0 34V15Z"/>
+      <path d="M70 12L90 0V66L70 78Z"/>
+      <g fill="#ff9159">
+        <use xlink:href="#round" x="101"/>
+        <path d="M145 48L170 77V89H159L138 60Z"/>
+      </g>
+      <use xlink:href="#round" x="176"/>
+      <path d="M251 0H294L309 14V34L299 44L309 78H295L285 47H264V78H251ZM264 15V33H290L296 27V20L290 15Z"/>
+      <path d="M320 0H365L382 16V62L365 78H320ZM334 15V63H360L368 55V23L360 15Z"/>
+    </g>
+  </g>
+</svg>
